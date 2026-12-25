@@ -8,6 +8,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) { click_after_press(h,
 pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<TogglePress>) {
     liquid::note(&format!("click {h} left {left}"));
     match h {
+        SEARCH if left && crate::orbit::start() => {}
         // the wide pill is a search field itself: typing goes into it, the results open over it (#228)
         SEARCH if left && lead_keys().iter().filter(|&&k| k == SEARCH).count() > 1 => {
             fly::toggle(fly::Kind::Start);

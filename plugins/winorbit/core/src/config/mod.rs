@@ -82,6 +82,8 @@ pub struct Config {
     /// Zoom per wheel notch, 1 = default.
     pub wheel_zoom: f64,
     pub wheel_mode: WheelMode,
+    /// Covered windows keep drawing while the map is open, so that their previews stay live.
+    pub live_previews: bool,
     /// Image behind the map.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<String>,
@@ -108,6 +110,7 @@ impl Default for Config {
             motion_speed: 1.0,
             wheel_zoom: 1.0,
             wheel_mode: WheelMode::Free,
+            live_previews: true,
             wallpaper: None,
             wallpaper_dim: 0.5,
             groups: vec![],

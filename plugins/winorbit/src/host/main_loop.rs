@@ -107,6 +107,8 @@ impl Host {
         if self.map.next_change() == Some(0.0) {
             self.dirty = true;
         }
+        let live = self.mode == Mode::Shown && self.map.cfg.live_previews;
+        self.awake.keep(self.map.src.windows.iter().filter(|w| live && !w.minimized).map(|w| w.hwnd));
     }
 
     pub(super) fn refresh_windows(&mut self) {

@@ -52,7 +52,7 @@ mod drop_target; // files dropped on the bar as an OLE drop target: a file opens
 mod workarea; // the strip a monitor's bar reserves: pure geometry, testable on the host
 mod barmon; // which monitor hosts the main bar (topbar-bar-monitor.txt)
 mod pinmatch; // which pin a window belongs to: pure, testable on the host
-mod orbit; // WinOrbit has Alt+Tab while it runs
+mod orbit; // WinOrbit has Alt+Tab and Start while it runs
 mod start_pins; // Start menu Pinned Start Apps and Pinned Groups: pure, testable on the host
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod dropopen; // what a drop on an app's button does: pure, testable on the host

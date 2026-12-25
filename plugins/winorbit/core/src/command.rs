@@ -37,6 +37,7 @@ pub enum Command {
     WheelZoom { by: f64 },
     Dock { dock: Dock },
     Undock { command: String },
+    LivePreviews { on: bool },
     /// Puts the blocks of the current layout back where they belong.
     ResetBlocks,
     /// An image file behind the map, or none.
@@ -96,6 +97,8 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Motion: slower", MotionSpeed { by: 1.0 / TUNE }, false);
     add("Wheel zoom: stronger", WheelZoom { by: TUNE }, false);
     add("Wheel zoom: gentler", WheelZoom { by: 1.0 / TUNE }, false);
+    add("Live window previews: on", LivePreviews { on: true }, false);
+    add("Live window previews: off", LivePreviews { on: false }, false);
     add("Reset block positions", ResetBlocks, false);
     add("Wallpaper: none", Wallpaper { path: None }, false);
     add("Wallpaper: brighter", WallpaperDim { by: -0.1 }, false);

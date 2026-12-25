@@ -32,7 +32,7 @@ use crate::store;
 use crate::sys::gfx::{Gfx, Surface};
 use crate::sys::hook::{self, WM_TOGGLE};
 use crate::sys::tray::Tray;
-use crate::sys::windows::{Thumbs, WindowList};
+use crate::sys::windows::{Awake, Thumbs, WindowList};
 use crate::sys::{bars, keys, settings, shellkeys};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
@@ -70,6 +70,7 @@ struct Host {
     map: Map,
     rx: Receiver<Msg>,
     thumbs: Thumbs,
+    awake: Awake,
     list: WindowList,
     mode: Mode,
     shell: bool,
@@ -177,6 +178,7 @@ impl Host {
             map,
             rx,
             thumbs: Thumbs::new(hwnd),
+            awake: Awake::new(hwnd),
             list: WindowList::default(),
             mode: Mode::Hidden,
             shell: shell_mode,

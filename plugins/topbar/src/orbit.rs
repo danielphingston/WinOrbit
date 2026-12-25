@@ -1,5 +1,5 @@
 //! WinOrbit (`plugins/winorbit`), the map of the session. While it runs it has Alt+Tab, unless that is turned off in its own
-//! options, and a Win key set to open it only has to tell the running map.
+//! options, and it stands in for our Start unless another program is chosen for that.
 //!
 //! Its hook stands behind ours as soon as ours is set again (every 30 s, startup.rs), so ours has to let the keys through.
 
@@ -31,12 +31,14 @@ pub(crate) unsafe fn overview() -> bool {
     has_alt_tab() && tell(OVERVIEW)
 }
 
-/// `exe` is the program chosen for Start and the Win key. True when it is WinOrbit and runs: no second copy has to start.
-pub(crate) unsafe fn toggle(exe: &str) -> bool {
-    is_ours(exe) && tell(OPEN_OR_CLOSE)
+/// Start, the Win key and the search button: the map is all three, so while it runs our Start stays closed.
+pub(crate) unsafe fn start() -> bool {
+    if map().is_none() { return false; }
+    fly::close();
+    tell(OPEN_OR_CLOSE)
 }
 
-fn is_ours(exe: &str) -> bool {
+pub(crate) fn is_ours(exe: &str) -> bool {
     exe.rsplit(['\\', '/']).next().is_some_and(|n| n.eq_ignore_ascii_case("winorbit.exe"))
 }
 

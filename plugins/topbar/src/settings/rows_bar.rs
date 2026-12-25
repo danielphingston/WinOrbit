@@ -244,7 +244,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
                 } else if let Some(exe) = unsafe { pick_file(WIN.get(), false, "*.exe\0*.exe\0", "exe", "") } {
                     crate::start_program::choose(&exe);
                 }
-            }).hint(program.map(|(exe, args)| format!("{exe} {args}")).unwrap_or_default()),
+            }).hint(program.map(|(exe, args)| format!("{exe} {args}")).unwrap_or_else(|| t!("пока работает WinOrbit, вместо Пуска открывается он", "while WinOrbit runs, it opens instead of Start").to_string())),
         choice(t!("Win+I открывает", "Win+I opens", ja: "Win+I で開くもの", pt: "Win+I abre", zh: "Win+I 打开", es: "Win+I abre", de: "Win+I öffnet", fr: "Win+I ouvre", tw: "按下 Win+I 時開啟", uk: "Win+I відкриває"),
             &[(false, t!("Параметры WinRust", "WinRust Settings", tw: "WinRust 設定", uk: "Параметри WinRust", es: "Configuración de WinRust").to_string()), (true, t!("Параметры Windows", "Windows Settings", ja: "Windows の設定", pt: "Configurações do Windows", zh: "Windows 设置", es: "Configuración de Windows", de: "Windows-Einstellungen", fr: "Paramètres Windows", tw: "Windows 設定", uk: "Параметри Windows").to_string())],
             winrust_common::settings::native(), winrust_common::settings::set_native),

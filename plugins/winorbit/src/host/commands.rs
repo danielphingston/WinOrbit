@@ -72,6 +72,10 @@ impl Host {
                 self.change(|cfg| cfg.docks.retain(|d| d.command != command));
                 self.say("Removed. Ctrl+Z to undo");
             }
+            Command::LivePreviews { on } => {
+                self.change(|cfg| cfg.live_previews = on);
+                self.say(if on { "All windows stay live on the map" } else { "Covered windows may stand still on the map" });
+            }
             Command::ResetBlocks => self.reset_blocks(),
             Command::Wallpaper { path } => {
                 self.say(if path.is_some() { "Wallpaper set" } else { "Wallpaper removed" });

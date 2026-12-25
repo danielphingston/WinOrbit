@@ -253,6 +253,7 @@ impl Map {
             Entry::Sub("Layout".into(), views),
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
+            run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
             Entry::Line,
             item("Pin something…", Action::Type("pin ")),
             item("Show an app on the left…", Action::Type("left ")),

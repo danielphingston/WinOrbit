@@ -1,4 +1,5 @@
 //! Top-level window list, activation, and live DWM thumbnails.
+mod awake;
 mod thumbs;
 
 use std::collections::HashMap;
@@ -14,6 +15,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{from_wide, wide};
+pub use awake::Awake;
 pub use thumbs::{ThumbReq, Thumbs};
 
 #[derive(Debug, Clone, PartialEq)]
