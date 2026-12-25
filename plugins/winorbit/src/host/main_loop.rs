@@ -4,10 +4,11 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Threading::INFINITE;
+use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::hangs::{BUSY, TURNS};
+use super::hot_edge;
 use super::switching::Switching;
 use super::window::{LEAVING, QUEUE};
 use super::{Dive, Host, Mode};
@@ -25,7 +26,7 @@ impl Host {
             let draw = self.mode != Mode::Hidden && (self.moving || self.dirty);
             unsafe {
                 // While animating, sleep until the compositor wants the next frame; otherwise
-                // until there is input or data. An idle map uses no CPU or GPU.
+                // until there is input or data, or the pointer is due to be looked at.
                 let handles = [self.main.ready];
                 let (h, ms) = if draw { (Some(&handles[..]), 100) } else { (None, self.idle_ms()) };
                 let r = MsgWaitForMultipleObjectsEx(h, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -46,7 +47,10 @@ impl Host {
                 hook::answered();
                 BUSY.store(1, Relaxed);
                 LEAVING.store(matches!(self.mode, Mode::Leaving { .. }), Relaxed);
-                if draw && (r == WAIT_OBJECT_0 || r == WAIT_TIMEOUT) {
+                let want_draw = self.mode != Mode::Hidden && (self.moving || self.dirty);
+                let ready = (draw && (r == WAIT_OBJECT_0 || r == WAIT_TIMEOUT))
+                    || (want_draw && WaitForSingleObject(self.main.ready, 0) == WAIT_OBJECT_0);
+                if want_draw && ready {
                     self.frame();
                 }
                 BUSY.store(0, Relaxed);
@@ -66,12 +70,20 @@ impl Host {
         if self.check_focus.is_some() || (self.switching.is_some() && !self.map.staying) {
             return 20;
         }
-        match self.mode {
+        let base = match self.mode {
             Mode::Hidden if self.keys_retry.is_some() => 500,
             Mode::Hidden => self.hidden_since.map_or(INFINITE, |t| RESTED.saturating_sub(t.elapsed()).as_millis() as u32 + 1),
             Mode::Docked => 2000,
             _ => self.map.next_change().map_or(500, |s| ((s * 1000.0) as u32).clamp(1, 500)),
+        };
+        let delay = self.map.cfg.bottom_home(self.map.barless);
+        if delay > 0 && !self.map.tele.game && !matches!(self.mode, Mode::Leaving { .. }) {
+            let need = self.mode != Mode::Shown || !self.map.at_home();
+            if need {
+                return base.min(self.hot_edge.poll_ms(Instant::now(), delay));
+            }
         }
+        base
     }
 
     /// Housekeeping that is due regardless of drawing.
@@ -112,9 +124,32 @@ impl Host {
             self.dirty = true;
         }
         self.free_when_resting();
+        self.check_hot_edge();
         self.check_pictures();
         let live = self.mode == Mode::Shown && self.map.cfg.live_previews;
         self.awake.keep(self.map.src.windows.iter().filter(|w| live && !w.minimized).map(|w| w.hwnd));
+    }
+
+    fn check_hot_edge(&mut self) {
+        let delay = self.map.cfg.bottom_home(self.map.barless);
+        if delay == 0 || self.map.tele.game {
+            self.hot_edge.pause();
+            return;
+        }
+        let Some((p, mon, held)) = hot_edge::probe() else { return };
+        let blocked = held
+            || self.press.is_some()
+            || self.switching.is_some()
+            || self.map.menu.open
+            || self.map.palette.open
+            || matches!(self.mode, Mode::Leaving { .. });
+        if self.hot_edge.update(p, mon, Instant::now(), delay, blocked) {
+            match self.mode {
+                Mode::Hidden | Mode::Docked => self.summon(None),
+                Mode::Shown if !self.map.at_home() => self.toggle(true),
+                _ => {}
+            }
+        }
     }
 
     /// Hidden for long, or while a game has the screen, the map needs no pictures. The surfaces
@@ -123,7 +158,9 @@ impl Host {
         let due = |t: Instant| t.elapsed() >= RESTED || self.map.tele.game;
         if self.mode == Mode::Hidden && self.hidden_since.is_some_and(due) {
             self.hidden_since = None;
-            self.map.assets.reset_gpu();
+            self.map.assets.rest();
+            let _ = self.g.resize(&mut self.over, 64, 64);
+            self.hud_shown = None;
             self.g.trim();
         }
     }
@@ -183,9 +220,9 @@ impl Host {
                 t.alpha *= self.fade;
             }
         }
-        self.g.set_opacity(&mut self.main, self.fade as f32)?;
+        let mut commit = self.g.set_opacity(&mut self.main, self.fade as f32)?;
         if self.mode != Mode::Docked {
-            self.g.set_opacity(&mut self.over, self.fade as f32)?;
+            commit |= self.g.set_opacity(&mut self.over, self.fade as f32)?;
             let state = self.map.hud_state();
             if state.is_none() || state != self.hud_shown {
                 self.g.begin(&mut self.over, [0.0; 4])?;
@@ -198,10 +235,15 @@ impl Host {
                 }
             }
         }
+        if commit {
+            self.g.commit()?;
+        }
         // Windows shows preview changes right away, but a frame only once the GPU is done with
         // it. Handing over a finished frame together with its previews keeps the two aligned
-        // at any speed.
-        self.g.finish()?;
+        // at any speed; skip the GPU stall when no preview is changing.
+        if self.thumbs.needs_sync(&want) {
+            self.g.finish()?;
+        }
         self.dirty |= !self.g.present(&self.main, 1)?;
         self.thumbs.sync(&want);
         Ok(())

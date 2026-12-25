@@ -124,7 +124,7 @@ pub struct Reader {
 impl Reader {
     /// The page of a file that is being drawn. Follows changes to the file every few seconds.
     pub fn page(&mut self, path: &Arc<str>, loader: &Loader, now: f64) -> &mut Page {
-        if self.pages.len() > 80 {
+        if self.pages.len() > 24 {
             self.pages.retain(|_, p| now - p.seen < 30.0 || p.loading);
         }
         let p = self.pages.entry(path.clone()).or_insert_with(|| Page { asked: f64::MIN, ..Default::default() });
@@ -135,6 +135,18 @@ impl Reader {
             loader.request(Job::Text(path.clone(), at, !p.large));
         }
         p
+    }
+
+    /// Frees loaded text chunks while keeping each file's scroll position.
+    pub fn drop_chunks(&mut self) {
+        self.pages.retain(|_, p| {
+            if !p.loading {
+                p.chunk = None;
+                p.want = None;
+                p.asked = f64::MIN;
+            }
+            p.loading || p.top > 0
+        });
     }
 
     pub fn accept(&mut self, path: Arc<str>, chunk: Option<Chunk>) {

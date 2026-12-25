@@ -3,7 +3,7 @@ mod awake;
 mod front;
 mod thumbs;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use orbit_core::R;
@@ -56,7 +56,8 @@ impl WindowList {
         }
         let out: Vec<Win> = all.iter().filter_map(|&h| self.describe(h)).collect();
         // Hidden windows keep their entry, so that showing one again costs nothing.
-        self.apps.retain(|&(window, _), _| all.contains(&h(window)));
+        let alive: HashSet<isize> = all.iter().map(|h| h.0 as isize).collect();
+        self.apps.retain(|&(window, _), _| alive.contains(&window));
         out
     }
 
@@ -101,8 +102,8 @@ impl WindowList {
         }
         let exe = exe_path(pid).unwrap_or_default();
         if exe.ends_with("ApplicationFrameHost.exe") {
-            // Store apps: the real process owns a child window of the frame. Not cached, since
-            // one host process serves every such app.
+            // Store apps: the real process owns a child window of the frame. One host process
+            // serves every such app, so what is found is kept per window.
             unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
                 let (host, found) = &mut *(l.0 as *mut (u32, u32));
                 let mut pid = 0;
@@ -118,7 +119,9 @@ impl WindowList {
                 let _ = EnumChildWindows(hwnd, Some(each), LPARAM(&mut st as *mut _ as isize));
             }
             if st.1 != 0 {
-                return self.app_of(hwnd, st.1);
+                let v = self.app_of(hwnd, st.1);
+                self.apps.insert(key, v.clone());
+                return v;
             }
         }
         let stem = exe.rsplit('\\').next().unwrap_or("").trim_end_matches(".exe");

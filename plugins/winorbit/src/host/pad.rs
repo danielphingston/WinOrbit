@@ -63,7 +63,9 @@ impl Host {
                 }
             }
             pad::LB | pad::RB if on_map => self.key(if button == pad::LB { VK_PRIOR } else { VK_NEXT }),
-            pad::MENU => {
+            pad::MENU if self.map.menu.open => self.map.menu.open = false,
+            // Only at home: together with the Xbox button it can be set up as Alt+Tab.
+            pad::MENU if self.switching.is_none() && self.map.at_home() => {
                 self.map.toggle_options();
                 if self.map.menu.open {
                     self.map.menu.step(1);

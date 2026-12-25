@@ -118,8 +118,7 @@ impl Map {
         m.apply_theme();
         m.theme_t = 1.0;
         m.resync();
-        m.cam.fly_home();
-        while m.cam.step(0.1) {}
+        m.cam.jump(m.cam.home());
         m.tick_clock();
         m
     }

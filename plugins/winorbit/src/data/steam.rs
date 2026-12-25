@@ -59,25 +59,34 @@ pub fn library() -> Library {
     let user = active_user(&root);
     let played = user.as_deref().map(play_times).unwrap_or_default();
     let (collections, hidden) = user.as_deref().map(collections).unwrap_or_default();
-    let info: HashMap<u32, AppInfo> = fs::read_dir(root.join("appcache/appinfo"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|f| fs::read(f.path()).ok())
-        .flat_map(|b| vdf::app_info(&b))
-        .map(|a| (a.id, a))
-        .collect();
-
     let mut found = installed(&root);
     for (id, name) in user.as_deref().map(shortcuts).unwrap_or_default() {
         found.insert(id, (name, 0));
     }
-    // What is known but not installed: anything filed in a collection or played before.
-    for id in collections.iter().flat_map(|c| &c.apps).chain(played.keys()) {
-        if let Some(a) = info.get(id).filter(|a| a.kind == "game") {
-            found.entry(*id).or_insert_with(|| (a.name.clone(), 0));
+    let needed: HashSet<u32> = collections
+        .iter()
+        .flat_map(|c| &c.apps)
+        .chain(played.keys())
+        .copied()
+        .filter(|id| !found.contains_key(id) && !hidden.contains(id))
+        .collect();
+    if !needed.is_empty() {
+        let info: HashMap<u32, AppInfo> = fs::read_dir(root.join("appcache/appinfo"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|f| fs::read(f.path()).ok())
+            .flat_map(|b| vdf::app_info_filtered(&b, |id| needed.contains(&id)))
+            .map(|a| (a.id, a))
+            .collect();
+        // What is known but not installed: anything filed in a collection or played before.
+        for id in needed {
+            if let Some(a) = info.get(&id).filter(|a| a.kind == "game") {
+                found.insert(id, (a.name.clone(), 0));
+            }
         }
     }
+    let cache = root.join("appcache/librarycache");
     let mut games: Vec<Game> = found
         .into_iter()
         .filter(|(id, _)| !hidden.contains(id))
@@ -88,6 +97,9 @@ pub fn library() -> Library {
                 let f = ["jpg", "png"].iter().map(|e| dir.join(format!("{id}{suffix}.{e}"))).find(|p| p.is_file())?;
                 Some(native(&f))
             };
+            let dir = cache.join(id.to_string());
+            let nested: Vec<PathBuf> =
+                fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
             Game {
                 id,
                 name,
@@ -95,8 +107,9 @@ pub fn library() -> Library {
                 minutes,
                 last_played,
                 // Artwork the user picked wins over Steam's own.
-                cover: grid("p").or_else(|| artwork(&root, id, &["library_600x900.jpg", "library_capsule.jpg"])),
-                hero: grid("_hero").or_else(|| artwork(&root, id, &["library_hero.jpg", "header.jpg", "library_header.jpg"])),
+                cover: grid("p").or_else(|| artwork(&cache, &dir, &nested, id, &["library_600x900.jpg", "library_capsule.jpg"])),
+                hero: grid("_hero")
+                    .or_else(|| artwork(&cache, &dir, &nested, id, &["library_hero.jpg", "header.jpg", "library_header.jpg"])),
                 shortcut: id >> 31 == 1,
             }
         })
@@ -223,11 +236,7 @@ fn play_times(user: &Path) -> HashMap<u32, (u32, i64)> {
 }
 
 /// Finds artwork in Steam's cache. Newer clients nest files under per-asset hash folders.
-fn artwork(root: &Path, id: u32, names: &[&str]) -> Option<Arc<str>> {
-    let cache = root.join("appcache/librarycache");
-    let dir = cache.join(id.to_string());
-    let nested: Vec<PathBuf> =
-        fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+fn artwork(cache: &Path, dir: &Path, nested: &[PathBuf], id: u32, names: &[&str]) -> Option<Arc<str>> {
     names.iter().find_map(|n| {
         std::iter::once(dir.join(n))
             .chain(nested.iter().map(|d| d.join(n)))

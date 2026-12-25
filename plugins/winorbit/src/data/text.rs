@@ -32,7 +32,7 @@ pub fn read(path: &str, at: u64, brief: bool) -> Option<Chunk> {
     let at = at.min(size);
     let from = at.saturating_sub(BACK);
     let to = size.min(at + if brief { AHEAD / 16 } else { AHEAD });
-    let mut buf = vec![];
+    let mut buf = Vec::with_capacity((to - from) as usize);
     f.seek(SeekFrom::Start(from)).ok()?;
     f.take(to - from).read_to_end(&mut buf).ok()?;
     if buf.contains(&0) {
@@ -41,20 +41,42 @@ pub fn read(path: &str, at: u64, brief: bool) -> Option<Chunk> {
     let last = from + buf.len() as u64 >= size;
     let (start, end, broken) = whole_lines(&buf, (at - from) as usize, from == 0, last);
     let mut rows = vec![];
-    let mut texts = vec![];
+    let mut blocks: Vec<String> = vec![];
+    let mut cur = String::new();
+    let mut in_block = 0usize;
+    let mut any_text = false;
     let mut pos = start;
     for line in buf[start..end].split_inclusive(|&b| b == b'\n') {
-        wrap(line, from + pos as u64, &mut rows, &mut texts);
+        wrap(line, from + pos as u64, &mut rows, |seg| {
+            if in_block == BLOCK {
+                blocks.push(std::mem::take(&mut cur));
+                in_block = 0;
+            }
+            if in_block > 0 {
+                cur.push('\n');
+            }
+            append_clean(&mut cur, seg);
+            any_text |= seg.chars().any(|c| !c.is_whitespace() && c != '\u{FEFF}');
+            in_block += 1;
+        });
         pos += line.len();
+    }
+    if in_block > 0 {
+        blocks.push(cur);
     }
     if broken && rows.len() > 1 {
         rows.pop(); // the rest of this row was not read
-        texts.pop();
+        if let Some(last_b) = blocks.last_mut() {
+            if let Some(nl) = last_b.rfind('\n') {
+                last_b.truncate(nl);
+            } else {
+                blocks.pop();
+            }
+        }
     }
-    if texts.iter().all(|t| t.trim().is_empty()) && from == 0 && last {
+    if !any_text && from == 0 && last {
         return None;
     }
-    let blocks = texts.chunks(BLOCK).map(|b| b.join("\n")).collect();
     Some(Chunk { size, rows, blocks, first: from == 0, last })
 }
 
@@ -85,8 +107,22 @@ fn whole_lines(buf: &[u8], at: usize, first: bool, last: bool) -> (usize, usize,
     (start, end.max(start), true)
 }
 
+fn append_clean(out: &mut String, s: &str) {
+    if !s.contains('\t') && !s.contains('\u{FEFF}') {
+        out.push_str(s);
+        return;
+    }
+    for c in s.chars() {
+        match c {
+            '\t' => out.push_str("    "),
+            '\u{FEFF}' => {}
+            _ => out.push(c),
+        }
+    }
+}
+
 /// Cuts one line into rows, between words where possible.
-fn wrap(line: &[u8], at: u64, rows: &mut Vec<u64>, texts: &mut Vec<String>) {
+fn wrap(line: &[u8], at: u64, rows: &mut Vec<u64>, mut emit: impl FnMut(&str)) {
     let most = line.len();
     let line = String::from_utf8_lossy(line);
     let line = line.trim_end_matches(['\n', '\r']);
@@ -95,7 +131,7 @@ fn wrap(line: &[u8], at: u64, rows: &mut Vec<u64>, texts: &mut Vec<String>) {
     let mut space = None; // (byte after the last space, columns up to there)
     let mut push = |from: usize, to: usize| {
         rows.push(at + from.min(most) as u64); // text that is not UTF-8 grows while it is decoded
-        texts.push(line[from..to].replace('\t', "    ").replace('\u{FEFF}', ""));
+        emit(&line[from..to]);
     };
     for (i, c) in line.char_indices() {
         let w = match c {
@@ -158,7 +194,7 @@ mod tests {
     #[test]
     fn long_lines_break_between_words() {
         let (mut rows, mut texts) = (vec![], vec![]);
-        wrap("word ".repeat(40).as_bytes(), 1000, &mut rows, &mut texts);
+        wrap("word ".repeat(40).as_bytes(), 1000, &mut rows, |s| texts.push(s.to_string()));
         assert_eq!(rows, [1000, 1105]);
         assert_eq!(texts.concat(), "word ".repeat(40));
     }

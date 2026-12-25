@@ -109,6 +109,14 @@ impl Host {
                 self.refresh_windows();
                 self.say(if on { "The taskbar is hidden while WinOrbit runs" } else { "The taskbar comes back" });
             }
+            Command::BottomHome { ms } => {
+                self.change(|cfg| cfg.bottom_home_ms = ms);
+                self.say(match ms {
+                    None => "Bottom edge opens home only without a taskbar".into(),
+                    Some(0) => "Bottom edge opens home: off".into(),
+                    Some(ms) => format!("Bottom edge opens home after {ms} ms"),
+                });
+            }
             Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
             Command::Panel { panel } => {
                 if let Err(e) = panels::open(panel) {

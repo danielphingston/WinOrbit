@@ -85,6 +85,7 @@ impl Host {
     }
 
     fn data_arrived(&mut self) {
+        self.map.assets.loader.out.ack();
         while let Ok(m) = self.rx.try_recv() {
             match self.map.accept(m) {
                 Ok(changed) => self.dirty |= changed,
@@ -146,6 +147,11 @@ impl Host {
         } else if self.mode == Mode::Docked {
             self.mode = Mode::Shown;
             self.map.fake_thumbs = false;
+            let (w, h) = self.main.size;
+            if self.over.size != (w, h) {
+                let _ = self.g.resize(&mut self.over, w, h);
+                self.hud_shown = None;
+            }
             self.visible.store(true, Relaxed);
             self.sampler.unpark();
             self.refresh_windows();

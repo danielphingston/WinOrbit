@@ -55,6 +55,9 @@ pub enum Command {
     OpenAtSignIn { on: bool },
     StartWithWindows { on: bool },
     HideTaskbar { on: bool },
+    /// Holding the pointer at the bottom centre opens home after `ms` (0 = off, none = only
+    /// while there is no taskbar).
+    BottomHome { ms: Option<u32> },
     #[serde(skip)]
     Panel { panel: Panel },
     /// Keeps WinRust's bar on the screen, or not.
@@ -135,6 +138,11 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
     add("Windows taskbar: hide", HideTaskbar { on: true }, false);
     add("Windows taskbar: show", HideTaskbar { on: false }, false);
+    add("Bottom edge opens home: only without a taskbar", BottomHome { ms: None }, false);
+    add("Bottom edge opens home: off", BottomHome { ms: Some(0) }, false);
+    for (label, ms) in [("0.1 s", 100), ("0.25 s", 250), ("0.4 s", 400), ("0.7 s", 700), ("1.2 s", 1200)] {
+        add(&format!("Bottom edge opens home: {label}"), BottomHome { ms: Some(ms) }, false);
+    }
     add("Quick settings: Wi-Fi, Bluetooth, volume", Panel { panel: self::Panel::QuickSettings }, false);
     add("Notifications and calendar", Panel { panel: self::Panel::Notifications }, false);
     add("Record the screen", Panel { panel: self::Panel::Record }, false);
@@ -176,6 +184,11 @@ pub fn parse(input: &str, is_dir: impl Fn(&str) -> bool) -> Option<(String, Comm
             Some((format!("Pin {}", pin.title), Command::Pin { pin }))
         }
         "group" => Some((format!("Create group {rest}"), Command::Group { name: rest.into() })),
+        "bottom" => {
+            let ms = if rest.eq_ignore_ascii_case("off") { 0 } else { rest.parse::<u32>().ok()?.min(5000) };
+            let label = if ms == 0 { "Bottom edge opens home: off".into() } else { format!("Bottom edge opens home: {ms} ms") };
+            Some((label, Command::BottomHome { ms: Some(ms) }))
+        }
         _ => None,
     }
 }
@@ -210,6 +223,8 @@ mod tests {
         let (_, Command::Pin { pin }) = parse("pin https://www.github.com/rust", dir).unwrap() else { panic!() };
         assert_eq!(pin.title, "github.com");
         assert!(matches!(parse("#ff8800", dir), Some((_, Command::Accent { .. }))));
+        assert!(matches!(parse("bottom 300", dir), Some((_, Command::BottomHome { ms: Some(300) }))));
+        assert!(matches!(parse("bottom off", dir), Some((_, Command::BottomHome { ms: Some(0) }))));
         assert!(parse("pinball", dir).is_none());
         assert!(parse("#ff88", dir).is_none());
     }

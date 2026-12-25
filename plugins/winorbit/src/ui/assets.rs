@@ -8,15 +8,48 @@ use crate::sys::gfx::{Gfx, Image, Pixels};
 use crate::ui::assets_budget::{drop_now, over, Copy};
 use crate::ui::reader::{Page, Reader};
 
-const SIZES: [u16; 5] = [48, 96, 256, 1024, 2560];
+const SIZES: [u16; 6] = [48, 96, 256, 512, 1024, 2560];
 const FADE: f64 = 0.18;
 /// Seconds between looks at what can go.
 const SWEEP: f64 = 3.0;
+/// Seconds until a picture that could not be had is asked for again.
+const RETRY: f64 = 120.0;
+/// Cap on decoded bitmaps waiting in RAM to be uploaded to the GPU.
+const MAX_UPLOAD_BYTES: usize = 64 << 20;
 
 enum Slot {
     Loading,
-    Missing,
+    /// There was none at this time.
+    Missing(f64),
     Ready { img: Image, born: f64, used: f64 },
+}
+
+struct Slots {
+    by_size: [Option<Slot>; SIZES.len()],
+    earliest: f64,
+}
+
+impl Default for Slots {
+    fn default() -> Self {
+        Self { by_size: std::array::from_fn(|_| None), earliest: f64::MAX }
+    }
+}
+
+impl Slots {
+    fn recompute_earliest(&mut self) {
+        self.earliest = self
+            .by_size
+            .iter()
+            .filter_map(|s| match s {
+                Some(Slot::Ready { born, .. }) => Some(*born),
+                _ => None,
+            })
+            .fold(f64::MAX, f64::min);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by_size.iter().all(Option::is_none)
+    }
 }
 
 struct Dir {
@@ -27,10 +60,11 @@ struct Dir {
 
 pub struct Assets {
     pub loader: Loader,
-    images: HashMap<(ImgSrc, u16), Slot>,
+    images: HashMap<ImgSrc, Slots>,
     dirs: HashMap<Arc<str>, Dir>,
     pub reader: Reader,
     uploads: VecDeque<(ImgSrc, u16, Pixels)>,
+    upload_bytes: usize,
     bytes: usize,
     swept: f64,
     pub now: f64,
@@ -42,6 +76,10 @@ fn size(img: &Image) -> usize {
     (img.w * img.h * 4.0) as usize
 }
 
+fn tier(px: u16) -> Option<usize> {
+    SIZES.iter().position(|&s| s == px)
+}
+
 impl Assets {
     pub fn new(loader: Loader) -> Self {
         Self {
@@ -50,6 +88,7 @@ impl Assets {
             dirs: HashMap::new(),
             reader: Reader::default(),
             uploads: VecDeque::new(),
+            upload_bytes: 0,
             bytes: 0,
             swept: 0.0,
             now: 0.0,
@@ -60,9 +99,23 @@ impl Assets {
     /// Takes results that belong here and hands back the rest.
     pub fn accept(&mut self, m: Msg) -> Option<Msg> {
         match m {
-            Msg::Image(src, px, Some(p)) => self.uploads.push_back((src, px, p)),
+            Msg::Image(src, px, Some(p)) => {
+                while self.upload_bytes + p.data.len() > MAX_UPLOAD_BYTES {
+                    let Some((old_src, old_px, old_p)) = self.uploads.pop_front() else { break };
+                    self.upload_bytes = self.upload_bytes.saturating_sub(old_p.data.len());
+                    if let (Some(i), Some(s)) = (tier(old_px), self.images.get_mut(&old_src)) {
+                        if matches!(s.by_size[i], Some(Slot::Loading)) {
+                            s.by_size[i] = None;
+                        }
+                    }
+                }
+                self.upload_bytes += p.data.len();
+                self.uploads.push_back((src, px, p));
+            }
             Msg::Image(src, px, None) => {
-                self.images.insert((src, px), Slot::Missing);
+                if let Some(i) = tier(px) {
+                    self.images.entry(src).or_default().by_size[i] = Some(Slot::Missing(self.now));
+                }
             }
             Msg::List(path, l) => {
                 let d = self.dirs.entry(path).or_insert(Dir { listing: None, born: self.now, asked: self.now });
@@ -82,11 +135,22 @@ impl Assets {
         self.busy = false;
         for _ in 0..6 {
             let Some((src, px, p)) = self.uploads.pop_front() else { break };
-            // The size may have been there already.
-            self.forget(&(src.clone(), px));
-            self.bytes += p.data.len();
-            let slot = g.image(&p).map_or(Slot::Missing, |img| Slot::Ready { img, born: self.now, used: self.now });
-            self.images.insert((src, px), slot);
+            self.upload_bytes = self.upload_bytes.saturating_sub(p.data.len());
+            let Some(i) = tier(px) else { continue };
+            let entry = self.images.entry(src).or_default();
+            if let Some(Slot::Ready { img, .. }) = entry.by_size[i].take() {
+                self.bytes = self.bytes.saturating_sub(size(&img));
+            }
+            match g.image(&p) {
+                Ok(img) => {
+                    self.bytes += size(&img);
+                    entry.earliest = entry.earliest.min(self.now);
+                    entry.by_size[i] = Some(Slot::Ready { img, born: self.now, used: self.now });
+                }
+                Err(_) => {
+                    entry.by_size[i] = Some(Slot::Missing(self.now));
+                }
+            }
         }
         self.busy |= !self.uploads.is_empty();
         let since = self.now - self.swept;
@@ -94,31 +158,33 @@ impl Assets {
             self.swept = self.now;
             self.sweep();
         }
-        if self.dirs.len() > 600 {
+        if self.dirs.len() > 200 {
             let now = self.now;
             self.dirs.retain(|_, d| now - d.asked < 30.0);
         }
     }
 
     fn sweep(&mut self) {
-        let (keys, copies): (Vec<_>, Vec<_>) = self
-            .images
-            .iter()
-            .filter_map(|(k, s)| match s {
-                Slot::Ready { img, used, .. } => Some((k, Copy { src: &k.0, bytes: size(img), used: *used })),
-                _ => None,
-            })
-            .unzip();
-        let gone: Vec<(ImgSrc, u16)> = drop_now(&copies, self.now).into_iter().map(|i| keys[i].clone()).collect();
-        for k in &gone {
-            self.forget(k);
+        let mut keys: Vec<(ImgSrc, usize)> = vec![];
+        let mut copies: Vec<Copy<&ImgSrc>> = vec![];
+        for (src, slots) in &self.images {
+            for (i, s) in slots.by_size.iter().enumerate() {
+                if let Some(Slot::Ready { img, used, .. }) = s {
+                    keys.push((src.clone(), i));
+                    copies.push(Copy { src, bytes: size(img), used: *used });
+                }
+            }
         }
-    }
-
-    fn forget(&mut self, k: &(ImgSrc, u16)) {
-        if let Some(Slot::Ready { img, .. }) = self.images.remove(k) {
-            self.bytes = self.bytes.saturating_sub(size(&img));
+        let gone: Vec<(ImgSrc, usize)> = drop_now(&copies, self.now).into_iter().map(|i| keys[i].clone()).collect();
+        for (src, i) in gone {
+            if let Some(slots) = self.images.get_mut(&src) {
+                if let Some(Slot::Ready { img, .. }) = slots.by_size[i].take() {
+                    self.bytes = self.bytes.saturating_sub(size(&img));
+                }
+                slots.recompute_earliest();
+            }
         }
+        self.images.retain(|_, slots| !slots.is_empty());
     }
 
     /// Drops everything on the GPU, because its device is lost or the memory is better used
@@ -126,47 +192,56 @@ impl Assets {
     pub fn reset_gpu(&mut self) {
         self.images.clear();
         self.uploads.clear();
+        self.upload_bytes = 0;
         self.bytes = 0;
+    }
+
+    /// Releases GPU and cached RAM data while hidden or while a game has the screen.
+    pub fn rest(&mut self) {
+        self.reset_gpu();
+        self.dirs.clear();
+        self.reader.drop_chunks();
     }
 
     /// Best image for drawing at `px` pixels with its fade-in alpha. A smaller version stands
     /// in while the right size loads, so nothing ever flickers back to empty.
     pub fn image(&mut self, src: &ImgSrc, px: f64) -> Option<(&Image, f32)> {
-        let want = SIZES.iter().copied().find(|&s| s as f64 * 1.15 >= px).unwrap_or(SIZES[4]);
+        let want = SIZES.iter().copied().find(|&s| s as f64 * 1.15 >= px).unwrap_or(SIZES[SIZES.len() - 1]);
         let want = match src {
             ImgSrc::Icon(_) | ImgSrc::Handler(_) => want.min(256),
             ImgSrc::Thumb(_) => want.clamp(256, 1024),
             // Covers appear by the hundred, so the small ones stay small.
             _ => want.max(96),
         };
-        let key = (src.clone(), want);
-        if !self.images.contains_key(&key) {
-            self.images.insert(key.clone(), Slot::Loading);
+        let want_i = tier(want)?;
+        if !self.images.contains_key(src) {
+            self.images.insert(src.clone(), Slots::default());
+        }
+        let slots = self.images.get_mut(src)?;
+        let wanted = &mut slots.by_size[want_i];
+        let ask = match wanted {
+            None => {
+                *wanted = Some(Slot::Loading);
+                true
+            }
+            // Still counts as missing meanwhile, so that what stands in for it does not blink.
+            Some(Slot::Missing(at)) if self.now - *at > RETRY => {
+                *at = self.now;
+                true
+            }
+            _ => false,
+        };
+        if ask {
             self.loader.request(Job::Image(src.clone(), want));
         }
-        let ready = |s: Option<&Slot>| matches!(s, Some(Slot::Ready { .. }));
-        let mut best = None;
-        if ready(self.images.get(&key)) {
-            best = Some(key);
+        let best_i = if matches!(slots.by_size[want_i], Some(Slot::Ready { .. })) {
+            want_i
         } else {
-            for s in SIZES.iter().rev() {
-                let k = (src.clone(), *s);
-                if ready(self.images.get(&k)) {
-                    best = Some(k);
-                    break;
-                }
-            }
-        }
-        // Only the first version of an image fades in; sharper ones replace it silently.
-        let earliest = SIZES
-            .iter()
-            .filter_map(|s| match self.images.get(&(src.clone(), *s)) {
-                Some(Slot::Ready { born, .. }) => Some(*born),
-                _ => None,
-            })
-            .fold(f64::MAX, f64::min);
+            (0..SIZES.len()).rev().find(|&i| matches!(slots.by_size[i], Some(Slot::Ready { .. })))?
+        };
+        let earliest = slots.earliest;
         let now = self.now;
-        let Some(Slot::Ready { img, used, .. }) = self.images.get_mut(&best?) else { return None };
+        let Some(Slot::Ready { img, used, .. }) = &mut slots.by_size[best_i] else { return None };
         *used = now;
         let alpha = ((now - earliest) / FADE).clamp(0.0, 1.0);
         self.busy |= alpha < 1.0;
@@ -175,9 +250,9 @@ impl Assets {
 
     /// True once a source is known to have no image at all.
     pub fn missing(&self, src: &ImgSrc) -> bool {
-        let slot = |s: &u16| self.images.get(&(src.clone(), *s));
-        SIZES.iter().any(|s| matches!(slot(s), Some(Slot::Missing)))
-            && !SIZES.iter().any(|s| matches!(slot(s), Some(Slot::Loading | Slot::Ready { .. })))
+        let Some(slots) = self.images.get(src) else { return false };
+        slots.by_size.iter().any(|s| matches!(s, Some(Slot::Missing(_))))
+            && !slots.by_size.iter().any(|s| matches!(s, Some(Slot::Loading | Slot::Ready { .. })))
     }
 
     /// Listing and its fade-in alpha. Refreshes every few seconds while something asks.
@@ -196,5 +271,26 @@ impl Assets {
 
     pub fn text(&mut self, path: &Arc<str>) -> &mut Page {
         self.reader.page(path, &self.loader, self.now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_picture_stays_missing_while_it_is_asked_for_again() {
+        let (loader, _rx) = Loader::new(Default::default());
+        let mut a = Assets::new(loader);
+        let src = ImgSrc::File("no such picture".into());
+        assert!(a.image(&src, 90.0).is_none() && !a.missing(&src));
+        a.accept(Msg::Image(src.clone(), 96, None));
+        for now in [1.0, 121.0, 122.0, 500.0] {
+            a.now = now;
+            a.sweep();
+            assert!(a.image(&src, 90.0).is_none() && a.missing(&src), "at {now} s");
+        }
+        let Some(Slot::Missing(asked)) = a.images[&src].by_size[1] else { panic!() };
+        assert_eq!(asked, 500.0);
     }
 }

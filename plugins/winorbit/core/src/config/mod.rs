@@ -89,6 +89,9 @@ pub struct Config {
     pub open_at_sign_in: bool,
     /// Explorer's taskbar is off the screen while the map runs.
     pub hide_taskbar: bool,
+    /// Holding the pointer at the bottom centre opens home after this many ms; 0 = off. Not set:
+    /// see [`Config::bottom_home`].
+    pub bottom_home_ms: Option<u32>,
     /// Holding Alt until the map has settled, without picking a window, keeps the map open.
     pub hold_to_stay: bool,
     pub motion: Motion,
@@ -128,6 +131,7 @@ impl Default for Config {
             start_with_windows: true,
             open_at_sign_in: true,
             hide_taskbar: false,
+            bottom_home_ms: None,
             hold_to_stay: true,
             motion: Motion::Calm,
             motion_speed: 1.0,
@@ -145,6 +149,12 @@ impl Default for Config {
 }
 
 impl Config {
+    /// How long the pointer is held at the bottom edge until home opens; 0 = never. Unless the
+    /// user chose, only without a taskbar: its Start button and apps are in the same place.
+    pub fn bottom_home(&self, barless: bool) -> u32 {
+        self.bottom_home_ms.unwrap_or(if barless { 400 } else { 0 })
+    }
+
     /// Where the user put a block in the current layout.
     pub fn place_of(&self, id: &str) -> Option<R> {
         let [x, y, w, h] = *self.placed.get(self.view.label())?.get(id)?;
@@ -277,6 +287,17 @@ args = ["-d", "."]
         let c = Config::parse("alt_tab = false\ngroups = []").unwrap();
         assert_eq!(c, Config { alt_tab: false, ..Config::default() });
         assert!(c.hold_to_stay && c.motion_speed == 1.0);
+    }
+
+    #[test]
+    fn the_bottom_edge_leaves_a_taskbar_alone_unless_asked() {
+        let c = Config::parse("").unwrap();
+        assert_eq!((c.bottom_home(false), c.bottom_home(true)), (0, 400));
+        for ms in [0, 250] {
+            let c = Config::parse(&format!("bottom_home_ms = {ms}")).unwrap();
+            assert_eq!((c.bottom_home(false), c.bottom_home(true)), (ms, ms));
+            assert_eq!(Config::parse(&c.to_toml()).unwrap(), c);
+        }
     }
 
     #[test]

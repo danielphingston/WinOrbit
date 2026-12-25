@@ -3,6 +3,7 @@ mod actions;
 mod commands;
 mod config;
 mod hangs;
+mod hot_edge;
 mod item_menu;
 mod keyboard;
 mod main_loop;
@@ -40,6 +41,7 @@ use crate::sys::windows::{Awake, Thumbs, WindowList};
 use crate::sys::{bars, keys, settings, shellkeys, taskbar};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
+use hot_edge::HotEdge;
 use pad::Driver;
 use pointer::Press;
 use switching::Switching;
@@ -112,6 +114,7 @@ struct Host {
     /// What the HUD surface currently shows, see [`Map::hud_state`].
     hud_shown: Option<u64>,
     press: Option<Press>,
+    hot_edge: HotEdge,
     pad: Driver,
     /// First half of a typed character that comes in two.
     high_half: Option<u16>,
@@ -252,6 +255,7 @@ impl Host {
             fade: 0.0,
             hud_shown: None,
             press: None,
+            hot_edge: HotEdge::default(),
             pad: Driver::default(),
             high_half: None,
             mouse: V2::default(),

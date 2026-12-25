@@ -40,6 +40,8 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 
 Installed, it opens by itself as soon as you sign in. A scheduled task starts it, because Windows holds back what is in its own startup list. It starts with high priority, ahead of the other programs, and goes back to normal after a minute. Under Options > Behaviour, Open at sign-in makes it wait hidden instead and Start with Windows turns the start off.
 
+**Bottom edge:** without a taskbar, holding the pointer at the bottom centre of the screen for 0.4 seconds opens home. Options > Behaviour > Bottom edge opens home sets another time, turns it off, or turns it on with a taskbar as well. `bottom 300` in the search sets any time in milliseconds.
+
 **Game controller** (Xbox and compatible, Options > Behaviour > Game controller):
 
 | Button | Does |
@@ -53,7 +55,7 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Triggers | Zoom out and in at the highlight. Far enough into a window enters it |
 | Right stick | Move the map, or scroll the text file that fills the view |
 | Bumpers | The neighbour at this depth |
-| Menu | Options |
+| Menu | Options, on the home screen only |
 | View | Home, there again closes the map |
 
 **Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning (nothing moves while Animation effects are off in Windows), how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; Small windows switch instantly does that for windows smaller than 40% of the screen), layouts, themes and the wallpaper.
@@ -106,7 +108,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 - **No detail levels**: each element's size, position and opacity is a continuous function of its size on screen, so nothing swaps or pops.
 - **Previews** are DWM thumbnails, composited by Windows with no copying. They always sit above our own pixels, so the HUD has its own window.
 - **Alt+Tab** comes from a low-level keyboard hook on its own thread, which only posts messages.
-- **Idle costs nothing**: frames are drawn only while something changes. Pictures are freed after five minutes hidden. While something else has the whole screen that happens at once, and nothing is measured either.
+- **Idle costs next to nothing**: frames are drawn only while something changes. If the bottom edge opens home, the hidden map looks at the pointer 12 times a second, 3 times while the mouse rests. Pictures are freed after five minutes hidden. While something else has the whole screen that happens at once, and nothing is measured either.
 - **New apps and games** are looked for when the map opens, at most every ten minutes. Options > Rescan apps and games does it right away.
 
 ```powershell

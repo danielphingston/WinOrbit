@@ -1,5 +1,6 @@
 //! Icons, thumbnails and picture files.
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use windows::core::Result;
@@ -79,11 +80,26 @@ unsafe fn read_bitmap(bmp: HBITMAP) -> Option<Pixels> {
     Some(Pixels { w: w as u32, h: h as u32, data })
 }
 
+thread_local! {
+    static WIC: RefCell<Option<IWICImagingFactory>> = const { RefCell::new(None) };
+}
+
+fn wic_factory() -> Result<IWICImagingFactory> {
+    WIC.with(|cell| {
+        if let Some(f) = cell.borrow().as_ref() {
+            return Ok(f.clone());
+        }
+        let f: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+        *cell.borrow_mut() = Some(f.clone());
+        Ok(f)
+    })
+}
+
 /// Decodes an image file, scaled down to at most `max` on its longer side.
 pub fn load_image(path: &str, max: u32) -> Option<Pixels> {
     let go = || -> Result<Pixels> {
         unsafe {
-            let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let wic = wic_factory()?;
             let dec =
                 wic.CreateDecoderFromFilename(wide(path).p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
             let frame = dec.GetFrame(0)?;
@@ -112,7 +128,7 @@ pub fn load_image(path: &str, max: u32) -> Option<Pixels> {
 
 pub fn save_png(p: &Pixels, path: &Path) -> Result<()> {
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let wic = wic_factory()?;
         let stream = wic.CreateStream()?;
         stream.InitializeFromFilename(wide(&path.to_string_lossy()).p(), GENERIC_WRITE.0)?;
         let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;

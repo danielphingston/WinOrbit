@@ -44,7 +44,7 @@ pub struct Gfx {
     dwrite: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
     formats: [IDWriteTextFormat; 5],
-    texts: HashMap<u64, Text>,
+    texts: [HashMap<Box<str>, Text>; 5],
     glow: Option<(Col, ID2D1RadialGradientBrush)>,
     round_caps: ID2D1StrokeStyle,
     frame: u64,

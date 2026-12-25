@@ -89,7 +89,7 @@ impl Gfx {
                 dwrite,
                 brush,
                 formats,
-                texts: HashMap::new(),
+                texts: std::array::from_fn(|_| HashMap::new()),
                 glow: None,
                 round_caps,
                 frame: 0,
@@ -99,7 +99,9 @@ impl Gfx {
 
     /// Hands memory that nothing uses any more back to Windows. The driver keeps it otherwise.
     pub fn trim(&mut self) {
-        self.texts.clear();
+        for m in &mut self.texts {
+            m.clear();
+        }
         unsafe {
             if let Ok(d) = self.dc.GetDevice() {
                 d.ClearResources(0);

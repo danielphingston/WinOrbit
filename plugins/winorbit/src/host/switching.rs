@@ -24,6 +24,7 @@ impl Switching {
 impl Host {
     /// Highlights the window `d` steps from the one the user came from.
     pub(super) fn start_switching(&mut self, d: i32) {
+        self.map.menu.open = false; // the button for it may be part of a controller's Alt+Tab
         let order: Vec<isize> = self.map.src.windows.iter().map(|w| w.hwnd).collect();
         if order.is_empty() {
             self.map.cam.fly_home();

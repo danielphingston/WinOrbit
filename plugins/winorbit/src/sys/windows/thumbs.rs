@@ -35,6 +35,19 @@ impl Thumbs {
         Self { dest, live: HashMap::new() }
     }
 
+    /// True if syncing `want` will update any thumbnail's visibility, bounds or opacity.
+    pub fn needs_sync(&self, want: &[ThumbReq]) -> bool {
+        if want.iter().any(|q| {
+            let state = Some(thumb_state(q));
+            self.live.get(&(q.hwnd, q.dock)).is_none_or(|t| t.id != 0 && t.shown != state)
+        }) {
+            return true;
+        }
+        self.live.iter().any(|(&(hwnd, dock), t)| {
+            t.shown.is_some() && !want.iter().any(|q| q.hwnd == hwnd && q.dock == dock)
+        })
+    }
+
     /// Makes exactly `want` visible. Unchanged thumbnails are not touched.
     pub fn sync(&mut self, want: &[ThumbReq]) {
         for q in want {
@@ -42,13 +55,7 @@ impl Thumbs {
                 id: unsafe { DwmRegisterThumbnail(self.dest, h(q.hwnd)) }.unwrap_or(0),
                 shown: None,
             });
-            let rc = RECT {
-                left: q.rect.x.round() as i32,
-                top: q.rect.y.round() as i32,
-                right: q.rect.right().round() as i32,
-                bottom: q.rect.bottom().round() as i32,
-            };
-            let state = Some((rc, (q.alpha.clamp(0.0, 1.0) * 255.0) as u8));
+            let state = Some(thumb_state(q));
             if t.id != 0 && t.shown != state {
                 t.shown = state;
                 set(t.id, state);
@@ -122,6 +129,16 @@ fn few_colours(px: &[u32]) -> bool {
         }
     }
     true
+}
+
+fn thumb_state(q: &ThumbReq) -> (RECT, u8) {
+    let rc = RECT {
+        left: q.rect.x.round() as i32,
+        top: q.rect.y.round() as i32,
+        right: q.rect.right().round() as i32,
+        bottom: q.rect.bottom().round() as i32,
+    };
+    (rc, (q.alpha.clamp(0.0, 1.0) * 255.0) as u8)
 }
 
 fn set(id: isize, state: Option<(RECT, u8)>) {

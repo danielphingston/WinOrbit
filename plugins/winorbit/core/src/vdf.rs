@@ -102,6 +102,11 @@ pub struct AppInfo {
 /// Apps in one of Steam's `appcache/appinfo/appinfo_XX.vdf` files: a fixed-size index, a table
 /// of key names, then one binary KeyValues block per app.
 pub fn app_info(b: &[u8]) -> Vec<AppInfo> {
+    app_info_filtered(b, |_| true)
+}
+
+/// Like [`app_info`], but skips decoding blocks whose app id does not satisfy `want`.
+pub fn app_info_filtered(b: &[u8], want: impl Fn(u32) -> bool) -> Vec<AppInfo> {
     const MAGIC: [u8; 4] = [0x2A, 0x44, 0x56, 0x07];
     const INDEX: usize = 0x2C;
     const ENTRY: usize = 80;
@@ -115,7 +120,11 @@ pub fn app_info(b: &[u8]) -> Vec<AppInfo> {
         let keys: Vec<&str> = (0..names).map_while(|_| c.text()).collect();
         let one = |i: usize| {
             let at = INDEX + i * ENTRY;
-            let (id, start, len) = (num(at)?, blocks.checked_add(num(at + 4)?)?, num(at + 8)?);
+            let id = num(at)? as u32;
+            if !want(id) {
+                return None;
+            }
+            let (start, len) = (blocks.checked_add(num(at + 4)?)?, num(at + 8)?);
             let block = b.get(start.checked_add(HASH)?..start.checked_add(len)?)?;
             let (mut name, mut kind) = (String::new(), String::new());
             walk_binary(block, Some(&keys), |path, k, v| {
@@ -127,7 +136,7 @@ pub fn app_info(b: &[u8]) -> Vec<AppInfo> {
                     }
                 }
             });
-            (!name.is_empty()).then_some(AppInfo { id: id as u32, name, kind })
+            (!name.is_empty()).then_some(AppInfo { id, name, kind })
         };
         Some((0..count).filter_map(one).collect())
     };

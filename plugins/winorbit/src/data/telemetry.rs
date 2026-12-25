@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
-use windows::core::{s, w, PCSTR};
+use windows::core::{s, w};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -68,8 +68,8 @@ pub struct Proc {
 
 impl Telemetry {
     pub fn proc_for(&self, exe_path: &str) -> Option<&Proc> {
-        let name = exe_path.rsplit('\\').next()?.to_lowercase();
-        self.procs.iter().find(|p| p.exe == name)
+        let name = exe_path.rsplit('\\').next()?;
+        self.procs.iter().find(|p| p.exe.eq_ignore_ascii_case(name))
     }
 }
 
@@ -128,6 +128,10 @@ pub fn spawn(visible: Arc<AtomicBool>, send: impl Fn(Arc<Telemetry>) + Send + 's
                 );
                 t.procs = processes(&sys);
                 last_procs = Some(Instant::now());
+            } else if !shown && !t.procs.is_empty() {
+                t.procs.clear();
+                t.procs.shrink_to_fit();
+                last_procs = None; // measured at once when the map opens again
             }
             send(Arc::new(t.clone()));
             std::thread::park_timeout(Duration::from_millis(if shown { 1000 } else { 3000 }));
@@ -181,11 +185,21 @@ fn battery() -> Option<(u8, bool)> {
     (s.BatteryFlag & NO_BATTERY == 0 && s.BatteryLifePercent <= 100).then_some((s.BatteryLifePercent, s.ACLineStatus == 1))
 }
 
+type FarProc = unsafe extern "system" fn() -> isize;
+type NvmlUtil = extern "C" fn(*mut c_void, *mut [u32; 2]) -> i32;
+type NvmlMem = extern "C" fn(*mut c_void, *mut [u64; 3]) -> i32;
+type NvmlPower = extern "C" fn(*mut c_void, *mut u32) -> i32;
+type NvmlTemp = extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+
 /// NVIDIA's management library, called in-process. (The first prototype started nvidia-smi.exe every 10 s.)
 struct Nvml {
-    lib: HMODULE,
+    _lib: HMODULE,
     dev: *mut c_void,
     name: String,
+    util: NvmlUtil,
+    mem: NvmlMem,
+    power: Option<NvmlPower>,
+    temp: NvmlTemp,
 }
 
 impl Nvml {
@@ -208,30 +222,37 @@ impl Nvml {
             get_name(dev, buf.as_mut_ptr(), buf.len() as u32);
             let n = buf.iter().position(|&b| b == 0).unwrap_or(0);
             let name = String::from_utf8_lossy(&buf[..n]).replace("NVIDIA ", "");
-            Some(Nvml { lib, dev, name })
-        }
-    }
-
-    /// Calls `int f(device, T* out)`.
-    fn query<T: Default>(&self, f: PCSTR) -> Option<T> {
-        unsafe {
-            let f: extern "C" fn(*mut c_void, *mut T) -> i32 = std::mem::transmute(GetProcAddress(self.lib, f)?);
-            let mut out = T::default();
-            (f(self.dev, &mut out) == 0).then_some(out)
+            let util = std::mem::transmute::<FarProc, NvmlUtil>(GetProcAddress(lib, s!("nvmlDeviceGetUtilizationRates"))?);
+            let mem = std::mem::transmute::<FarProc, NvmlMem>(GetProcAddress(lib, s!("nvmlDeviceGetMemoryInfo"))?);
+            let power = GetProcAddress(lib, s!("nvmlDeviceGetPowerUsage")).map(|p| std::mem::transmute::<FarProc, NvmlPower>(p));
+            let temp = std::mem::transmute::<FarProc, NvmlTemp>(GetProcAddress(lib, s!("nvmlDeviceGetTemperature"))?);
+            Some(Nvml { _lib: lib, dev, name, util, mem, power, temp })
         }
     }
 
     fn read(&self) -> Option<Gpu> {
-        let [load, _]: [u32; 2] = self.query(s!("nvmlDeviceGetUtilizationRates"))?;
-        let [total, _, used]: [u64; 3] = self.query(s!("nvmlDeviceGetMemoryInfo"))?;
-        let milliwatts: u32 = self.query(s!("nvmlDeviceGetPowerUsage")).unwrap_or(0);
-        let temp = unsafe {
-            let f: extern "C" fn(*mut c_void, u32, *mut u32) -> i32 =
-                std::mem::transmute(GetProcAddress(self.lib, s!("nvmlDeviceGetTemperature"))?);
-            let mut t = 0;
-            f(self.dev, 0, &mut t);
-            t
-        };
-        Some(Gpu { name: self.name.clone(), load: load as f32, temp, vram: (used, total), watts: milliwatts as f32 / 1000.0 })
+        let mut util = [0u32; 2];
+        if (self.util)(self.dev, &mut util) != 0 {
+            return None;
+        }
+        let mut mem = [0u64; 3];
+        if (self.mem)(self.dev, &mut mem) != 0 {
+            return None;
+        }
+        let mut milliwatts = 0u32;
+        if let Some(f) = self.power {
+            if f(self.dev, &mut milliwatts) != 0 {
+                milliwatts = 0;
+            }
+        }
+        let mut temp = 0u32;
+        (self.temp)(self.dev, 0, &mut temp);
+        Some(Gpu {
+            name: self.name.clone(),
+            load: util[0] as f32,
+            temp,
+            vram: (mem[2], mem[0]),
+            watts: milliwatts as f32 / 1000.0,
+        })
     }
 }

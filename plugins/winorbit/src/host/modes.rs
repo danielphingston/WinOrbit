@@ -140,7 +140,15 @@ impl Host {
             } else {
                 wins::monitor_rects(front)
             };
-            if r == self.mon || r.w < 1.0 {
+            if r == self.mon {
+                let (w, h) = self.main.size;
+                if self.over.size != (w, h) {
+                    let _ = self.g.resize(&mut self.over, w, h);
+                    self.hud_shown = None;
+                }
+                return;
+            }
+            if r.w < 1.0 {
                 return;
             }
             self.mon = r;
@@ -160,8 +168,7 @@ impl Host {
     }
 
     fn jump_home(&mut self) {
-        self.map.cam.fly_home();
-        while self.map.cam.step(0.1) {}
+        self.map.cam.jump(self.map.cam.home());
     }
 
     /// Whether the camera leaves out the flight to or from this window: small ones would shrink
@@ -232,6 +239,8 @@ impl Host {
                 self.mode = Mode::Docked;
                 self.map.fake_thumbs = true;
                 self.jump_home();
+                let _ = self.g.resize(&mut self.over, 64, 64);
+                self.hud_shown = None;
                 let _ = SetWindowPos(self.hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 self.dirty = true;
             } else {

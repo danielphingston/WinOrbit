@@ -1,5 +1,6 @@
 //! Worker threads for disk and shell work. Newest request first, so whatever is on screen
 //! now loads before things the camera has already flown past.
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -72,15 +73,23 @@ pub enum Msg {
 pub struct Outbox {
     tx: Sender<Msg>,
     hwnd: isize,
+    /// A wake-up is on its way that covers everything sent so far.
+    notified: Arc<AtomicBool>,
 }
 
 impl Outbox {
     pub fn send(&self, m: Msg) {
-        if self.tx.send(m).is_ok() {
-            unsafe {
-                let _ = PostMessageW(HWND(self.hwnd as _), WM_DATA, WPARAM(0), LPARAM(0));
+        if self.tx.send(m).is_ok() && !self.notified.swap(true, Ordering::AcqRel) {
+            let woken = unsafe { PostMessageW(HWND(self.hwnd as _), WM_DATA, WPARAM(0), LPARAM(0)) };
+            if woken.is_err() {
+                self.notified.store(false, Ordering::Release); // the next result tries again
             }
         }
+    }
+
+    /// Call before taking results. A swap, because it has to see what was sent before the wake-up.
+    pub fn ack(&self) {
+        self.notified.swap(false, Ordering::AcqRel);
     }
 }
 
@@ -94,7 +103,7 @@ pub struct Loader {
 impl Loader {
     pub fn new(hwnd: HWND) -> (Loader, Receiver<Msg>) {
         let (tx, rx) = channel();
-        let out = Outbox { tx, hwnd: hwnd.0 as isize };
+        let out = Outbox { tx, hwnd: hwnd.0 as isize, notified: Arc::new(AtomicBool::new(false)) };
         let queue: Queue = Default::default();
         for i in 0..3 {
             let (q, out) = (queue.clone(), out.clone());
@@ -121,8 +130,14 @@ impl Loader {
     }
 
     pub fn request(&self, job: Job) {
-        self.queue.0.lock().unwrap_or_else(|e| e.into_inner()).push(job);
-        self.queue.1.notify_one();
+        let mut jobs = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = jobs.iter().position(|j| j == &job) {
+            let last = jobs.len() - 1;
+            jobs.swap(pos, last);
+        } else {
+            jobs.push(job);
+            self.queue.1.notify_one();
+        }
     }
 
     /// Runs `f` on a throwaway thread and reports its outcome as a toast.
@@ -200,4 +215,17 @@ fn apps() -> Vec<App> {
     v.sort_by(|a, b| score(b).total_cmp(&score(a)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     v.dedup_by(|a, b| a.name == b.name && a.id == b.id);
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_wake_up_does_not_silence_later_ones() {
+        let (tx, rx) = channel();
+        let out = Outbox { tx, hwnd: 1, notified: Default::default() }; // no such window
+        out.send(Msg::Done(Ok(String::new())));
+        assert!(rx.try_recv().is_ok() && !out.notified.load(Ordering::Acquire));
+    }
 }

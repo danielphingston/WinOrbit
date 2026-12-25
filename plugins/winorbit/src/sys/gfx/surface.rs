@@ -5,7 +5,7 @@ use std::mem::ManuallyDrop;
 use orbit_core::Col;
 use windows::core::{Interface, Result};
 use windows::Foundation::Numerics::Matrix3x2;
-use windows::Win32::Foundation::{HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -54,15 +54,18 @@ impl Gfx {
     }
 
     /// Fades a whole surface in the compositor; costs nothing on our side.
-    pub fn set_opacity(&self, s: &mut Surface, o: f32) -> Result<()> {
+    /// Returns true if the opacity changed (caller should [`Gfx::commit`]).
+    pub fn set_opacity(&self, s: &mut Surface, o: f32) -> Result<bool> {
         if s.opacity == o {
-            return Ok(());
+            return Ok(false);
         }
         s.opacity = o;
-        unsafe {
-            s.fx.SetOpacity2(o)?;
-            self.dcomp.Commit()
-        }
+        unsafe { s.fx.SetOpacity2(o)? };
+        Ok(true)
+    }
+
+    pub fn commit(&self) -> Result<()> {
+        unsafe { self.dcomp.Commit() }
     }
 
     pub fn resize(&self, s: &mut Surface, w: u32, h: u32) -> Result<()> {
@@ -115,9 +118,12 @@ impl Gfx {
     }
 
     pub fn end(&mut self) -> Result<()> {
-        if self.texts.len() > 4000 {
-            let old = self.frame.saturating_sub(120);
-            self.texts.retain(|_, t| t.used > old);
+        let total: usize = self.texts.iter().map(std::collections::HashMap::len).sum();
+        if total > 1024 || (total > 256 && self.frame & 127 == 0) {
+            let old = self.frame.saturating_sub(if total > 1024 { 120 } else { 240 });
+            for m in &mut self.texts {
+                m.retain(|_, t| t.used > old);
+            }
         }
         unsafe { self.dc.EndDraw(None, None) }
     }
@@ -133,6 +139,16 @@ impl Gfx {
         match unsafe { s.swap.Present(vsync, DXGI_PRESENT_DO_NOT_WAIT) } {
             DXGI_ERROR_WAS_STILL_DRAWING => Ok(false),
             r => r.ok().map(|_| true),
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        if !self.ready.is_invalid() {
+            unsafe {
+                let _ = CloseHandle(self.ready);
+            }
         }
     }
 }

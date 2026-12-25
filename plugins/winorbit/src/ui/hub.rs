@@ -108,10 +108,12 @@ impl Painter<'_> {
         self.g.text(&clock.1, Font::Body, r * lerp(0.092, 0.045, deep), c.x, time_y + time_px * 1.34, r * 1.5, Align::Center, ink);
 
         let brief = 1.0 - smooth(0.0, 0.5, deep);
-        let lines = insights(t);
-        for (i, (text, warn)) in lines.iter().take(3).enumerate() {
-            let ink = self.c(if *warn { self.t.warn } else { self.t.muted }, brief);
-            self.g.text(text, Font::Body, r * 0.06, c.x, c.y + r * (0.31 + i as f64 * 0.095), r * 1.4, Align::Center, ink);
+        if brief > 0.01 {
+            let lines = insights(t);
+            for (i, (text, warn)) in lines.iter().take(3).enumerate() {
+                let ink = self.c(if *warn { self.t.warn } else { self.t.muted }, brief);
+                self.g.text(text, Font::Body, r * 0.06, c.x, c.y + r * (0.31 + i as f64 * 0.095), r * 1.4, Align::Center, ink);
+            }
         }
         if deep > 0.01 {
             self.monitor(c, r, smooth(0.25, 1.0, deep));
