@@ -2,6 +2,10 @@
 
 One continuous, zoomable map of your PC: live windows, pinned places, apps, games, recent files and the state of the machine. There are no pages. You zoom from the whole desktop into a folder, into a file, into its text, and every step in between is drawn.
 
+[![WinOrbit gliding between windows with Alt+Tab, zooming into folders and scrolling a text file](docs/winorbit-demo.webp)](docs/winorbit-demo.mp4)
+
+[Watch the whole tour](docs/winorbit-demo.mp4) (46 seconds). WinOrbit drew every frame; the windows, files and games in it are made up.
+
 Built on **[WinRust](https://github.com/HuhDept/WinRust)**, native Windows tools in Rust by its authors and [contributors](CONTRIBUTORS.md). WinRust is the core: its installer sets WinOrbit up, and its taskbar, File Explorer, search and Task Manager are here to install next to the map if you want them. This is a separate fork. The WinRust project does not maintain it, so please report problems with it here and not there. WinRust's own README is [README.winrust.md](README.winrust.md).
 
 For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
@@ -18,7 +22,7 @@ For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
 
 ## Build and install
 
-Download `WinOrbit-setup.exe` from [Releases](../../releases) if there is one, run it as administrator and install **WinOrbit**. It is not signed, so Windows may warn. `SHA256SUMS.txt` next to it has its checksum. The releases on WinRust's own page do not contain WinOrbit.
+Download `WinOrbit-setup.exe` from [Releases](../../releases), run it as administrator and install **WinOrbit**. It is not signed, so Windows may warn. `SHA256SUMS.txt` next to it has its checksum. The releases on WinRust's own page do not contain WinOrbit.
 
 To build it yourself you need [Rust](https://rustup.rs) with the MSVC build tools. In this folder:
 
