@@ -103,14 +103,14 @@ impl Page {
         let (before, to) = (self.row(), self.row() + d);
         self.put(to);
         let done = self.row() - before;
+        self.glide -= done;
         if (done - d).abs() < 1e-6 {
-            self.glide -= d;
-        } else if !self.can(d) {
-            self.glide = 0.0; // the beginning or the end of the file
-        } else {
-            return false; // goes on when more has been read
+            return true;
         }
-        true
+        if !self.can(d) {
+            self.glide = 0.0; // the beginning or the end of the file
+        }
+        false // or goes on when more has been read
     }
 }
 
