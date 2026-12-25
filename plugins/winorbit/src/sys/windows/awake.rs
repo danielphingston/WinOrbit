@@ -31,13 +31,12 @@ pub struct Awake {
 }
 
 impl Awake {
-    pub fn new(map: HWND) -> Self {
+    pub fn start() -> Self {
         let (tx, rx) = channel();
         let (end, done) = channel();
-        let map = map.0 as isize;
         // Its own thread: changing a window waits for the program it belongs to.
         std::thread::spawn(move || {
-            serve(map, rx);
+            serve(rx);
             let _ = end.send(());
         });
         Self { asked: vec![], tx: Some(tx), done }
@@ -62,7 +61,7 @@ impl Drop for Awake {
     }
 }
 
-fn serve(map: isize, rx: Receiver<Vec<isize>>) {
+fn serve(rx: Receiver<Vec<isize>>) {
     unsafe {
         let _ = EnumWindows(Some(tidy), LPARAM(0));
     }
@@ -77,13 +76,6 @@ fn serve(map: isize, rx: Receiver<Vec<isize>>) {
         for w in want.iter().filter(|w| !before.contains(w)) {
             if mark(h(*w)) {
                 marked.push(*w);
-            }
-        }
-        if marked != before {
-            // Programs look again at what covers them when a window comes to the front.
-            unsafe {
-                let front = if want.is_empty() { GetForegroundWindow() } else { h(map) };
-                NotifyWinEvent(EVENT_SYSTEM_FOREGROUND, front, OBJID_WINDOW.0, CHILDID_SELF as i32);
             }
         }
     }
@@ -107,6 +99,7 @@ fn mark(h: HWND) -> bool {
             return false;
         }
         SetWindowLongW(h, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT.0 as i32);
+        announce(h);
     }
     true
 }
@@ -119,8 +112,15 @@ fn unmark(h: HWND) -> bool {
         }
         SetWindowLongW(h, GWL_EXSTYLE, GetWindowLongW(h, GWL_EXSTYLE) & !(WS_EX_TRANSPARENT.0 as i32));
         let _ = RemovePropW(h, OURS);
+        announce(h);
     }
     true
+}
+
+/// Browsers do not see the mark change by itself, but look again at what covers them whenever
+/// an app's window has moved. They pass over the map, a popup, when it comes to the front.
+unsafe fn announce(h: HWND) {
+    NotifyWinEvent(EVENT_OBJECT_LOCATIONCHANGE, h, OBJID_WINDOW.0, CHILDID_SELF as i32);
 }
 
 #[cfg(test)]

@@ -178,7 +178,7 @@ impl Host {
             map,
             rx,
             thumbs: Thumbs::new(hwnd),
-            awake: Awake::new(hwnd),
+            awake: Awake::start(),
             list: WindowList::default(),
             mode: Mode::Hidden,
             shell: shell_mode,
