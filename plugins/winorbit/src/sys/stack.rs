@@ -1,23 +1,29 @@
 //! Where the threads of a stuck program are. Runs in a process of its own, because walking
 //! the stack of a thread that holds the heap lock would freeze the walker as well.
+//! Only on x64: the registers to start from have other names elsewhere.
+#[cfg(target_arch = "x86_64")]
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
+#[cfg(target_arch = "x86_64")]
 use windows::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_AMD64;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
 
+#[cfg(target_arch = "x86_64")]
 unsafe extern "system" fn table(p: HANDLE, at: u64) -> *mut c_void {
     SymFunctionTableAccess64(p, at)
 }
 
+#[cfg(target_arch = "x86_64")]
 unsafe extern "system" fn module(p: HANDLE, at: u64) -> u64 {
     SymGetModuleBase64(p, at)
 }
 
 /// The register block must be 16-byte aligned.
+#[cfg(target_arch = "x86_64")]
 #[repr(align(16))]
 struct Registers(CONTEXT);
 
@@ -52,6 +58,12 @@ unsafe fn walk(pid: u32) -> windows::core::Result<Vec<String>> {
     Ok(out)
 }
 
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn thread(_: HANDLE, _: HANDLE) -> Vec<String> {
+    vec!["(calls are only known on x64)".into()]
+}
+
+#[cfg(target_arch = "x86_64")]
 unsafe fn thread(p: HANDLE, h: HANDLE) -> Vec<String> {
     let mut calls = vec![];
     let mut regs = Registers(CONTEXT { ContextFlags: CONTEXT_FULL_AMD64, ..Default::default() });
@@ -76,6 +88,7 @@ unsafe fn thread(p: HANDLE, h: HANDLE) -> Vec<String> {
     calls
 }
 
+#[cfg(target_arch = "x86_64")]
 unsafe fn name(p: HANDLE, at: u64) -> String {
     let mut m = IMAGEHLP_MODULEW64 { SizeOfStruct: size_of::<IMAGEHLP_MODULEW64>() as u32, ..Default::default() };
     let lib = match SymGetModuleInfoW64(p, at, &mut m) {

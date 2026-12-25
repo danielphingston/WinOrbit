@@ -1,5 +1,6 @@
 //! The map: model, motion and drawing. Knows nothing about real windows or the message loop.
 pub mod assets;
+mod assets_budget;
 pub mod cards;
 pub mod hub;
 pub mod hud;
@@ -7,6 +8,7 @@ pub mod map;
 pub mod menu;
 mod options;
 pub mod palette;
+mod pills;
 pub mod places;
 pub mod reader;
 pub mod world;

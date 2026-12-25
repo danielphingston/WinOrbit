@@ -10,6 +10,8 @@ use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
+use crate::sys::windows as wins;
+
 pub const HISTORY: usize = 120;
 
 #[derive(Clone, Default)]
@@ -27,6 +29,8 @@ pub struct Telemetry {
     /// Grouped by executable, busiest first.
     pub procs: Vec<Proc>,
     pub hist: History,
+    /// A game or a film has the whole screen. Nothing is measured meanwhile.
+    pub game: bool,
 }
 
 #[derive(Clone, Default)]
@@ -70,7 +74,7 @@ impl Telemetry {
 }
 
 /// Starts the sampler. While `visible` is false it only keeps the cheap histories going and
-/// never enumerates processes.
+/// never enumerates processes. While a full-screen program is in front as well it rests.
 pub fn spawn(visible: Arc<AtomicBool>, send: impl Fn(Arc<Telemetry>) + Send + 'static) -> std::thread::Thread {
     let run = move || {
         let mut sys = System::new();
@@ -82,6 +86,17 @@ pub fn spawn(visible: Arc<AtomicBool>, send: impl Fn(Arc<Telemetry>) + Send + 's
         t.disks = disk_list(&disks);
         loop {
             let shown = visible.load(Relaxed);
+            let game = !shown && wins::full_screen_in_front();
+            if game != t.game {
+                t.game = game;
+                if game {
+                    send(Arc::new(t.clone()));
+                }
+            }
+            if game {
+                std::thread::park_timeout(Duration::from_secs(3));
+                continue;
+            }
             sys.refresh_cpu_usage();
             sys.refresh_memory();
             nets.refresh(false);

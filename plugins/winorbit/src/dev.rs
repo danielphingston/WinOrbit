@@ -46,6 +46,7 @@ pub fn shots(dir: &str) -> Result<(), String> {
             }
             let dt = last.elapsed().as_secs_f64().clamp(0.004, 0.05);
             last = Instant::now();
+            map.set_now(map.now + dt);
             map.step(dt);
             let bg = map.theme_now().bg;
             let (t, c0) = (Instant::now(), cycles());
@@ -247,7 +248,22 @@ pub fn shots(dir: &str) -> Result<(), String> {
     map.palette.open_with("snip");
     map.search();
     settle(&mut g, &mut map, 0.5)?;
-    shot(&mut g, &mut map, "16-snip")
+    shot(&mut g, &mut map, "16-snip")?;
+    // A small screen, where the buttons at the bottom have to shrink.
+    map.palette.close();
+    map.search();
+    map.barless = true;
+    map.resize(1024, 768, 1.0);
+    map.fly_to(&Thing::Cluster("games".into()));
+    settle(&mut g, &mut map, 1.0)?;
+    shot(&mut g, &mut map, "17-small")?;
+    // What hiding for long gives back.
+    let before = g.memory().map_err(e)?;
+    map.assets.reset_gpu();
+    g.trim();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    println!("video memory: {before} MB, after freeing {} MB", g.memory().map_err(e)?);
+    Ok(())
 }
 
 /// CPU cycles used by this thread. Unlike wall time this leaves out waiting for the GPU.

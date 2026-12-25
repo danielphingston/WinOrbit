@@ -33,4 +33,4 @@ Community `.txt` mods run arbitrary commands and can use the network in any way.
 
 ## System changes and removal
 
-What each component changes in Windows is listed in the [README](README.md#what-gets-installed). Components can be removed in the installer or with `WinRust.exe uninstall <name>`. The exception is **purge**, which removes bundled Windows apps and cannot be undone.
+What each component changes in Windows is listed in the [README](README.winrust.md#what-gets-installed). Components can be removed in the installer or with `WinRust.exe uninstall <name>`. The exception is **purge**, which removes bundled Windows apps and cannot be undone.

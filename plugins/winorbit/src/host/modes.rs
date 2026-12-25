@@ -1,6 +1,6 @@
 //! Going from one mode to another: opening the map, covering the monitor and leaving again.
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use orbit_core::{smooth, AltTabStyle, R, V2};
 use windows::Win32::Foundation::*;
@@ -10,8 +10,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{Dive, Host, Mode};
 use crate::store;
+use crate::sys::settings;
 use crate::sys::windows as wins;
 use crate::ui::world::{preview_rect, Thing};
+
+/// Apps and games are looked for again when the map opens, but not more often than this.
+const SCAN_AGAIN: Duration = Duration::from_secs(600);
 
 impl Host {
     pub(super) fn step_mode(&mut self, dt: f64) {
@@ -76,9 +80,10 @@ impl Host {
                 self.fade = 0.0;
             }
             self.mode = Mode::Shown;
+            self.hidden_since = None;
             self.visible.store(true, Relaxed);
             self.sampler.unpark();
-            self.map.refresh_recents();
+            self.look_around();
             self.map.tick_clock();
             self.dirty = true;
             self.last_frame = Instant::now();
@@ -90,6 +95,21 @@ impl Host {
             None => self.map.cam.fly_home(),
         }
         self.moving = true;
+    }
+
+    /// What may have changed while the map was hidden.
+    fn look_around(&mut self) {
+        let still = !settings::animations_on();
+        if std::mem::replace(&mut self.map.still, still) != still {
+            self.map.resync();
+        }
+        // Right after sign-in Windows may not have had a list of apps yet.
+        if self.scanned.elapsed() > SCAN_AGAIN || self.map.src.apps.is_empty() {
+            self.scanned = Instant::now();
+            self.map.look_for_new();
+        } else {
+            self.map.refresh_recents();
+        }
     }
 
     pub(super) fn raise(&self) {
@@ -216,6 +236,7 @@ impl Host {
                 self.dirty = true;
             } else {
                 self.mode = Mode::Hidden;
+                self.hidden_since = Some(Instant::now());
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
         }

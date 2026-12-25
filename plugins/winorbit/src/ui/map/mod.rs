@@ -22,6 +22,7 @@ use super::palette::Palette;
 use super::world::{Sources, Thing, World};
 use crate::data::loader::{Job, Loader};
 use crate::data::telemetry::Telemetry;
+use crate::sys::settings::animations_on;
 
 pub struct Map {
     pub cfg: Config,
@@ -60,6 +61,10 @@ pub struct Map {
     pub now: f64,
     pub clock: (String, String),
     pub fake_thumbs: bool,
+    /// Animation effects are turned off in Windows.
+    pub still: bool,
+    /// The next list of apps counts even if it only has another order.
+    pub reorder: bool,
     /// No taskbar is on the screen, so the map offers what it would open.
     pub barless: bool,
     /// Whether a minimised window still has a picture, once that is known.
@@ -100,6 +105,8 @@ impl Map {
             now: 0.0,
             clock: Default::default(),
             fake_thumbs: false,
+            still: !animations_on(),
+            reorder: true,
             barless: false,
             pictures: HashMap::new(),
             stats: None,
@@ -125,7 +132,13 @@ impl Map {
         self.resync();
     }
 
-    pub fn rescan(&self) {
+    pub fn rescan(&mut self) {
+        self.reorder = true;
+        self.look_for_new();
+    }
+
+    /// Finds apps and games that came or went, without reordering the rest.
+    pub fn look_for_new(&self) {
         self.refresh_recents();
         self.assets.loader.request(Job::Games);
         self.assets.loader.request(Job::Apps);

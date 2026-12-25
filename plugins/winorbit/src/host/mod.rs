@@ -33,6 +33,7 @@ use crate::data::telemetry;
 use crate::store;
 use crate::sys::gfx::{Gfx, Surface};
 use crate::sys::hook::{self, WM_TOGGLE};
+use crate::sys::shell::user_shell;
 use crate::sys::tray::Tray;
 use crate::sys::windows::{Awake, Thumbs, WindowList};
 use crate::sys::{bars, keys, settings, shellkeys, taskbar};
@@ -122,6 +123,12 @@ struct Host {
     dirty: bool,
     moving: bool,
     quit: bool,
+    /// When apps and games were last looked for.
+    scanned: Instant,
+    /// When the program started.
+    begun: Instant,
+    /// Since when the map is hidden, until its pictures have been freed.
+    hidden_since: Option<Instant>,
     last_frame: Instant,
     last_poll: Instant,
     /// Set after losing focus: when to look at who has it now.
@@ -158,6 +165,9 @@ pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
+    if start == Start::SignIn && !wanted_at_sign_in() {
+        return Ok(());
+    }
     let mut host = Host::new(shell_mode).map_err(err)?;
     if start == Start::Hidden || (start == Start::SignIn && !host.map.cfg.open_at_sign_in) {
         host.visible.store(false, Relaxed); // nothing to measure for until it opens
@@ -167,6 +177,12 @@ pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
     }
     host.main_loop();
     Ok(())
+}
+
+/// As the shell the watchdog starts it. Then this start would only get in the way.
+fn wanted_at_sign_in() -> bool {
+    let shell = user_shell().is_some_and(|s| s.to_lowercase().contains("orbital-watchdog"));
+    !shell && store::load().0.start_with_windows
 }
 
 const ASFW_ANY: u32 = u32::MAX;
@@ -244,6 +260,9 @@ impl Host {
             dirty: false,
             moving: false,
             quit: false,
+            scanned: Instant::now(),
+            begun: Instant::now(),
+            hidden_since: None,
             last_frame: Instant::now(),
             last_poll: Instant::now(),
             check_focus: None,

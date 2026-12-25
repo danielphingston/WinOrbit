@@ -14,11 +14,11 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Input | Does |
 |---|---|
 | `Alt+Tab` | Shows all windows. Tab, Shift+Tab or arrows pick, releasing Alt switches, Esc cancels. Hold Alt without picking until the map settles and it stays open |
-| `Win` | Opens the map at home. On the map it goes back home first, then closes it. Options > Windows key opens home gives the key back to Start |
+| `Win` | Opens the map at home. On the map it goes back home first, then closes it. Options > Behaviour > Windows key opens home gives the key back to Start |
 | `` Alt+` `` or tray icon | Open or close the map |
 | Wheel | Zoom at the cursor. Zooming far enough into a window enters it |
 | Wheel over a text file that fills the view | Scrolls it, at any size: only the part you look at is read. The bar on the right jumps anywhere, `Page Up` / `Page Down`, arrows, `End` and `Ctrl+Home` work too. `Ctrl`+wheel zooms |
-| Wheel once more on something that fills the view | Opens it: an app, a game, a place, a settings page or a file. Options > One more scroll opens things turns this off |
+| Wheel once more on something that fills the view | Opens it: an app, a game, a place, a settings page or a file. Options > Behaviour > One more scroll opens things turns this off |
 | `Shift`+wheel, `Page Up` / `Page Down` | Step to the neighbour at this depth, e.g. from one game shelf or game to the next |
 | Drag | Pan, with momentum |
 | Drag a block's title, or the top of the clock | Move it |
@@ -37,9 +37,9 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Drop files on the map, `Ctrl+D`, `Ctrl+P` | Pin. `Del` unpins, `Ctrl+Z` / `Ctrl+Y` undo and redo |
 | `F12` | Frame timings |
 
-Installed, it opens by itself when you sign in. Options > Open at sign-in makes it wait hidden instead.
+Installed, it opens by itself as soon as you sign in. A scheduled task starts it, because Windows holds back what is in its own startup list. Under Options > Behaviour, Open at sign-in makes it wait hidden instead and Start with Windows turns the start off.
 
-**Game controller** (Xbox and compatible, Options > Game controller):
+**Game controller** (Xbox and compatible, Options > Behaviour > Game controller):
 
 | Button | Does |
 |---|---|
@@ -55,7 +55,7 @@ Installed, it opens by itself when you sign in. Options > Open at sign-in makes 
 | Menu | Options |
 | View | Home, there again closes the map |
 
-**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning, how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; windows smaller than 40% of the screen always switch instantly unless you turn that off), layouts, themes and the wallpaper.
+**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning (nothing moves while Animation effects are off in Windows), how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; windows smaller than 40% of the screen always switch instantly unless you turn that off), layouts, themes and the wallpaper.
 
 **Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then has buttons for notifications and quick settings. The tray icons are only on the taskbar. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
 
@@ -95,7 +95,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 
 - Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. It also brings the window you pick to the front and closes administrator windows from the map, which Windows refuses to normal programs. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
 - The map covers one monitor: the one you are working on.
-- Minimised windows show their last picture, or an icon if the program gives that up (Steam does). Covered windows stay live (Options > Live window previews), except those behind the window of an administrator program. That makes apps draw that would otherwise rest, but only while the map is open.
+- Minimised windows show their last picture, or an icon if the program gives that up (Steam does). Covered windows stay live (Options > Behaviour > Live window previews), except those behind the window of an administrator program. That makes apps draw that would otherwise rest, but only while the map is open.
 
 ## How it works
 
@@ -105,7 +105,8 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 - **No detail levels**: each element's size, position and opacity is a continuous function of its size on screen, so nothing swaps or pops.
 - **Previews** are DWM thumbnails, composited by Windows with no copying. They always sit above our own pixels, so the HUD has its own window.
 - **Alt+Tab** comes from a low-level keyboard hook on its own thread, which only posts messages.
-- **Idle costs nothing**: frames are drawn only while something changes.
+- **Idle costs nothing**: frames are drawn only while something changes. Pictures are freed after five minutes hidden. While something else has the whole screen that happens at once, and nothing is measured either.
+- **New apps and games** are looked for when the map opens, at most every ten minutes. Options > Rescan apps and games does it right away.
 
 ```powershell
 cargo test

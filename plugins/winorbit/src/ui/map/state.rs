@@ -1,12 +1,13 @@
 //! Keeping the map up to date: data, theme, toast, clock and animation steps.
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 use orbit_core::theme::parse_hex;
-use orbit_core::{smooth, Theme};
+use orbit_core::{smooth, Motion, Theme};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_LONGDATE, ENUM_DATE_FORMATS_FLAGS, TIME_NOSECONDS};
 
 use super::Map;
-use crate::data::loader::Msg;
+use crate::data::loader::{App, Msg};
 use crate::sys::from_wide;
 use crate::sys::shell::unix;
 use crate::sys::windows::Win;
@@ -14,10 +15,16 @@ use crate::ui::palette;
 
 const TOAST: f64 = 3.2;
 
+fn same_apps(a: &[App], b: &[App]) -> bool {
+    let ids = |v: &[App]| v.iter().map(|x| x.id.clone()).collect::<HashSet<_>>();
+    a.len() == b.len() && ids(a) == ids(b)
+}
+
 impl Map {
     /// Call after any change to the config or the data sources.
     pub fn resync(&mut self) {
-        self.cam.feel = self.cfg.motion.feel(self.cfg.motion_speed);
+        let motion = if self.still { Motion::Off } else { self.cfg.motion };
+        self.cam.feel = motion.feel(self.cfg.motion_speed);
         self.world.pace = self.cam.feel.cards;
         self.world.sync(&self.cfg, &self.src, unix(std::time::SystemTime::now()));
         self.cam.set_world(self.world.bounds);
@@ -90,7 +97,13 @@ impl Map {
     pub fn accept(&mut self, m: Msg) -> Result<bool, Msg> {
         match self.assets.accept(m) {
             None => return Ok(true),
-            Some(Msg::Apps(v)) => self.src.apps = v,
+            Some(Msg::Apps(v)) => {
+                // The order follows use. Cards must not trade places before the user's eyes.
+                if !std::mem::take(&mut self.reorder) && same_apps(&self.src.apps, &v) {
+                    return Ok(false);
+                }
+                self.src.apps = v;
+            }
             Some(Msg::Games(v)) => self.src.library = v,
             Some(Msg::Recents(v)) => self.src.recents = v,
             Some(Msg::Telemetry(t)) => {
@@ -116,10 +129,14 @@ impl Map {
         }
     }
 
+    /// Real time in seconds, for what waits rather than moves: toasts, double-clicks, refreshing.
+    pub fn set_now(&mut self, now: f64) {
+        self.now = now;
+        self.assets.now = now;
+    }
+
     /// Advances every animation. Returns true while anything still moves.
     pub fn step(&mut self, dt: f64) -> bool {
-        self.now += dt;
-        self.assets.now = self.now;
         let mut moving = self.cam.step(dt);
         moving |= self.world.step(dt);
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);

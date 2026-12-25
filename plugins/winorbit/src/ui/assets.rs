@@ -5,11 +5,13 @@ use std::sync::Arc;
 use crate::data::files::Listing;
 use crate::data::loader::{ImgSrc, Job, Loader, Msg};
 use crate::sys::gfx::{Gfx, Image, Pixels};
+use crate::ui::assets_budget::{drop_now, over, Copy};
 use crate::ui::reader::{Page, Reader};
 
 const SIZES: [u16; 5] = [48, 96, 256, 1024, 2560];
 const FADE: f64 = 0.18;
-const BUDGET: usize = 192 << 20;
+/// Seconds between looks at what can go.
+const SWEEP: f64 = 3.0;
 
 enum Slot {
     Loading,
@@ -30,9 +32,14 @@ pub struct Assets {
     pub reader: Reader,
     uploads: VecDeque<(ImgSrc, u16, Pixels)>,
     bytes: usize,
+    swept: f64,
     pub now: f64,
     /// Something is still fading in.
     pub busy: bool,
+}
+
+fn size(img: &Image) -> usize {
+    (img.w * img.h * 4.0) as usize
 }
 
 impl Assets {
@@ -44,6 +51,7 @@ impl Assets {
             reader: Reader::default(),
             uploads: VecDeque::new(),
             bytes: 0,
+            swept: 0.0,
             now: 0.0,
             busy: false,
         }
@@ -74,21 +82,17 @@ impl Assets {
         self.busy = false;
         for _ in 0..6 {
             let Some((src, px, p)) = self.uploads.pop_front() else { break };
+            // The size may have been there already.
+            self.forget(&(src.clone(), px));
             self.bytes += p.data.len();
             let slot = g.image(&p).map_or(Slot::Missing, |img| Slot::Ready { img, born: self.now, used: self.now });
             self.images.insert((src, px), slot);
         }
         self.busy |= !self.uploads.is_empty();
-        if self.bytes > BUDGET {
-            let now = self.now;
-            let bytes = &mut self.bytes;
-            self.images.retain(|_, s| match s {
-                Slot::Ready { img, used, .. } if now - *used > 4.0 => {
-                    *bytes = bytes.saturating_sub((img.w * img.h * 4.0) as usize);
-                    false
-                }
-                _ => true,
-            });
+        let since = self.now - self.swept;
+        if since > SWEEP || (over(self.bytes) && since > 0.5) {
+            self.swept = self.now;
+            self.sweep();
         }
         if self.dirs.len() > 600 {
             let now = self.now;
@@ -96,7 +100,29 @@ impl Assets {
         }
     }
 
-    /// Drops everything tied to a lost GPU device; it reloads on demand.
+    fn sweep(&mut self) {
+        let (keys, copies): (Vec<_>, Vec<_>) = self
+            .images
+            .iter()
+            .filter_map(|(k, s)| match s {
+                Slot::Ready { img, used, .. } => Some((k, Copy { src: &k.0, bytes: size(img), used: *used })),
+                _ => None,
+            })
+            .unzip();
+        let gone: Vec<(ImgSrc, u16)> = drop_now(&copies, self.now).into_iter().map(|i| keys[i].clone()).collect();
+        for k in &gone {
+            self.forget(k);
+        }
+    }
+
+    fn forget(&mut self, k: &(ImgSrc, u16)) {
+        if let Some(Slot::Ready { img, .. }) = self.images.remove(k) {
+            self.bytes = self.bytes.saturating_sub(size(&img));
+        }
+    }
+
+    /// Drops everything on the GPU, because its device is lost or the memory is better used
+    /// elsewhere. It reloads on demand.
     pub fn reset_gpu(&mut self) {
         self.images.clear();
         self.uploads.clear();

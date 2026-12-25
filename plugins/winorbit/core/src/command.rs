@@ -53,6 +53,7 @@ pub enum Command {
     SmallInstant { on: bool },
     Controller { on: bool },
     OpenAtSignIn { on: bool },
+    StartWithWindows { on: bool },
     HideTaskbar { on: bool },
     #[serde(skip)]
     Panel { panel: Panel },
@@ -123,6 +124,8 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Windows key opens home: on", WinKey { on: true }, false);
     add("Windows key opens home: off", WinKey { on: false }, false);
     add("Scrolling into something opens it: on", ScrollOpens { on: true }, false);
+    add("Start with Windows: on", StartWithWindows { on: true }, false);
+    add("Start with Windows: off", StartWithWindows { on: false }, false);
     add("Open at sign-in: on", OpenAtSignIn { on: true }, false);
     add("Open at sign-in: off", OpenAtSignIn { on: false }, false);
     add("Game controller: on", Controller { on: true }, false);

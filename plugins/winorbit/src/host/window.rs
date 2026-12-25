@@ -12,7 +12,7 @@ use super::CLASS;
 use crate::data::loader::WM_DATA;
 use crate::sys::hook::{WM_ALTTAB, WM_OVERVIEW};
 use crate::sys::pad::WM_PAD;
-use crate::sys::tray::WM_TRAY;
+use crate::sys::tray::{taskbar_message, WM_TASKBAR, WM_TRAY};
 
 const HUD_CLASS: PCWSTR = w!("WinOrbitHud");
 
@@ -44,6 +44,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             return LRESULT(0);
         }
         WM_ACTIVATE | WM_DISPLAYCHANGE => queue(),
+        _ if m == taskbar_message() => QUEUE.with_borrow_mut(|q| q.push_back((WM_TASKBAR, w, l))),
         _ => {}
     }
     DefWindowProcW(h, m, w, l)

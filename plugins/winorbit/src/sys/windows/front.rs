@@ -1,5 +1,6 @@
-//! Giving a window the foreground, which Windows guards.
-use windows::Win32::Foundation::HWND;
+//! Giving a window the foreground, which Windows guards, and what has it.
+use orbit_core::R;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -31,6 +32,28 @@ pub fn take(win: HWND, share: bool) -> bool {
         }
         done
     }
+}
+
+/// Whether a game, a film or the like has the whole monitor. Windows' own answer
+/// (SHQueryUserNotificationState) also says yes for a docked bar.
+pub fn full_screen_in_front() -> bool {
+    unsafe {
+        let h = GetForegroundWindow();
+        let mut r = RECT::default();
+        // A maximised window can cover everything too when no bar takes up space.
+        if h.is_invalid() || IsZoomed(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
+            return false;
+        }
+        let mut name = [0u16; 32];
+        let n = GetClassNameW(h, &mut name) as usize;
+        let desktop = matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Progman" | "WorkerW" | "WinOrbitMap");
+        let screen = super::monitor_rects(h).0;
+        !desktop && covers(&super::to_r(r), &screen)
+    }
+}
+
+fn covers(win: &R, screen: &R) -> bool {
+    win.x <= screen.x && win.y <= screen.y && win.right() >= screen.right() && win.bottom() >= screen.bottom()
 }
 
 /// Gives a window the foreground. Windows refuses that to us while an administrator window has

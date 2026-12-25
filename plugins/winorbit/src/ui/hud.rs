@@ -2,13 +2,12 @@
 //! window because live previews always sit above the map's own pixels.
 use std::sync::Arc;
 
-use orbit_core::command::Panel;
-use orbit_core::{Command, View, R};
+use orbit_core::{Command, R};
 
 use super::cards::Hit;
 use super::map::Map;
 use super::world::Thing;
-use super::places;
+use super::pills::fit;
 use super::{a, palette};
 use crate::data::loader::ImgSrc;
 use crate::sys::gfx::{Align, Font, Gfx};
@@ -70,33 +69,27 @@ impl Map {
             x += w;
         }
 
-        // View switch and search, right-aligned.
+        // Buttons, right-aligned.
+        let (icon, gap) = (36.0 * s, 6.0 * s);
         let mut x = vp.w - 14.0 * s;
-        let mut pill = |g: &mut Gfx, label: &str, on: bool, act: Action, hits: &mut Vec<Hit>| {
-            let w = g.text_width(label, Font::Body, px) + 22.0 * s;
+        let mut pills = self.pills();
+        let widths: Vec<f64> = pills.iter().map(|p| g.text_width(p.label, Font::Body, px) + 22.0 * s).collect();
+        fit(&mut pills, &widths, icon, gap, x - bar.right() - 10.0 * s);
+        for (p, w) in pills.into_iter().zip(widths) {
+            let w = if p.small { icon } else { w };
             x -= w;
             let r = R::new(x, y, w, strip_h);
-            g.fill(&r, 9.0 * s, if on { a(t.accent, 0.95) } else { a(t.card, 0.92) });
-            if !on {
+            g.fill(&r, 9.0 * s, if p.on { a(t.accent, 0.95) } else { a(t.card, 0.92) });
+            if !p.on {
                 g.stroke(&r, 9.0 * s, s, a(t.border, 0.6));
             }
-            g.text(label, Font::Body, px, r.center().x, ty, w, Align::Center, if on { t.bg } else { t.text2 });
-            hits.push(Hit { rect: r, act, thing: None });
-            x -= 6.0 * s;
-        };
-        for view in View::ALL.into_iter().rev() {
-            pill(g, view.label(), self.cfg.view == view, Action::Run(Command::View { view }), &mut self.hud_hits);
-        }
-        pill(g, "Options", self.menu.open && self.menu.options, Action::Options, &mut self.hud_hits);
-        pill(g, "Type to search", false, Action::Search, &mut self.hud_hits);
-        pill(g, "Settings", false, Action::Open(Thing::Link(places::settings())), &mut self.hud_hits);
-        pill(g, "File Explorer", false, Action::Open(Thing::Link(places::file_explorer())), &mut self.hud_hits);
-        pill(g, "Task Manager", false, Action::Open(Thing::Link(places::task_manager())), &mut self.hud_hits);
-        if self.barless {
-            // What the bar had at its right end.
-            for (label, panel) in [("Notifications", Panel::Notifications), ("Quick settings", Panel::QuickSettings)] {
-                pill(g, label, false, Action::Run(Command::Panel { panel }), &mut self.hud_hits);
-            }
+            let ink = if p.on { t.bg } else { t.text2 };
+            match p.glyph.filter(|_| p.small) {
+                Some(c) => g.text(c.encode_utf8(&mut [0; 4]), Font::Icon, 15.0 * s, r.center().x, r.center().y - 7.5 * s, w, Align::Center, ink),
+                None => g.text(p.label, Font::Body, px, r.center().x, ty, w, Align::Center, ink),
+            };
+            self.hud_hits.push(Hit { rect: r, act: p.act, thing: None });
+            x -= gap;
         }
 
         if let Some((text, fade)) = self.toast_now() {

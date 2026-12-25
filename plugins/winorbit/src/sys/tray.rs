@@ -1,4 +1,7 @@
 //! Notification-area icon: the visible way to open or quit WinOrbit in overlay mode.
+use std::sync::OnceLock;
+
+use windows::core::w;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -6,6 +9,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use super::menu::{item, popup};
 
 pub const WM_TRAY: u32 = WM_APP + 11;
+/// There is a new taskbar.
+pub const WM_TASKBAR: u32 = WM_APP + 13;
+
+/// The message with which Explorer tells everyone about its new taskbar.
+pub fn taskbar_message() -> u32 {
+    static ID: OnceLock<u32> = OnceLock::new();
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
+}
 
 pub struct Tray(NOTIFYICONDATAW);
 
@@ -24,9 +35,15 @@ impl Tray {
         }
         unsafe {
             d.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
-            let _ = Shell_NotifyIconW(NIM_ADD, &d);
         }
-        Tray(d)
+        let t = Tray(d);
+        t.show();
+        t
+    }
+
+    /// Again when Explorer has made a new taskbar: at sign-in it can come after us.
+    pub fn show(&self) {
+        let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &self.0) };
     }
 
     /// Shows the context menu. Returns true when the user chose Quit.

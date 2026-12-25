@@ -4,8 +4,9 @@
 //! whole map as administrator, which would hand those rights to everything it launches, a copy
 //! of this program does nothing but listen for the gestures with elevated rights and passes
 //! them on. It also brings the window picked on the map to the front, and closes one, where
-//! an administrator window refuses that to normal programs. A scheduled task starts it without a prompt. The copy sits in Program Files, where
-//! no normal program can swap it for something else.
+//! an administrator window refuses that to normal programs. A scheduled task starts it without
+//! a prompt. The copy sits in Program Files, where no normal program can swap it for something
+//! else.
 use std::path::PathBuf;
 use std::{env, fs};
 
@@ -115,9 +116,23 @@ pub fn install(user: &str) -> Result<(), String> {
 
 pub fn remove() -> Result<(), String> {
     let _ = schtasks(&["/end", "/tn", TASK]);
-    schtasks(&["/delete", "/f", "/tn", TASK])?;
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let _ = fs::remove_file(listener());
+    // The task may be gone already. What counts is that it does not stay.
+    if let Err(e) = schtasks(&["/delete", "/f", "/tn", TASK]) {
+        if schtasks(&["/query", "/tn", TASK]).is_ok() {
+            return Err(e);
+        }
+    }
+    let exe = listener();
+    // It may need a moment to end and let go of its file.
+    for _ in 0..10 {
+        if !exe.is_file() || fs::remove_file(&exe).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    if exe.is_file() {
+        return Err(format!("{} is still in use", exe.display()));
+    }
     let _ = fs::remove_dir(folder()); // only if nothing else is in it
     Ok(())
 }

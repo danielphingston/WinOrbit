@@ -3,6 +3,7 @@ use orbit_core::{WheelMode, R, V2};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 use super::{Host, Mode};
+use crate::store;
 use crate::sys::pad;
 use crate::ui::hud::Action;
 use crate::ui::world::Thing;
@@ -11,8 +12,6 @@ use crate::ui::world::Thing;
 pub(super) struct Driver {
     /// A controller or the arrow keys were used last, so the resting mouse does not take the highlight back.
     pub(super) driving: bool,
-    /// The user has been told what the buttons do.
-    told: bool,
     /// The right stick moves the map.
     panning: bool,
     /// A trigger is pulled: whether that zooms in.
@@ -23,7 +22,12 @@ impl Host {
     pub(super) fn pad_pressed(&mut self, buttons: u16) {
         self.moving = true;
         self.pad.driving = true;
-        if !std::mem::replace(&mut self.pad.told, true) {
+        if !self.map.cfg.controller_explained {
+            // Not an edit of the user's, so undo must not bring it back.
+            for cfg in self.undo.iter_mut().chain(&mut self.redo).chain([&mut self.map.cfg]) {
+                cfg.controller_explained = true;
+            }
+            self.save_error = store::save(&self.map.cfg).err();
             self.say("A opens, B goes back, Y shows the menu, the triggers zoom, the right stick moves the map");
         }
         for i in 0..16 {

@@ -82,6 +82,10 @@ pub struct Config {
     pub small_instant: bool,
     /// A game controller steers the map.
     pub controller: bool,
+    /// What the buttons do has been explained once.
+    pub controller_explained: bool,
+    /// Off: started at sign-in, it ends again at once.
+    pub start_with_windows: bool,
     pub open_at_sign_in: bool,
     /// Explorer's taskbar is off the screen while the map runs.
     pub hide_taskbar: bool,
@@ -120,6 +124,8 @@ impl Default for Config {
             scroll_opens: true,
             small_instant: true,
             controller: true,
+            controller_explained: false,
+            start_with_windows: true,
             open_at_sign_in: true,
             hide_taskbar: false,
             hold_to_stay: true,

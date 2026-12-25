@@ -49,6 +49,15 @@ impl Map {
         let mut views: Vec<_> = View::ALL.iter().map(|&v| run(v.label(), c.view == v, Command::View { view: v })).collect();
         views.push(Entry::Line);
         views.push(run("Reset block positions", false, Command::ResetBlocks));
+        let behaviour = vec![
+            run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
+            run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
+            run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
+            run("Game controller", c.controller, Command::Controller { on: !c.controller }),
+            Entry::Line,
+            run("Start with Windows", c.start_with_windows, Command::StartWithWindows { on: !c.start_with_windows }),
+            run("Open at sign-in", c.open_at_sign_in, Command::OpenAtSignIn { on: !c.open_at_sign_in }),
+        ];
         let theme = |t: &orbit_core::theme::NamedTheme| run(&t.name, c.theme == t.id, Command::Theme { id: t.id.clone() });
         let themes = self.themes.iter().map(theme).collect();
         vec![
@@ -59,11 +68,7 @@ impl Map {
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
             Entry::Sub("Taskbar".into(), taskbar_rows(c)),
-            run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
-            run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
-            run("Game controller", c.controller, Command::Controller { on: !c.controller }),
-            run("Open at sign-in", c.open_at_sign_in, Command::OpenAtSignIn { on: !c.open_at_sign_in }),
-            run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
+            Entry::Sub("Behaviour".into(), behaviour),
             Entry::Line,
             item("Pin something…", Action::Type("pin ")),
             item("Show an app on the left…", Action::Type("left ")),

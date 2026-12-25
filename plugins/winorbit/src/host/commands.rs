@@ -56,7 +56,10 @@ impl Host {
             }
             Command::Motion { preset } => {
                 self.change(|cfg| (cfg.motion, cfg.motion_speed) = (preset, 1.0));
-                self.say(format!("Motion: {}", preset.label()));
+                self.say(match preset {
+                    _ if self.map.still => "Animation effects are off in Windows, so nothing moves here either".into(),
+                    _ => format!("Motion: {}", preset.label()),
+                });
             }
             Command::MotionSpeed { by } => {
                 let speed = tuned(self.map.cfg.motion_speed, by);
@@ -80,6 +83,10 @@ impl Host {
             Command::WinKey { on } => {
                 self.change(|cfg| cfg.win_key = on);
                 self.say(if on { "The Windows key opens home" } else { "The Windows key opens Start" });
+            }
+            Command::StartWithWindows { on } => {
+                self.change(|cfg| cfg.start_with_windows = on);
+                self.say(if on { "WinOrbit starts when you sign in" } else { "WinOrbit no longer starts by itself" });
             }
             Command::OpenAtSignIn { on } => {
                 self.change(|cfg| cfg.open_at_sign_in = on);

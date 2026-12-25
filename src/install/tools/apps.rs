@@ -53,13 +53,35 @@ pub(crate) fn wo_install() -> Result<(), String> {
     if keys {
         soft("WinOrbit: Alt+Tab over administrator windows is off", run(&exe.to_string_lossy(), &["--install-keys", &task_sid()]));
     }
-    run("reg", &["add", RUN_KEY, "/v", "WinOrbit", "/t", "REG_SZ", "/d", &format!("\"{}\" --sign-in", exe.display()), "/f"])?;
+    wo_autostart(&exe)?;
     let _ = winrust_common::launch::executable_args(&exe, &["--background"]);
     Ok(())
 }
 
+/// A task starts right at sign-in; Windows holds back what is in the Run key. With the user's normal rights, as the map
+/// hands its own on to everything it opens. Never both, or the map would start twice.
+fn wo_autostart(exe: &Path) -> Result<(), String> {
+    use i18n::startup::{Scope, is_approved};
+    // earlier versions used the Run key: turned off there (Settings > Apps > Startup), it stays there and off
+    if is_approved(Scope::HkcuRun, WO_TASK) {
+        match user_task(WO_TASK, exe, "--sign-in", false, crate::task::When::Logon) {
+            Ok(()) => {
+                let _ = run("reg", &["delete", RUN_KEY, "/v", WO_TASK, "/f"]);
+                return Ok(());
+            }
+            Err(e) => soft("WinOrbit: starts a little later at sign-in", Err(e)),
+        }
+    }
+    run("reg", &["add", RUN_KEY, "/v", WO_TASK, "/t", "REG_SZ", "/d", &format!("\"{}\" --sign-in", exe.display()), "/f"])
+}
+
+/// The task, and the value in the Run key before it.
+const WO_TASK: &str = "WinOrbit";
+
 pub(crate) fn wo_uninstall() -> Result<(), String> {
-    let _ = run("reg", &["delete", RUN_KEY, "/v", "WinOrbit", "/f"]);
+    let _ = run("reg", &["delete", RUN_KEY, "/v", WO_TASK, "/f"]);
+    let _ = run("reg", &["delete", &i18n::startup::Scope::HkcuRun.approved_path(), "/v", WO_TASK, "/f"]);
+    let _ = crate::task::delete(WO_TASK);
     // its helper for administrator windows, which it installs itself into the same folder
     let _ = crate::task::stop("WinOrbit keys");
     let _ = crate::task::delete("WinOrbit keys");

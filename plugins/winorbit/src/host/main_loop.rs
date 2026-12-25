@@ -1,7 +1,7 @@
 //! The main loop, and what it does each turn: housekeeping and drawing.
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::INFINITE;
@@ -15,6 +15,9 @@ use crate::store;
 use crate::sys::gfx::{device_lost, Gfx};
 use crate::sys::windows::ThumbReq;
 use crate::sys::{hook, shellkeys, taskbar, winrust};
+
+/// How long the map is hidden before it lets go of its pictures.
+const RESTED: Duration = Duration::from_secs(300);
 
 impl Host {
     pub(super) fn main_loop(&mut self) {
@@ -34,6 +37,7 @@ impl Host {
                     let _ = TranslateMessage(&m);
                     DispatchMessageW(&m);
                 }
+                self.map.set_now(self.begun.elapsed().as_secs_f64());
                 while let Some((m, w, l)) = QUEUE.with_borrow_mut(VecDeque::pop_front) {
                     BUSY.store(m, Relaxed);
                     self.message(m, w, l);
@@ -64,7 +68,7 @@ impl Host {
         }
         match self.mode {
             Mode::Hidden if self.keys_retry.is_some() => 500,
-            Mode::Hidden => INFINITE,
+            Mode::Hidden => self.hidden_since.map_or(INFINITE, |t| RESTED.saturating_sub(t.elapsed()).as_millis() as u32 + 1),
             Mode::Docked => 2000,
             _ => self.map.next_change().map_or(500, |s| ((s * 1000.0) as u32).clamp(1, 500)),
         }
@@ -92,7 +96,7 @@ impl Host {
             // Right after Explorer has gone some keys can still be taken for a moment.
             self.keys_left = shellkeys::register(self.hwnd, &self.keys_left);
             self.keys_retry = (!self.keys_left.is_empty() && tries < 6)
-                .then(|| (Instant::now() + std::time::Duration::from_secs(2), tries + 1));
+                .then(|| (Instant::now() + Duration::from_secs(2), tries + 1));
             if self.keys_retry.is_none() && !self.keys_left.is_empty() {
                 store::log(&format!("shortcuts used by other programs: {}", shellkeys::names(&self.keys_left)));
             }
@@ -107,9 +111,21 @@ impl Host {
         if self.map.next_change() == Some(0.0) {
             self.dirty = true;
         }
+        self.free_when_resting();
         self.check_pictures();
         let live = self.mode == Mode::Shown && self.map.cfg.live_previews;
         self.awake.keep(self.map.src.windows.iter().filter(|w| live && !w.minimized).map(|w| w.hwnd));
+    }
+
+    /// Hidden for long, or while a game has the screen, the map needs no pictures. The surfaces
+    /// stay, so that it still opens at once.
+    fn free_when_resting(&mut self) {
+        let due = |t: Instant| t.elapsed() >= RESTED || self.map.tele.game;
+        if self.mode == Mode::Hidden && self.hidden_since.is_some_and(due) {
+            self.hidden_since = None;
+            self.map.assets.reset_gpu();
+            self.g.trim();
+        }
     }
 
     pub(super) fn refresh_windows(&mut self) {

@@ -1,6 +1,6 @@
 //! Windows settings and session control.
 use orbit_core::command::PowerPlan;
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{BOOL, LPARAM, WPARAM};
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -93,4 +93,12 @@ fn run(exe: &str, args: &[&str]) -> Result<(), String> {
     }
     let msg = String::from_utf8_lossy(&out.stderr);
     Err(format!("{exe} failed: {}", msg.lines().next().unwrap_or("unknown error")))
+}
+
+/// Windows' "Animation effects" (Settings > Accessibility > Visual effects).
+pub fn animations_on() -> bool {
+    let mut on = BOOL(1);
+    let how = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), how) };
+    on.as_bool()
 }

@@ -96,4 +96,30 @@ impl Gfx {
             })
         }
     }
+
+    /// Hands memory that nothing uses any more back to Windows. The driver keeps it otherwise.
+    pub fn trim(&mut self) {
+        self.texts.clear();
+        unsafe {
+            if let Ok(d) = self.dc.GetDevice() {
+                d.ClearResources(0);
+            }
+            if let Ok(c) = self.d3d.GetImmediateContext() {
+                c.Flush();
+            }
+            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>() {
+                d.Trim();
+            }
+        }
+    }
+
+    /// Video memory in use, in MB.
+    pub fn memory(&self) -> Result<u64> {
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        unsafe {
+            let a: IDXGIAdapter3 = self.d3d.cast::<IDXGIDevice>()?.GetAdapter()?.cast()?;
+            a.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)?;
+        }
+        Ok(info.CurrentUsage >> 20)
+    }
 }

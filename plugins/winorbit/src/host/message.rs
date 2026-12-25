@@ -13,13 +13,13 @@ use crate::data::loader::{Msg, WM_DATA};
 use crate::sys::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
 use crate::sys::pad::WM_PAD;
 use crate::sys::shellkeys;
-use crate::sys::tray::WM_TRAY;
+use crate::sys::tray::{WM_TASKBAR, WM_TRAY};
 use crate::ui::world::Thing;
 
 impl Host {
     pub(super) fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) {
         // From here on the user decides what is in front.
-        if !matches!(m, WM_DATA | WM_ACTIVATE | WM_DISPLAYCHANGE | WM_MOUSEMOVE | WM_CAPTURECHANGED) {
+        if !matches!(m, WM_DATA | WM_ACTIVATE | WM_TASKBAR | WM_DISPLAYCHANGE | WM_MOUSEMOVE | WM_CAPTURECHANGED) {
             self.arriving = None;
         }
         match m {
@@ -38,6 +38,11 @@ impl Host {
                 WM_RBUTTONUP => self.quit |= self.tray.as_ref().is_some_and(|t| hangs::waiting(|| t.menu())),
                 _ => {}
             },
+            WM_TASKBAR => {
+                if let Some(t) = &self.tray {
+                    t.show();
+                }
+            }
             WM_ACTIVATE => self.activated(w.0 & 0xFFFF != 0),
             WM_DISPLAYCHANGE => self.display_changed(),
             WM_CLOSE => {
