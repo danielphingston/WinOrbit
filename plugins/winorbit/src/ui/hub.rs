@@ -48,7 +48,7 @@ fn stem(exe: &str) -> &str {
 }
 
 impl Painter<'_> {
-    pub fn hub(&mut self, sr: R, clock: &(String, String)) {
+    pub fn hub(&mut self, sr: R, clock: &(String, String), lines: &[(String, bool)]) {
         if !sr.intersects(&self.vp) {
             return;
         }
@@ -109,7 +109,6 @@ impl Painter<'_> {
 
         let brief = 1.0 - smooth(0.0, 0.5, deep);
         if brief > 0.01 {
-            let lines = insights(t);
             for (i, (text, warn)) in lines.iter().take(3).enumerate() {
                 let ink = self.c(if *warn { self.t.warn } else { self.t.muted }, brief);
                 self.g.text(text, Font::Body, r * 0.06, c.x, c.y + r * (0.31 + i as f64 * 0.095), r * 1.4, Align::Center, ink);

@@ -54,20 +54,25 @@ impl Painter<'_> {
         let px = lerp(tile_px, title_px, m);
         // Out while the icon sweeps past, back in once it has settled.
         let vis = smooth(0.55, 1.0, label).max(smooth(0.6, 1.0, m));
-        let tw = self.g.text_width(&spec.title, Font::Body, px).min(sr.w * 0.92);
         let sub_vis = smooth(165.0, 215.0, w) * smooth(0.7, 1.0, m) * (1.0 - row);
-        let cap = V2 { x: sr.center().x - tw / 2.0, y: tile.bottom() + sr.h * 0.05 };
         let beside = V2 { x: header.right() + pad.max(5.0 * s), y: sr.y + head * 0.5 - title_px * lerp(0.68, 1.16, sub_vis) };
-        let (mut x, y) = (lerp(cap.x, beside.x, m), lerp(cap.y, beside.y, m));
-        if m > 0.5 {
-            x = x.max(ir.right() + 5.0 * s);
-        }
+        let cap_y = tile.bottom() + sr.h * 0.05;
         let age = smooth(150.0, 200.0, w) * row;
         let open = smooth(430.0, 560.0, w) * (1.0 - row);
         let right = sr.right() - pad - lerp(0.0, 62.0 * s, age) - lerp(0.0, sr.w * 0.26, open);
-        let max = lerp(sr.w * 0.94, right - x, m);
-        let c = self.c(self.t.text, vis * if on || m > 0.5 { 1.0 } else { 0.85 });
-        self.g.text(&spec.title, Font::Body, px, x, y, max, Align::Left, c);
+        let mut x = beside.x.max(ir.right() + 5.0 * s);
+        let y = lerp(cap_y, beside.y, m);
+        let mut max = right - x;
+        if vis > 0.01 {
+            let tw = if m < 0.99 { self.g.text_width(&spec.title, Font::Body, px).min(sr.w * 0.92) } else { 0.0 };
+            x = lerp(sr.center().x - tw / 2.0, beside.x, m);
+            if m > 0.5 {
+                x = x.max(ir.right() + 5.0 * s);
+            }
+            max = lerp(sr.w * 0.94, right - x, m);
+            let c = self.c(self.t.text, vis * if on || m > 0.5 { 1.0 } else { 0.85 });
+            self.g.text(&spec.title, Font::Body, px, x, y, max, Align::Left, c);
+        }
         if age > 0.02 {
             let c = self.c(self.t.muted, age);
             self.g.text(&spec.sub, Font::Mono, title_px * 0.78, sr.right() - pad, sr.center().y - title_px * 0.52, 70.0 * s, Align::Right, c);
@@ -78,7 +83,7 @@ impl Painter<'_> {
             self.g.text(&sub, Font::Body, title_px * 0.78, x, y + title_px * 1.42, max, Align::Left, c);
         }
         if link && row < 0.5 {
-            let y = cap.y + px * 1.5;
+            let y = cap_y + px * 1.5;
             let fits = smooth(px * 0.9, px * 1.3, sr.bottom() - y);
             let c = self.c(self.t.muted, smooth(115.0, 160.0, w) * fits);
             self.g.text(&spec.sub, Font::Body, px * 0.8, sr.center().x, y, sr.w * 0.9, Align::Center, c);

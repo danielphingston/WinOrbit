@@ -90,6 +90,7 @@ impl Gfx {
                 brush,
                 formats,
                 texts: std::array::from_fn(|_| HashMap::new()),
+                arcs: HashMap::new(),
                 glow: None,
                 round_caps,
                 frame: 0,
@@ -102,6 +103,7 @@ impl Gfx {
         for m in &mut self.texts {
             m.clear();
         }
+        self.arcs.clear();
         unsafe {
             if let Ok(d) = self.dc.GetDevice() {
                 d.ClearResources(0);

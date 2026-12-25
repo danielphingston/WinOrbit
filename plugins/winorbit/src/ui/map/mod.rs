@@ -20,7 +20,7 @@ use super::cards::{Crumb, Hit};
 use super::menu::Menu;
 use super::palette::Palette;
 use super::world::{Sources, Thing, World};
-use crate::data::loader::{Job, Loader};
+use crate::data::loader::{ImgSrc, Job, Loader};
 use crate::data::telemetry::Telemetry;
 use crate::sys::settings::animations_on;
 
@@ -35,6 +35,8 @@ pub struct Map {
     pub src: Sources,
     pub assets: Assets,
     pub tele: Arc<Telemetry>,
+    pub insights: Vec<(String, bool)>,
+    pub(super) wallpaper_src: Option<ImgSrc>,
     pub palette: Palette,
     pub menu: Menu,
     pub hover: Option<Thing>,
@@ -86,6 +88,8 @@ impl Map {
             src: Sources::default(),
             assets: Assets::new(loader),
             tele: Arc::default(),
+            insights: vec![],
+            wallpaper_src: None,
             palette: Palette::default(),
             menu: Menu::default(),
             hover: None,

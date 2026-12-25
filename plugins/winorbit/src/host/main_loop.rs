@@ -204,12 +204,19 @@ impl Host {
     }
 
     fn render(&mut self) -> windows::core::Result<()> {
-        let mut want: Vec<ThumbReq> = vec![];
+        let mut want = std::mem::take(&mut self.want);
+        want.clear();
+        let res = self.render_with(&mut want);
+        self.want = want;
+        res
+    }
+
+    fn render_with(&mut self, want: &mut Vec<ThumbReq>) -> windows::core::Result<()> {
         let bg = self.map.theme_now().bg;
         self.g.begin(&mut self.main, bg)?;
-        self.map.draw(&mut self.g, &mut want);
+        self.map.draw(&mut self.g, want);
         self.g.end()?;
-        self.note_pictures(&want);
+        self.note_pictures(want);
         let diving = match self.mode {
             Mode::Leaving { to } => to,
             _ => None,
@@ -241,11 +248,11 @@ impl Host {
         // Windows shows preview changes right away, but a frame only once the GPU is done with
         // it. Handing over a finished frame together with its previews keeps the two aligned
         // at any speed; skip the GPU stall when no preview is changing.
-        if self.thumbs.needs_sync(&want) {
+        if self.thumbs.needs_sync(want) {
             self.g.finish()?;
         }
         self.dirty |= !self.g.present(&self.main, 1)?;
-        self.thumbs.sync(&want);
+        self.thumbs.sync(want);
         Ok(())
     }
 

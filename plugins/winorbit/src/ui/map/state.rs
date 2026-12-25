@@ -7,7 +7,7 @@ use orbit_core::{smooth, Motion, Theme};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_LONGDATE, ENUM_DATE_FORMATS_FLAGS, TIME_NOSECONDS};
 
 use super::Map;
-use crate::data::loader::{App, Msg};
+use crate::data::loader::{App, ImgSrc, Msg};
 use crate::sys::from_wide;
 use crate::sys::shell::unix;
 use crate::sys::windows::Win;
@@ -16,7 +16,9 @@ use crate::ui::palette;
 const TOAST: f64 = 3.2;
 
 fn same_apps(a: &[App], b: &[App]) -> bool {
-    let ids = |v: &[App]| v.iter().map(|x| x.id.clone()).collect::<HashSet<_>>();
+    fn ids(v: &[App]) -> HashSet<&str> {
+        v.iter().map(|x| &*x.id).collect()
+    }
     a.len() == b.len() && ids(a) == ids(b)
 }
 
@@ -26,6 +28,7 @@ impl Map {
         let motion = if self.still { Motion::Off } else { self.cfg.motion };
         self.cam.feel = motion.feel(self.cfg.motion_speed);
         self.world.pace = self.cam.feel.cards;
+        self.wallpaper_src = self.cfg.wallpaper.as_deref().map(|p| ImgSrc::File(p.into()));
         self.world.sync(&self.cfg, &self.src, unix(std::time::SystemTime::now()));
         self.cam.set_world(self.world.bounds);
         if self.palette.open {
@@ -108,6 +111,7 @@ impl Map {
             Some(Msg::Recents(v)) => self.src.recents = v,
             Some(Msg::Telemetry(t)) => {
                 self.tele = t;
+                self.insights = crate::ui::hub::insights(&self.tele);
                 self.tick_clock();
                 return Ok(true);
             }

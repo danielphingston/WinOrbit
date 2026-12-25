@@ -37,7 +37,7 @@ use crate::sys::hook::{self, WM_TOGGLE};
 use crate::sys::priority::normal_after;
 use crate::sys::shell::user_shell;
 use crate::sys::tray::Tray;
-use crate::sys::windows::{Awake, Thumbs, WindowList};
+use crate::sys::windows::{Awake, ThumbReq, Thumbs, WindowList};
 use crate::sys::{bars, keys, settings, shellkeys, taskbar};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
@@ -77,6 +77,7 @@ struct Host {
     map: Map,
     rx: Receiver<Msg>,
     thumbs: Thumbs,
+    want: Vec<ThumbReq>,
     awake: Awake,
     /// Frames drawn so far.
     frames: u32,
@@ -231,6 +232,7 @@ impl Host {
             map,
             rx,
             thumbs: Thumbs::new(hwnd),
+            want: vec![],
             awake: Awake::start(),
             frames: 0,
             unseen: vec![],

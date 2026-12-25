@@ -1,4 +1,5 @@
 //! What a plain card reveals inside: folder listings, file previews and the header summary.
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use orbit_core::layout::grid;
@@ -21,20 +22,28 @@ impl Painter<'_> {
         if let Some(e) = &l.error {
             return e.clone();
         }
-        let mut parts = vec![];
+        let mut out = String::with_capacity(64);
+        let sep = |s: &mut String| {
+            if !s.is_empty() {
+                s.push_str(" · ");
+            }
+        };
         if let Some(b) = &l.git_branch {
-            parts.push(format!("⎇ {b}"));
+            let _ = write!(out, "⎇ {b}");
         }
         if let Some(e) = l.entries.first() {
-            parts.push(format!("changed {}", ago(self.unix, e.modified)));
+            sep(&mut out);
+            let _ = write!(out, "changed {}", ago(self.unix, e.modified));
         }
         if l.folders > 0 {
-            parts.push(plural(l.folders, "folder"));
+            sep(&mut out);
+            out.push_str(&plural(l.folders, "folder"));
         }
         if l.files > 0 {
-            parts.push(format!("{}, {}", plural(l.files, "file"), bytes(l.bytes)));
+            sep(&mut out);
+            let _ = write!(out, "{}, {}", plural(l.files, "file"), bytes(l.bytes));
         }
-        if parts.is_empty() { "empty".into() } else { parts.join(" · ") }
+        if out.is_empty() { "empty".into() } else { out }
     }
 
     pub(super) fn folder(&mut self, body: R, path: &Arc<str>, alpha: f64) {
@@ -44,12 +53,13 @@ impl Painter<'_> {
         let before = self.alpha;
         self.alpha *= alpha * fade;
         for (e, r) in l.entries.iter().zip(cells) {
-            let spec = entry_spec(e, self.unix);
             if !r.intersects(&self.vp) {
                 // Out of sight, but the arrow keys can go there.
-                self.hits.push(Hit { rect: r, act: Action::Primary(spec.thing.clone()), thing: Some(spec.thing) });
+                let thing = if e.is_dir { Thing::Folder(e.path.clone()) } else { Thing::File(e.path.clone()) };
+                self.hits.push(Hit { rect: r, act: Action::Primary(thing.clone()), thing: Some(thing) });
                 continue;
             }
+            let spec = entry_spec(e, self.unix);
             self.card(r, &spec);
         }
         if more > 0 {
