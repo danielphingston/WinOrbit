@@ -24,6 +24,10 @@ pub fn settings() -> Target {
     open("ms-settings:")
 }
 
+pub fn task_manager() -> Target {
+    open("taskmgr.exe")
+}
+
 /// `home` is the user's profile folder.
 pub fn places(home: &str) -> Vec<Place> {
     let app = |title, words, command: &str, glyph| Place { title, words, target: open(command), icon: ImgSrc::Glyph(glyph) };
@@ -37,7 +41,7 @@ pub fn places(home: &str) -> Vec<Place> {
         Place { title: "File Explorer", words: "This PC, drives, files", target: file_explorer(), icon: ImgSrc::Glyph('\u{EC50}') },
         Place { title: "Settings", words: "Windows settings", target: settings(), icon: ImgSrc::Glyph('\u{E713}') },
         app("Terminal", "Command line, PowerShell", "wt.exe", '\u{E756}'),
-        app("Task Manager", "Processes, performance", "taskmgr.exe", '\u{E9D9}'),
+        Place { title: "Task Manager", words: "Processes, performance", target: task_manager(), icon: ImgSrc::Glyph('\u{E9D9}') },
         folder("Desktop", "Desktop", '\u{E7F4}'),
         folder("Documents", "Documents", '\u{E8A5}'),
         folder("Downloads", "Downloads", '\u{E896}'),

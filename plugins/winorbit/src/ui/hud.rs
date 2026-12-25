@@ -28,9 +28,8 @@ pub enum Action {
     Search,
     /// The menu with motion, Alt+Tab, layout and theme choices.
     Options,
-    /// A row of the open menu.
-    MenuRow(usize),
-    MenuBack,
+    /// A row of the open menu: its level and number.
+    MenuRow(usize, usize),
     Unpin,
     PickWallpaper,
     /// Makes a block larger or smaller by a factor.
@@ -92,9 +91,10 @@ impl Map {
         pill(g, "Type to search", false, Action::Search, &mut self.hud_hits);
         pill(g, "Settings", false, Action::Open(Thing::Link(places::settings())), &mut self.hud_hits);
         pill(g, "File Explorer", false, Action::Open(Thing::Link(places::file_explorer())), &mut self.hud_hits);
-        if self.winrust {
+        pill(g, "Task Manager", false, Action::Open(Thing::Link(places::task_manager())), &mut self.hud_hits);
+        if self.barless {
             // What the bar had at its right end.
-            for (label, panel) in [("Notifications", Panel::Notifications), ("Quick settings", Panel::QuickSettings), ("Tray", Panel::Tray)] {
+            for (label, panel) in [("Notifications", Panel::Notifications), ("Quick settings", Panel::QuickSettings)] {
                 pill(g, label, false, Action::Run(Command::Panel { panel }), &mut self.hud_hits);
             }
         }

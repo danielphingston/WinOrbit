@@ -34,7 +34,7 @@ use crate::sys::gfx::{Gfx, Surface};
 use crate::sys::hook::{self, WM_TOGGLE};
 use crate::sys::tray::Tray;
 use crate::sys::windows::{Awake, Thumbs, WindowList};
-use crate::sys::{bars, keys, settings, shellkeys};
+use crate::sys::{bars, keys, settings, shellkeys, taskbar};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
 use pointer::Press;
@@ -179,6 +179,7 @@ impl Host {
         if shell_mode {
             settings::hide_minimized_stubs();
         }
+        taskbar::hide(map.cfg.hide_taskbar && !shell_mode);
         bars::watch();
         hangs::watch_for_hangs(shell_mode);
         Ok(Host {

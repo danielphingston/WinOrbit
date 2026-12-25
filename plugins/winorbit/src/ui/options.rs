@@ -1,0 +1,96 @@
+//! The Options menu.
+use orbit_core::command::{Panel, TUNE};
+use orbit_core::{AltTabStyle, Command, Config, Motion, View, WheelMode};
+
+use super::hud::Action;
+use super::map::Map;
+use crate::sys::menu::{item, Entry};
+use crate::sys::{keys, settings, winrust};
+
+impl Map {
+    /// Everything in the Options menu, with the current choices ticked.
+    pub fn options(&self) -> Vec<Entry<Action>> {
+        let c = &self.cfg;
+        let run = |label: &str, on: bool, cmd: Command| Entry::Item(label.into(), on, Action::Run(cmd));
+        let mut motion: Vec<_> =
+            Motion::ALL.iter().map(|&m| run(m.label(), c.motion == m, Command::Motion { preset: m })).collect();
+        motion.push(Entry::Line);
+        for (label, by) in [("Faster", TUNE), ("Slower", 1.0 / TUNE)] {
+            motion.push(run(label, false, Command::MotionSpeed { by }));
+        }
+        let mut wheel: Vec<_> =
+            WheelMode::ALL.iter().map(|&m| run(m.label(), c.wheel_mode == m, Command::WheelMode { mode: m })).collect();
+        wheel.push(Entry::Line);
+        for (label, by) in [("Zoom more per notch", TUNE), ("Zoom less per notch", 1.0 / TUNE)] {
+            wheel.push(run(label, false, Command::WheelZoom { by }));
+        }
+        let mut alt: Vec<_> = AltTabStyle::ALL
+            .iter()
+            .map(|&s| run(s.label(), c.alt_tab_style == s, Command::AltTabStyle { style: s }))
+            .collect();
+        alt.push(Entry::Line);
+        alt.push(run("Holding it keeps the map open", c.hold_to_stay, Command::HoldToStay { on: !c.hold_to_stay }));
+        alt.push(run("Use WinOrbit for Alt+Tab", c.alt_tab, Command::AltTab { on: !c.alt_tab }));
+        let admin = keys::installed();
+        alt.push(run("Work over administrator windows", admin, Command::AdminWindows { on: !admin }));
+        let mut paper = vec![item("Choose a picture…", Action::PickWallpaper)];
+        if let Some(p) = settings::windows_wallpaper() {
+            let on = c.wallpaper.as_ref() == Some(&p);
+            paper.push(run("Same as Windows", on, Command::Wallpaper { path: Some(p) }));
+        }
+        paper.push(run("None", c.wallpaper.is_none(), Command::Wallpaper { path: None }));
+        if let Some(p) = &c.wallpaper {
+            paper.push(Entry::Line);
+            paper.push(run("Brighter", false, Command::WallpaperDim { by: -0.1 }));
+            paper.push(run("Dimmer", false, Command::WallpaperDim { by: 0.1 }));
+            paper.push(item("Use for Windows too", Action::WindowsWallpaper(p.as_str().into())));
+        }
+        let mut views: Vec<_> = View::ALL.iter().map(|&v| run(v.label(), c.view == v, Command::View { view: v })).collect();
+        views.push(Entry::Line);
+        views.push(run("Reset block positions", false, Command::ResetBlocks));
+        let theme = |t: &orbit_core::theme::NamedTheme| run(&t.name, c.theme == t.id, Command::Theme { id: t.id.clone() });
+        let themes = self.themes.iter().map(theme).collect();
+        vec![
+            Entry::Sub("Motion".into(), motion),
+            Entry::Sub("Scrolling".into(), wheel),
+            Entry::Sub("Alt+Tab".into(), alt),
+            Entry::Sub("Layout".into(), views),
+            Entry::Sub("Theme".into(), themes),
+            Entry::Sub("Wallpaper".into(), paper),
+            Entry::Sub("Taskbar".into(), taskbar_rows(c)),
+            run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
+            run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
+            run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
+            Entry::Line,
+            item("Pin something…", Action::Type("pin ")),
+            item("Show an app on the left…", Action::Type("left ")),
+            item("Show an app on the right…", Action::Type("right ")),
+            item("New group of pins…", Action::Type("group ")),
+            Entry::Line,
+            run("Take a screenshot", false, Command::Screenshot),
+            run("Rescan apps and games", false, Command::Rescan),
+            run("Quit WinOrbit", false, Command::Quit),
+        ]
+    }
+}
+
+/// The options about the taskbar, and what it would open.
+fn taskbar_rows(c: &Config) -> Vec<Entry<Action>> {
+    let open = |label: &str, panel| item(label, Action::Run(Command::Panel { panel }));
+    let mut rows = vec![
+        open("Quick settings", Panel::QuickSettings),
+        open("Notifications and calendar", Panel::Notifications),
+        open("Record the screen", Panel::Record),
+        Entry::Line,
+    ];
+    if winrust::running() {
+        let shown = winrust::bar_shown();
+        rows.push(Entry::Item("Show WinRust's bar".into(), shown, Action::Run(Command::ShowBar { on: !shown })));
+        rows.push(open("Bar settings", Panel::BarSettings));
+    } else {
+        let hidden = c.hide_taskbar;
+        rows.push(Entry::Item("Hide the Windows taskbar".into(), hidden, Action::Run(Command::HideTaskbar { on: !hidden })));
+        rows.push(open("Taskbar settings", Panel::BarSettings));
+    }
+    rows
+}

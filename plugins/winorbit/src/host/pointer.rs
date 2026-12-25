@@ -65,7 +65,8 @@ impl Host {
             }
         }
         if self.map.menu.open {
-            self.dirty |= self.map.point_menu(p);
+            // Resting on a row opens its submenu a moment later.
+            self.moving |= self.map.point_menu(p);
             return;
         }
         let over = self.map.hit(p).and_then(|h| h.thing.clone());

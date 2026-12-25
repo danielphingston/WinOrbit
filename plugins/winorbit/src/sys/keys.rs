@@ -3,13 +3,14 @@
 //! Windows hides keystrokes in elevated windows from normal programs. Instead of running the
 //! whole map as administrator, which would hand those rights to everything it launches, a copy
 //! of this program does nothing but listen for the gestures with elevated rights and passes
-//! them on. A scheduled task starts it without a prompt. The copy sits in Program Files, where
+//! them on. It also brings the window picked on the map to the front, which an administrator
+//! window refuses to normal programs. A scheduled task starts it without a prompt. The copy sits in Program Files, where
 //! no normal program can swap it for something else.
 use std::path::PathBuf;
 use std::{env, fs};
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::{CreateMutexW, GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -144,6 +145,39 @@ fn task(user: &str, exe: &str) -> String {
     )
 }
 
+const DESK: PCWSTR = w!("WinOrbitKeys");
+/// lParam: a window that should get the foreground. All that the map can ask of the listener.
+const WM_BRING: u32 = WM_APP + 1;
+
+/// Asks the listener to bring a window to the front, which an administrator window in front
+/// refuses to us. False if it is not running.
+pub fn bring(win: HWND) -> bool {
+    unsafe {
+        let desk = FindWindowExW(HWND_MESSAGE, None, DESK, None);
+        desk.is_ok_and(|d| !d.is_invalid() && PostMessageW(d, WM_BRING, WPARAM(0), LPARAM(win.0 as isize)).is_ok())
+    }
+}
+
+/// The window that takes [`WM_BRING`].
+unsafe fn desk() -> Result<HWND, String> {
+    unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if m == WM_BRING {
+            let win = HWND(l.0 as _);
+            if IsWindow(win).as_bool() {
+                super::windows::take(win, true);
+            }
+            return LRESULT(0);
+        }
+        DefWindowProcW(h, m, w, l)
+    }
+    let class = WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: DESK, ..Default::default() };
+    RegisterClassW(&class);
+    let h = CreateWindowExW(WINDOW_EX_STYLE(0), DESK, None, WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, None, None);
+    let h = h.map_err(|e| e.message())?;
+    ChangeWindowMessageFilterEx(h, WM_BRING, MSGFLT_ALLOW, None).map_err(|e| e.message())?;
+    Ok(h)
+}
+
 /// The listener itself. Ends by itself once the map is gone.
 pub fn listen(class: PCWSTR) -> Result<(), String> {
     unsafe {
@@ -157,9 +191,15 @@ pub fn listen(class: PCWSTR) -> Result<(), String> {
         let wants = |h| Wanted { alt_tab: is(h, ALT_TAB), win: is(h, WIN), win_tab: is(h, WIN_TAB) };
         hook::install(first, wants(first));
         hook::hand_over_focus();
+        let desk = desk()?;
+        SetTimer(desk, 1, 1000, None);
         let mut missing = 0;
-        while missing < 5 {
-            std::thread::sleep(std::time::Duration::from_secs(1));
+        let mut m = MSG::default();
+        while missing < 5 && GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.message != WM_TIMER {
+                DispatchMessageW(&m);
+                continue;
+            }
             match map() {
                 Some(h) => {
                     missing = 0;

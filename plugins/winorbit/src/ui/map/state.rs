@@ -58,7 +58,7 @@ impl Map {
             c.title.hash(&mut h);
         }
         let title = self.selected.and_then(|s| self.world.windows().find(|w| w.1.hwnd == s)).map(|w| &w.1.title);
-        (self.selected, self.staying, title, self.cfg.view.label(), self.winrust, self.vp.w as u32, self.vp.h as u32).hash(&mut h);
+        (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.vp.w as u32, self.vp.h as u32).hash(&mut h);
         Some(h.finish())
     }
 

@@ -24,7 +24,6 @@ pub fn open(panel: Panel) -> Result<(), String> {
     let what = match panel {
         Panel::QuickSettings => 0,
         Panel::Notifications => 1,
-        Panel::Tray => 2,
         Panel::BarSettings => 3,
         Panel::Record => 4,
         Panel::Snip => 5,

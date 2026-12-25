@@ -62,6 +62,10 @@ pub(crate) fn wo_uninstall() -> Result<(), String> {
     // its helper for administrator windows, which it installs itself into the same folder
     let _ = crate::task::stop("WinOrbit keys");
     let _ = crate::task::delete("WinOrbit keys");
+    // it may have hidden the Windows taskbar, and its own guard ends with it here
+    let exe = wo_dir().join("winorbit.exe");
+    i18n::proc::kill_exe(&exe);
+    let _ = run(&exe.to_string_lossy(), &["--show-taskbar"]);
     tool_remove("winorbit.exe", &wo_dir(), Some("WinOrbit"));
     Ok(())
 }

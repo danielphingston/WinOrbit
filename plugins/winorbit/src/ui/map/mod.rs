@@ -57,8 +57,8 @@ pub struct Map {
     pub now: f64,
     pub clock: (String, String),
     pub fake_thumbs: bool,
-    /// WinRust's bar runs, but keeps off the screen.
-    pub winrust: bool,
+    /// No taskbar is on the screen, so the map offers what it would open.
+    pub barless: bool,
     /// Whether a minimised window still has a picture, once that is known.
     pub pictures: HashMap<isize, bool>,
     /// (avg ms, max ms, fps) when the frame counter is on.
@@ -96,7 +96,7 @@ impl Map {
             now: 0.0,
             clock: Default::default(),
             fake_thumbs: false,
-            winrust: false,
+            barless: false,
             pictures: HashMap::new(),
             stats: None,
             frame_ms: VecDeque::new(),

@@ -11,12 +11,11 @@ pub enum PowerPlan {
     HighPerformance,
 }
 
-/// What WinRust's bar opens for the map.
+/// What a taskbar opens; here the map does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
     QuickSettings,
     Notifications,
-    Tray,
     BarSettings,
     Record,
     Snip,
@@ -51,6 +50,7 @@ pub enum Command {
     LivePreviews { on: bool },
     WinKey { on: bool },
     ScrollOpens { on: bool },
+    HideTaskbar { on: bool },
     #[serde(skip)]
     Panel { panel: Panel },
     /// Keeps WinRust's bar on the screen, or not.
@@ -121,11 +121,12 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Windows key opens home: off", WinKey { on: false }, false);
     add("Scrolling into something opens it: on", ScrollOpens { on: true }, false);
     add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
+    add("Windows taskbar: hide", HideTaskbar { on: true }, false);
+    add("Windows taskbar: show", HideTaskbar { on: false }, false);
     add("Quick settings: Wi-Fi, Bluetooth, volume", Panel { panel: self::Panel::QuickSettings }, false);
     add("Notifications and calendar", Panel { panel: self::Panel::Notifications }, false);
-    add("Tray icons", Panel { panel: self::Panel::Tray }, false);
     add("Record the screen", Panel { panel: self::Panel::Record }, false);
-    add("WinRust bar settings", Panel { panel: self::Panel::BarSettings }, false);
+    add("Taskbar settings", Panel { panel: self::Panel::BarSettings }, false);
     add("WinRust bar: show", ShowBar { on: true }, false);
     add("WinRust bar: hide", ShowBar { on: false }, false);
     add("Reset block positions", ResetBlocks, false);

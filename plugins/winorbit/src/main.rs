@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use std::time::Duration;
 
-use winorbit::sys::{keys, shell, snip, stack, swap};
+use winorbit::sys::{keys, shell, snip, stack, swap, taskbar};
 use winorbit::{dev, host, store};
 
 fn main() -> ExitCode {
@@ -32,6 +32,12 @@ fn main() -> ExitCode {
         keys::listen(host::CLASS)
     } else if let Some(i) = args.iter().position(|a| a == "--install-keys") {
         keys::install(args.get(i + 1).map_or("", |s| s))
+    } else if let Some(i) = args.iter().position(|a| a == "--guard-taskbar") {
+        taskbar::guard(args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(0));
+        Ok(())
+    } else if has("--show-taskbar") {
+        taskbar::guard(0);
+        Ok(())
     } else if has("--remove-keys") {
         keys::remove()
     } else if let Some(i) = args.iter().position(|a| a == "--shots") {

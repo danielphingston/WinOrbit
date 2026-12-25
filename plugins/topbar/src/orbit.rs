@@ -23,6 +23,11 @@ pub(crate) fn barless() -> bool {
     BARLESS.load(Relaxed)
 }
 
+/// Explorer runs next to the map: Windows' own Snipping Tool gets its keys (Win+Shift+S, Win+Shift+R, PrtSc).
+pub(crate) fn windows_snips() -> bool {
+    barless() && EXPLORER_UP.load(Relaxed)
+}
+
 unsafe fn look() -> bool {
     let now = now_ms();
     if map().is_some() { UNTIL.fetch_max(now + 3000, Relaxed); }
@@ -49,7 +54,6 @@ pub(crate) unsafe fn asked(hwnd: HWND, what: WPARAM, win: LPARAM) {
     match what {
         0 => fly::toggle(fly::Kind::Quick),
         1 => fly::toggle(fly::Kind::Cal),
-        2 => fly_toggle(),
         3 => settings::bar_settings(),
         4 => { PostMessageW(hwnd, SNIP, 6, 0); }
         5 => { PostMessageW(hwnd, SNIP, 0, 0); }

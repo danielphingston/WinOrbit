@@ -9,7 +9,7 @@ cargo build --release
 .\target\release\winorbit.exe
 ```
 
-It lives in the tray and runs next to Explorer. Nothing is replaced.
+It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust's other programs are not needed.
 
 | Input | Does |
 |---|---|
@@ -21,7 +21,8 @@ It lives in the tray and runs next to Explorer. Nothing is replaced.
 | Wheel once more on something that fills the view | Opens it: an app, a game, a place, a settings page or a file. Options > One more scroll opens things turns this off |
 | `Shift`+wheel, `Page Up` / `Page Down` | Step to the neighbour at this depth, e.g. from one game shelf or game to the next |
 | Drag | Pan, with momentum |
-| Drag a block's title | Move the block |
+| Drag a block's title, or the top of the clock | Move it |
+| Click the figures in the zoomed-in clock | Task Manager |
 | Drag a block's edge or corner | Resize it. The clock resizes by its rim. While moving or resizing, hold `Shift` to snap to other blocks and a grid, Esc puts it back |
 | Right-click a block | Larger, Smaller, reset its size and position |
 | Click / double-click | Go to it / open it |
@@ -37,6 +38,10 @@ It lives in the tray and runs next to Explorer. Nothing is replaced.
 | `F12` | Frame timings |
 
 **Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning, how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant), layouts, themes and the wallpaper.
+
+**Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then has buttons for notifications and quick settings. The tray icons are only on the taskbar. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
+
+**Take a screenshot**, `Win+Shift+S` and `Win+Shift+R` use Windows' own Snipping Tool as long as Explorer runs.
 
 Steam games are grouped into shelves by your Steam collections and favourites. Collections that Steam fills by a rule keep no list on disk, so they are not shown.
 
@@ -70,7 +75,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 
 ## Limits
 
-- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
+- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. It also brings the window you pick to the front, which an administrator window refuses to normal programs. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
 - The map covers one monitor: the one you are working on.
 - Minimised windows show their last picture, or an icon if the program gives that up (Steam does). Covered windows stay live (Options > Live window previews), except those behind the window of an administrator program. That makes apps draw that would otherwise rest, but only while the map is open.
 

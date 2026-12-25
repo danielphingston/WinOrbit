@@ -1,14 +1,17 @@
-//! Menus drawn by the map itself, so they look like it and nothing waits while one is open.
-use orbit_core::command::{Panel, TUNE};
-use orbit_core::{AltTabStyle, Command, Motion, Spring, View, WheelMode, R, V2};
+//! Menus drawn in the map's own style. Submenus open beside their row.
+use orbit_core::{Spring, R, V2};
 
 use super::a;
 use super::cards::Hit;
 use super::hud::Action;
 use super::map::Map;
 use crate::sys::gfx::{Align, Font, Gfx};
-use crate::sys::menu::{item, Entry};
-use crate::sys::{keys, settings, winrust};
+use crate::sys::menu::Entry;
+
+/// Seconds the pointer rests on a row before its submenu opens, and before it closes the
+/// submenu of another row. The second is longer: the way into a submenu can cross other rows.
+const OPEN_AFTER: f64 = 0.08;
+const SWITCH_AFTER: f64 = 0.25;
 
 #[derive(Default)]
 pub struct Menu {
@@ -16,13 +19,19 @@ pub struct Menu {
     /// Shows the options, which are read again after every change.
     pub options: bool,
     entries: Vec<Entry<Action>>,
-    /// Submenus entered so far.
+    /// The row whose submenu is open, for every level that has one.
     path: Vec<usize>,
+    /// The highlighted row: level and number.
+    sel: Option<(usize, usize)>,
+    /// The level the arrow keys move in.
+    level: usize,
+    /// Seconds until the submenus follow the pointer.
+    wait: Option<f64>,
     /// A corner of the menu; it opens towards the middle of the screen.
     at: V2,
-    pub sel: Option<usize>,
     show: Spring,
-    height: Spring,
+    /// How far the last submenu has faded in.
+    sub: Spring,
 }
 
 impl Menu {
@@ -38,60 +47,131 @@ impl Menu {
         self.open || self.show.x > 0.01
     }
 
-    /// Whether this is a submenu.
-    pub fn nested(&self) -> bool {
-        !self.path.is_empty()
-    }
-
-    fn level(&self) -> (&str, &[Entry<Action>]) {
-        let mut now = ("", &self.entries[..]);
-        for &i in &self.path {
-            if let Some(Entry::Sub(name, inner)) = now.1.get(i) {
-                now = (name, inner);
+    fn rows(&self, level: usize) -> &[Entry<Action>] {
+        let mut now = &self.entries[..];
+        for &i in self.path.iter().take(level) {
+            match now.get(i) {
+                Some(Entry::Sub(_, inner)) => now = inner,
+                _ => return &[],
             }
         }
         now
     }
 
-    /// One level back, or closed. False if nothing was open.
-    pub fn back(&mut self) -> bool {
-        match self.path.pop() {
-            Some(i) => self.sel = Some(i),
-            None => return std::mem::take(&mut self.open),
+    /// Leaves only the submenu of this row open, if it has one.
+    fn unfold(&mut self, level: usize, i: usize) {
+        self.wait = None;
+        if self.path.get(level) == Some(&i) {
+            self.path.truncate(level + 1);
+            return;
         }
-        true
+        self.path.truncate(level);
+        if matches!(self.rows(level).get(i), Some(Entry::Sub(..))) {
+            self.path.push(i);
+            self.sub = Spring::at(0.0);
+        }
     }
 
-    /// Chooses a row. Returns what to do, if it is more than entering a submenu.
-    pub fn choose(&mut self, i: usize) -> Option<Action> {
-        let act = match self.level().1.get(i)? {
+    /// Chooses a row. Returns what to do, if it is more than opening a submenu.
+    pub fn choose(&mut self, level: usize, i: usize) -> Option<Action> {
+        let act = match self.rows(level).get(i)? {
             Entry::Item(_, _, act) => act.clone(),
             Entry::Sub(..) => {
-                self.path.push(i);
-                self.sel = None;
+                self.unfold(level, i);
                 return None;
             }
             Entry::Line => return None,
         };
         // Settings and sizes invite trying several values.
-        let tune = self.options && self.nested() && matches!(act, Action::Run(_)) || matches!(act, Action::Scale(..));
+        let tune = self.options && level > 0 && matches!(act, Action::Run(_)) || matches!(act, Action::Scale(..));
         self.open = tune;
         Some(act)
     }
 
+    /// Enter or the right arrow: chooses the highlighted row, or goes into its submenu.
+    pub fn enter(&mut self) -> Option<Action> {
+        let (level, i) = self.sel?;
+        let act = self.choose(level, i);
+        if act.is_none() && self.path.get(level) == Some(&i) {
+            self.level = level + 1;
+            self.sel = None;
+            self.step(1);
+        }
+        act
+    }
+
+    /// One level back. False at the first one.
+    pub fn back(&mut self) -> bool {
+        if self.level == 0 {
+            return false;
+        }
+        self.level -= 1;
+        self.sel = self.path.get(self.level).map(|&i| (self.level, i));
+        self.path.truncate(self.level);
+        self.wait = None;
+        true
+    }
+
     /// Moves the highlight with the keyboard.
     pub fn step(&mut self, d: isize) {
-        let rows = self.level().1;
+        let level = self.level;
+        self.path.truncate(level);
+        self.wait = None;
+        let rows = self.rows(level);
         let n = rows.len() as isize;
-        let mut i = self.sel.map_or(if d > 0 { -1 } else { n }, |i| i as isize);
+        let mut i = self.sel.filter(|s| s.0 == level).map_or(if d > 0 { -1 } else { n }, |s| s.1 as isize);
         for _ in 0..n {
             i = (i + d).rem_euclid(n);
             if !matches!(rows[i as usize], Entry::Line) {
-                self.sel = Some(i as usize);
+                self.sel = Some((level, i as usize));
                 return;
             }
         }
     }
+
+    /// The pointer is on this row, or on none. True if that changed something.
+    fn point(&mut self, row: Option<(usize, usize)>) -> bool {
+        if self.sel == row {
+            return false;
+        }
+        self.sel = row;
+        self.wait = row.map(|(level, _)| if self.path.len() > level { SWITCH_AFTER } else { OPEN_AFTER });
+        self.level = row.map_or(self.level, |r| r.0);
+        true
+    }
+
+    /// True while something still moves or is about to.
+    fn tick(&mut self, dt: f64) -> bool {
+        if let (Some(left), Some((level, i))) = (self.wait, self.sel) {
+            self.wait = Some(left - dt);
+            if left <= dt {
+                self.unfold(level, i);
+            }
+        }
+        let fading = self.show.settle(self.open as u8 as f64, 30.0, dt, 0.004) | self.sub.settle(1.0, 34.0, dt, 0.004);
+        fading || (self.open && self.wait.is_some())
+    }
+}
+
+/// Where a menu of this size goes: next to a point, or beside the row it belongs to.
+fn spot(size: V2, at: V2, parent: Option<(R, R)>, vp: &R, s: f64) -> R {
+    let edge = 10.0 * s;
+    let (right, bottom) = (vp.w - edge, vp.h - edge);
+    let (x, y) = match parent {
+        // The first row lines up with the one that opened it. Slightly over its menu, so that
+        // the pointer never crosses a gap.
+        Some((menu, row)) => {
+            let over = 3.0 * s;
+            let beside = menu.right() - over;
+            let x = if beside + size.x <= right { beside } else { menu.x + over - size.x };
+            (x, (row.y - PAD * s).min(bottom - size.y))
+        }
+        None => (
+            if at.x + size.x > right { (right - size.x).min(at.x) } else { at.x },
+            if at.y + size.y > bottom { at.y - size.y } else { at.y },
+        ),
+    };
+    R::new(x.max(edge), y.max(edge), size.x, size.y)
 }
 
 impl Map {
@@ -108,67 +188,64 @@ impl Map {
 
     /// Animates the menu. True while it moves.
     pub fn step_menu(&mut self, dt: f64) -> bool {
-        let first = self.menu.height.x == 0.0;
-        let to = self.menu_height();
-        if first {
-            self.menu.height = Spring::at(to);
-        }
-        let m = &mut self.menu;
-        m.show.settle(m.open as u8 as f64, 30.0, dt, 0.004) | (m.visible() && m.height.settle(to, 28.0, dt, 0.3))
-    }
-
-    fn menu_height(&self) -> f64 {
-        let head = if self.menu.nested() { ROW } else { 0.0 };
-        let rows: f64 = self.menu.level().1.iter().map(|e| if matches!(e, Entry::Line) { LINE } else { ROW }).sum();
-        (head + rows + 2.0 * PAD) * self.s
+        self.menu.visible() && self.menu.tick(dt)
     }
 
     pub fn draw_menu(&mut self, g: &mut Gfx) {
-        let (s, t, vp) = (self.s, self.theme_now(), self.vp);
-        let k = self.menu.show.x.clamp(0.0, 1.0);
+        let mut hits = vec![];
+        let mut parent = None;
+        for level in 0..=self.menu.path.len() {
+            parent = self.draw_level(g, level, parent, &mut hits);
+        }
+        if self.menu.open {
+            self.hud_hits.append(&mut hits);
+        }
+    }
+
+    /// Draws one menu. Returns where it is, and its row that has the next one open.
+    fn draw_level(&self, g: &mut Gfx, level: usize, parent: Option<(R, R)>, hits: &mut Vec<Hit>) -> Option<(R, R)> {
+        let (s, t, m) = (self.s, self.theme_now(), &self.menu);
+        let mut k = m.show.x.clamp(0.0, 1.0);
+        if level > 0 && level == m.path.len() {
+            k *= m.sub.x.clamp(0.0, 1.0);
+        }
         let px = 14.5 * s;
-        let (title, rows) = self.menu.level();
+        let rows = m.rows(level);
         let label = |e: &Entry<Action>| match e {
             Entry::Item(l, ..) | Entry::Sub(l, _) => l.clone(),
             Entry::Line => String::new(),
         };
         let widest = rows.iter().map(|e| g.text_width(&label(e), Font::Body, px)).fold(0.0, f64::max);
-        let w = (widest + 84.0 * s).clamp(230.0 * s, 460.0 * s);
-        let (h, edge) = (self.menu.height.x, 10.0 * s);
-        let at = self.menu.at;
-        let x = if at.x + w > vp.w - edge { (vp.w - edge - w).min(at.x) } else { at.x };
-        let y = if at.y + h > vp.h - edge { at.y - h } else { at.y };
-        let r = R::new(x.max(edge), y.max(edge) + 8.0 * s * (1.0 - k), w, h);
+        let high: f64 = rows.iter().map(|e| if matches!(e, Entry::Line) { LINE } else { ROW }).sum();
+        let size = V2 { x: (widest + 84.0 * s).clamp(230.0 * s, 460.0 * s), y: (high + 2.0 * PAD) * s };
+        let mut r = spot(size, m.at, parent, &self.vp, s);
+        if level == 0 {
+            r.y += 8.0 * s * (1.0 - k);
+        }
+        let w = r.w;
         g.fill(&r.inset(-3.0 * s), 15.0 * s, a(t.bg, 0.35 * k));
         g.fill(&r, 12.0 * s, a(t.card, 0.98 * k));
         g.stroke(&r, 12.0 * s, 1.2 * s, a(t.accent, 0.45 * k));
-        let mut hits = vec![Hit { rect: r, act: Action::MenuRow(usize::MAX), thing: None }];
+        hits.push(Hit { rect: r, act: Action::MenuRow(level, usize::MAX), thing: None });
         g.push_clip(&r);
         let glyph = |g: &mut Gfx, ch: &str, x: f64, row: &R, c| {
             let px = 12.0 * s;
             g.text(ch, Font::Icon, px, x, row.center().y - px * 0.5, 30.0 * s, Align::Center, c);
         };
-        let row = |y: f64| R::new(r.x + PAD * s, y, w - 2.0 * PAD * s, ROW * s);
-        let ty = |row: &R| row.center().y - px * 0.68;
+        let mut unfolded = None;
         let mut y = r.y + PAD * s;
-        if self.menu.nested() {
-            let rr = row(y);
-            if self.menu.sel == Some(BACK) {
-                g.fill(&rr, 8.0 * s, a(t.accent, 0.16 * k));
-            }
-            glyph(g, "\u{E76B}", rr.x + 17.0 * s, &rr, a(t.accent, k));
-            g.text(title, Font::Bold, px, rr.x + 34.0 * s, ty(&rr), w, Align::Left, a(t.text, k));
-            hits.push(Hit { rect: rr, act: Action::MenuBack, thing: None });
-            y += ROW * s;
-        }
         for (i, e) in rows.iter().enumerate() {
             if matches!(e, Entry::Line) {
                 g.fill(&R::new(r.x + 14.0 * s, y + LINE * s / 2.0, w - 28.0 * s, s), 0.0, a(t.border, 0.7 * k));
                 y += LINE * s;
                 continue;
             }
-            let rr = row(y);
-            if self.menu.sel == Some(i) {
+            let rr = R::new(r.x + PAD * s, y, w - 2.0 * PAD * s, ROW * s);
+            let open = m.path.get(level) == Some(&i);
+            if open {
+                unfolded = Some((r, rr));
+            }
+            if open || m.sel == Some((level, i)) {
                 g.fill(&rr, 8.0 * s, a(t.accent, 0.16 * k));
             }
             let on = matches!(e, Entry::Item(_, true, _));
@@ -176,131 +253,46 @@ impl Map {
                 glyph(g, "\u{E73E}", rr.x + 17.0 * s, &rr, a(t.accent, k));
             }
             let ink = if on { t.accent } else { t.text };
-            g.text(&label(e), Font::Body, px, rr.x + 34.0 * s, ty(&rr), w - 70.0 * s, Align::Left, a(ink, k));
+            let ty = rr.center().y - px * 0.68;
+            g.text(&label(e), Font::Body, px, rr.x + 34.0 * s, ty, w - 70.0 * s, Align::Left, a(ink, k));
             if matches!(e, Entry::Sub(..)) {
                 glyph(g, "\u{E76C}", rr.right() - 16.0 * s, &rr, a(t.muted, k));
             }
-            hits.push(Hit { rect: rr, act: Action::MenuRow(i), thing: None });
+            hits.push(Hit { rect: rr, act: Action::MenuRow(level, i), thing: None });
             y += ROW * s;
         }
         g.pop_clip();
-        if self.menu.open {
-            self.hud_hits.append(&mut hits);
-        }
+        unfolded
     }
 
     /// Highlights the row under the cursor. True if that changed something.
     pub fn point_menu(&mut self, p: V2) -> bool {
-        let sel = match self.hit(p).map(|h| &h.act) {
-            Some(Action::MenuRow(i)) if *i != usize::MAX => Some(*i),
-            Some(Action::MenuBack) => Some(BACK),
+        let row = match self.hit(p).map(|h| &h.act) {
+            Some(&Action::MenuRow(level, i)) if i != usize::MAX => Some((level, i)),
             _ => None,
         };
-        std::mem::replace(&mut self.menu.sel, sel) != sel
+        self.menu.point(row)
     }
 
     pub fn over_menu(&self, p: V2) -> bool {
-        matches!(self.hit(p).map(|h| &h.act), Some(Action::MenuRow(_) | Action::MenuBack))
+        matches!(self.hit(p).map(|h| &h.act), Some(Action::MenuRow(..)))
     }
-
-    /// Everything in the Options menu, with the current choices ticked.
-    pub fn options(&self) -> Vec<Entry<Action>> {
-        let c = &self.cfg;
-        let run = |label: &str, on: bool, cmd: Command| Entry::Item(label.into(), on, Action::Run(cmd));
-        let mut motion: Vec<_> =
-            Motion::ALL.iter().map(|&m| run(m.label(), c.motion == m, Command::Motion { preset: m })).collect();
-        motion.push(Entry::Line);
-        for (label, by) in [("Faster", TUNE), ("Slower", 1.0 / TUNE)] {
-            motion.push(run(label, false, Command::MotionSpeed { by }));
-        }
-        let mut wheel: Vec<_> =
-            WheelMode::ALL.iter().map(|&m| run(m.label(), c.wheel_mode == m, Command::WheelMode { mode: m })).collect();
-        wheel.push(Entry::Line);
-        for (label, by) in [("Zoom more per notch", TUNE), ("Zoom less per notch", 1.0 / TUNE)] {
-            wheel.push(run(label, false, Command::WheelZoom { by }));
-        }
-        let mut alt: Vec<_> = AltTabStyle::ALL
-            .iter()
-            .map(|&s| run(s.label(), c.alt_tab_style == s, Command::AltTabStyle { style: s }))
-            .collect();
-        alt.push(Entry::Line);
-        alt.push(run("Holding it keeps the map open", c.hold_to_stay, Command::HoldToStay { on: !c.hold_to_stay }));
-        alt.push(run("Use WinOrbit for Alt+Tab", c.alt_tab, Command::AltTab { on: !c.alt_tab }));
-        let admin = keys::installed();
-        alt.push(run("Work over administrator windows", admin, Command::AdminWindows { on: !admin }));
-        let mut paper = vec![item("Choose a picture…", Action::PickWallpaper)];
-        if let Some(p) = settings::windows_wallpaper() {
-            let on = c.wallpaper.as_ref() == Some(&p);
-            paper.push(run("Same as Windows", on, Command::Wallpaper { path: Some(p) }));
-        }
-        paper.push(run("None", c.wallpaper.is_none(), Command::Wallpaper { path: None }));
-        if let Some(p) = &c.wallpaper {
-            paper.push(Entry::Line);
-            paper.push(run("Brighter", false, Command::WallpaperDim { by: -0.1 }));
-            paper.push(run("Dimmer", false, Command::WallpaperDim { by: 0.1 }));
-            paper.push(item("Use for Windows too", Action::WindowsWallpaper(p.as_str().into())));
-        }
-        let mut views: Vec<_> = View::ALL.iter().map(|&v| run(v.label(), c.view == v, Command::View { view: v })).collect();
-        views.push(Entry::Line);
-        views.push(run("Reset block positions", false, Command::ResetBlocks));
-        let theme = |t: &orbit_core::theme::NamedTheme| run(&t.name, c.theme == t.id, Command::Theme { id: t.id.clone() });
-        let themes = self.themes.iter().map(theme).collect();
-        let mut all = vec![
-            Entry::Sub("Motion".into(), motion),
-            Entry::Sub("Scrolling".into(), wheel),
-            Entry::Sub("Alt+Tab".into(), alt),
-            Entry::Sub("Layout".into(), views),
-            Entry::Sub("Theme".into(), themes),
-            Entry::Sub("Wallpaper".into(), paper),
-            run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
-            run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
-            run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
-            Entry::Line,
-            item("Pin something…", Action::Type("pin ")),
-            item("Show an app on the left…", Action::Type("left ")),
-            item("Show an app on the right…", Action::Type("right ")),
-            item("New group of pins…", Action::Type("group ")),
-            Entry::Line,
-            run("Take a screenshot", false, Command::Screenshot),
-            run("Rescan apps and games", false, Command::Rescan),
-            run("Quit WinOrbit", false, Command::Quit),
-        ];
-        if winrust::running() {
-            all.insert(6, Entry::Sub("WinRust".into(), winrust_rows()));
-        }
-        all
-    }
-}
-
-fn winrust_rows() -> Vec<Entry<Action>> {
-    let open = |label: &str, panel| item(label, Action::Run(Command::Panel { panel }));
-    let shown = winrust::bar_shown();
-    vec![
-        open("Quick settings", Panel::QuickSettings),
-        open("Notifications and calendar", Panel::Notifications),
-        open("Tray icons", Panel::Tray),
-        open("Record the screen", Panel::Record),
-        Entry::Line,
-        Entry::Item("Show the bar".into(), shown, Action::Run(Command::ShowBar { on: !shown })),
-        open("Bar settings", Panel::BarSettings),
-    ]
 }
 
 const ROW: f64 = 34.0;
 const LINE: f64 = 11.0;
 const PAD: f64 = 6.0;
-/// Highlight on the row that leads back.
-const BACK: usize = usize::MAX;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sys::menu::item;
+    use orbit_core::Command;
 
     fn menu() -> Menu {
-        let quit = || item("Quit", Action::Run(Command::Quit));
-        let sub = Entry::Sub("Motion".into(), vec![item("Undo", Action::Run(Command::Undo))]);
+        let sub = |name: &str| Entry::Sub(name.into(), vec![item("Undo", Action::Run(Command::Undo))]);
         let mut m = Menu::default();
-        m.open(V2::default(), true, vec![sub, Entry::Line, quit()]);
+        m.open(V2::default(), true, vec![sub("Motion"), Entry::Line, item("Quit", Action::Run(Command::Quit)), sub("Theme")]);
         m
     }
 
@@ -308,22 +300,66 @@ mod tests {
     fn keyboard_skips_lines_and_wraps() {
         let mut m = menu();
         let mut seen = vec![];
-        for _ in 0..3 {
+        for _ in 0..4 {
             m.step(1);
-            seen.push(m.sel.unwrap());
+            seen.push(m.sel.unwrap().1);
         }
-        assert_eq!(seen, [0, 2, 0]);
+        assert_eq!(seen, [0, 2, 3, 0]);
+    }
+
+    #[test]
+    fn keyboard_goes_into_a_submenu_and_back() {
+        let mut m = menu();
+        m.step(1);
+        assert_eq!(m.enter(), None);
+        assert_eq!((m.sel, m.path.len()), (Some((1, 0)), 1));
+        assert!(m.back());
+        assert_eq!((m.sel, m.path.len()), (Some((0, 0)), 0));
+        assert!(!m.back());
     }
 
     #[test]
     fn settings_stay_open_and_the_rest_closes() {
         let mut m = menu();
-        assert_eq!(m.choose(0), None);
-        assert!(m.nested() && m.open);
-        assert_eq!(m.choose(0), Some(Action::Run(Command::Undo)));
+        assert_eq!(m.choose(0, 0), None);
+        assert_eq!(m.choose(1, 0), Some(Action::Run(Command::Undo)));
         assert!(m.open);
-        assert!(m.back() && m.open && !m.nested());
-        assert_eq!(m.choose(2), Some(Action::Run(Command::Quit)));
+        assert_eq!(m.choose(0, 2), Some(Action::Run(Command::Quit)));
         assert!(!m.open);
+    }
+
+    #[test]
+    fn hovering_opens_a_submenu_and_crossing_a_row_keeps_it() {
+        let mut m = menu();
+        m.point(Some((0, 0)));
+        m.tick(OPEN_AFTER + 0.01);
+        assert_eq!(m.path, [0]);
+        // Over another row on the way into the submenu.
+        m.point(Some((0, 3)));
+        m.tick(OPEN_AFTER + 0.01);
+        m.point(Some((1, 0)));
+        m.tick(1.0);
+        assert_eq!(m.path, [0]);
+        // Resting on the other row switches to its submenu.
+        m.point(Some((0, 3)));
+        m.tick(SWITCH_AFTER + 0.01);
+        assert_eq!(m.path, [3]);
+        m.point(Some((0, 2)));
+        m.tick(SWITCH_AFTER + 0.01);
+        assert!(m.path.is_empty());
+    }
+
+    #[test]
+    fn a_submenu_opens_on_the_side_with_room() {
+        let vp = R::new(0.0, 0.0, 1000.0, 800.0);
+        let size = V2 { x: 250.0, y: 300.0 };
+        let beside = |x: f64, y: f64| {
+            let menu = R::new(x, 100.0, 250.0, 680.0);
+            (menu, spot(size, V2::default(), Some((menu, R::new(x + 6.0, y, 238.0, 34.0))), &vp, 1.0))
+        };
+        let (menu, sub) = beside(100.0, 200.0);
+        assert!(sub.x > menu.x + 200.0 && sub.y == 194.0);
+        let (menu, sub) = beside(740.0, 700.0);
+        assert!(sub.right() < menu.x + 10.0 && sub.bottom() <= 790.0);
     }
 }

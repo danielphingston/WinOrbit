@@ -63,13 +63,12 @@ impl Host {
         match k {
             VK_UP => menu.step(-1),
             VK_DOWN | VK_TAB => menu.step(1),
-            VK_LEFT if !menu.nested() => {}
-            VK_ESCAPE | VK_LEFT | VK_BACK => {
+            VK_LEFT => {
                 menu.back();
             }
+            VK_ESCAPE | VK_BACK => menu.open = menu.back(),
             VK_RETURN | VK_RIGHT => {
-                let act = menu.sel.and_then(|i| if i == usize::MAX { Some(Action::MenuBack) } else { menu.choose(i) });
-                if let Some(a) = act {
+                if let Some(a) = menu.enter() {
                     self.act(a);
                 }
             }

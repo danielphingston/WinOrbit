@@ -223,9 +223,10 @@ pub fn shots(dir: &str) -> Result<(), String> {
     map.search();
     map.toggle_options();
     map.menu.step(1);
+    map.menu.step(1);
     settle(&mut g, &mut map, 0.6)?;
     shot(&mut g, &mut map, "15b-options")?;
-    map.menu.choose(1);
+    map.menu.enter();
     settle(&mut g, &mut map, 0.6)?;
     shot(&mut g, &mut map, "15c-submenu")?;
     map.menu.open = false;

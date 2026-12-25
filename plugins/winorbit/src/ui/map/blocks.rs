@@ -7,6 +7,9 @@ use orbit_core::{Config, R, V2};
 use super::Map;
 use crate::ui::world::HUB;
 
+/// Above this share of its radius the circle can be taken and moved.
+pub const HUB_TOP: f64 = 0.74;
+
 /// A block in the user's hand.
 pub(super) struct Hold {
     pub(super) id: Arc<str>,
@@ -53,9 +56,13 @@ impl Map {
         if !small(&r) || d > r.w / 2.0 + out {
             return None;
         }
-        // Round, so its rim resizes it in every direction.
-        let grip = if d > r.w / 2.0 - 9.0 * self.s { Grip::Edge(1, 1) } else { Grip::Move };
-        Some((HUB.into(), Some(grip)))
+        // Round, so its rim resizes it in every direction. It moves by its top, like the others.
+        let grip = if d > r.w / 2.0 - 9.0 * self.s {
+            Some(Grip::Edge(1, 1))
+        } else {
+            (p.y < r.center().y - r.w / 2.0 * HUB_TOP).then_some(Grip::Move)
+        };
+        Some((HUB.into(), grip))
     }
 
     /// What dragging at this point would do, for the mouse pointer.

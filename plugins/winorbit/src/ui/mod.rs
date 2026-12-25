@@ -5,6 +5,7 @@ pub mod hub;
 pub mod hud;
 pub mod map;
 pub mod menu;
+mod options;
 pub mod palette;
 pub mod places;
 pub mod reader;

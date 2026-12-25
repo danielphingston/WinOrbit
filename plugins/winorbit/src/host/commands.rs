@@ -7,7 +7,7 @@ use super::config::tuned;
 use super::{Host, Mode};
 use crate::data::ai;
 use crate::data::loader::Msg;
-use crate::sys::{keys, settings, shell, winrust};
+use crate::sys::{keys, panels, settings, shell, winrust};
 
 impl Host {
     pub(super) fn apply_plan(&mut self, p: Result<ai::Plan, String>) {
@@ -85,9 +85,14 @@ impl Host {
                 self.change(|cfg| cfg.scroll_opens = on);
                 self.say(if on { "One more scroll opens what fills the view" } else { "Scrolling no longer opens things" });
             }
+            Command::HideTaskbar { on } => {
+                self.change(|cfg| cfg.hide_taskbar = on);
+                self.refresh_windows();
+                self.say(if on { "The taskbar is hidden while WinOrbit runs" } else { "The taskbar comes back" });
+            }
             Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
             Command::Panel { panel } => {
-                if let Err(e) = winrust::open(panel) {
+                if let Err(e) = panels::open(panel) {
                     self.say(e);
                 }
             }
@@ -160,7 +165,7 @@ impl Host {
         self.say("Blocks are back in place. Ctrl+Z to undo");
     }
 
-    /// WinRust's tool, which shows a notice with the picture, or our own without it.
+    /// Takes a picture or a recording of the screen without the map on it.
     fn leave_for_capture(&mut self, panel: Panel) {
         // Give the map time to get out of the picture.
         self.leave(self.came_from, true);
@@ -168,13 +173,9 @@ impl Host {
             self.mode = Mode::Leaving { to: None };
             self.moving = true;
         }
-        if winrust::running() {
-            self.map.assets.loader.task(move || {
-                std::thread::sleep(std::time::Duration::from_millis(450));
-                Msg::Done(winrust::open(panel).map(|_| String::new()))
-            });
-        } else if panel == Panel::Snip {
-            self.screenshot(450, false);
-        }
+        self.map.assets.loader.task(move || {
+            std::thread::sleep(std::time::Duration::from_millis(450));
+            Msg::Done(panels::open(panel).map(|_| String::new()))
+        });
     }
 }

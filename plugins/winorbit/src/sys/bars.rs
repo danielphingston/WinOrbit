@@ -16,14 +16,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::swap::explorer_running;
 use super::windows::{monitor_at, monitor_rects, outer_rect};
-use super::winrust;
+use super::{from_wide, taskbar, winrust};
 
 /// Starts watching. The thread lives as long as the program.
 pub fn watch() {
     std::thread::spawn(|| loop {
-        // With Explorer alone the work area is its business, and that of WinRust's bar while
-        // that one is on the screen.
-        if !explorer_running() || (winrust::running() && !winrust::bar_shown()) {
+        taskbar::tend();
+        // With its taskbar on the screen Explorer does this, and WinRust's bar does while it is.
+        if !explorer_running() || taskbar::hiding() || (winrust::running() && !winrust::bar_shown()) {
             update();
         }
         sleep(Duration::from_millis(800));
@@ -93,7 +93,7 @@ fn monitors() -> Vec<HMONITOR> {
 fn is_dock(h: HWND) -> bool {
     let mut name = [0u16; 16];
     let n = unsafe { InternalGetWindowText(h, &mut name) };
-    String::from_utf16_lossy(&name[..n.max(0) as usize]) == "PowerDock"
+    from_wide(&name[..n.max(0) as usize]) == "PowerDock"
 }
 
 fn on_top(h: HWND) -> bool {
@@ -121,6 +121,11 @@ fn raise_dock(all: &[HWND]) {
 /// The rect of a window that behaves like a docked bar.
 fn bar_rect(h: HWND) -> Option<R> {
     unsafe {
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(h, &mut class);
+        if matches!(&*from_wide(&class[..n.max(0) as usize]), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && taskbar::hiding() {
+            return None; // about to be hidden again
+        }
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
         if !IsWindowVisible(h).as_bool() || !(ex.contains(WS_EX_TOPMOST) || is_dock(h)) || ex.contains(WS_EX_TRANSPARENT) {
             return None;

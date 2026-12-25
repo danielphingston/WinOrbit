@@ -218,6 +218,15 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     false
 }
 
+/// Presses the Windows key together with a letter.
+pub fn win_plus(letter: u8, shift: bool) -> bool {
+    let (down, up) = (KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP);
+    let key = VIRTUAL_KEY(letter as u16);
+    let mut keys = vec![(VK_LWIN, down), (VK_LSHIFT, down), (key, down), (key, up), (VK_LSHIFT, up), (VK_LWIN, up)];
+    keys.retain(|k| shift || k.0 != VK_LSHIFT);
+    send(&keys)
+}
+
 /// Win+Alt+Space, the PowerToys Command Palette shortcut.
 pub fn send_powertoys_hotkey() -> bool {
     let (down, up) = (KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP);

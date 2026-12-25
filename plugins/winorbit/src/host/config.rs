@@ -6,7 +6,7 @@ use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 
 use super::Host;
 use crate::store;
-use crate::sys::{from_wide, hook, keys};
+use crate::sys::{from_wide, hook, keys, taskbar};
 use crate::ui::world::{pin_thing, Thing};
 
 impl Host {
@@ -46,6 +46,7 @@ impl Host {
         let wanted = wanted(&self.map.cfg, self.shell);
         hook::retarget(self.hwnd, wanted);
         keys::publish(self.hwnd, wanted);
+        taskbar::hide(self.map.cfg.hide_taskbar && !self.shell);
         // Said later: the caller has its own message, which would replace this one.
         self.save_error = store::save(&self.map.cfg).err();
         self.moving = true;

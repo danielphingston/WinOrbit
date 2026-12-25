@@ -4,7 +4,7 @@ use orbit_core::{lerp, smooth, Col, R, V2};
 use super::cards::{Hit, Painter};
 use super::hud::Action;
 use super::world::Thing;
-use super::{a, bytes};
+use super::{a, bytes, places};
 use crate::data::telemetry::{Telemetry, HISTORY};
 use crate::sys::gfx::{Align, Font};
 
@@ -80,6 +80,11 @@ impl Painter<'_> {
             let ink = self.c(*col, 1.0);
             self.g.arc(c, rr, START, SWEEP * v.clamp(0.004, 1.0), r * 0.024, ink);
         }
+        if on {
+            // Where it can be taken.
+            let ink = self.c(self.t.muted, 0.8);
+            self.g.fill(&R::centered(V2 { x: c.x, y: c.y - r * 0.79 }, r * 0.2, r * 0.016), r * 0.008, ink);
+        }
         // Legend in the gap of the gauges.
         let px = r * 0.062;
         let step = r * 0.44;
@@ -110,6 +115,11 @@ impl Painter<'_> {
         }
         if deep > 0.01 {
             self.monitor(c, r, smooth(0.25, 1.0, deep));
+        }
+        if deep > 0.5 {
+            // The figures open what knows more about them. No `thing`: there is nothing to zoom into.
+            let rect = R::new(c.x - r * 0.62, c.y - r * 0.44, r * 1.24, r * 1.28);
+            self.hits.push(Hit { rect, act: Action::Open(Thing::Link(places::task_manager())), thing: None });
         }
     }
 
