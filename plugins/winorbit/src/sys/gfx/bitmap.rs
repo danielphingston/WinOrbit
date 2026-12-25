@@ -1,0 +1,74 @@
+//! Decoded pictures on the GPU.
+
+use std::mem::ManuallyDrop;
+
+use orbit_core::R;
+use windows::core::Result;
+use windows::Foundation::Numerics::Matrix3x2;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+
+use super::{rect, Gfx, Pixels, FORMAT};
+
+pub struct Image {
+    brush: ID2D1BitmapBrush1,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Gfx {
+    pub fn image(&self, p: &Pixels) -> Result<Image> {
+        unsafe {
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: FORMAT,
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                colorContext: ManuallyDrop::new(None),
+            };
+            let bmp = self.dc.CreateBitmap(
+                D2D_SIZE_U { width: p.w, height: p.h },
+                Some(p.data.as_ptr() as _),
+                p.w * 4,
+                &props,
+            )?;
+            let brush = self.dc.CreateBitmapBrush(
+                &bmp,
+                Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                    extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                    extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                    interpolationMode: D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR,
+                }),
+                None,
+            )?;
+            Ok(Image { brush, w: p.w as f32, h: p.h as f32 })
+        }
+    }
+
+    /// Draws `img` covering `r` (cropping the overflow) with rounded corners.
+    pub fn draw_image(&self, img: &Image, r: &R, radius: f64, alpha: f32) {
+        if alpha < 0.004 || r.w < 0.5 || r.h < 0.5 {
+            return;
+        }
+        let k = (r.w as f32 / img.w).max(r.h as f32 / img.h);
+        let c = r.center();
+        let m = Matrix3x2 {
+            M11: k,
+            M12: 0.0,
+            M21: 0.0,
+            M22: k,
+            M31: c.x as f32 - img.w * k / 2.0,
+            M32: c.y as f32 - img.h * k / 2.0,
+        };
+        unsafe {
+            img.brush.SetTransform(&m);
+            img.brush.SetOpacity(alpha);
+            if radius < 0.6 {
+                self.dc.FillRectangle(&rect(r), &img.brush);
+            } else {
+                let rr = D2D1_ROUNDED_RECT { rect: rect(r), radiusX: radius as f32, radiusY: radius as f32 };
+                self.dc.FillRoundedRectangle(&rr, &img.brush);
+            }
+        }
+    }
+}

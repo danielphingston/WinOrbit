@@ -1,0 +1,93 @@
+//! Creating the GPU device, factories, text formats and shared brushes.
+
+use std::collections::HashMap;
+
+use windows::core::{w, Interface, Result, PCWSTR};
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct3D::*;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::*;
+
+use super::text::BASE;
+use super::{col, Fence, Gfx};
+
+impl Gfx {
+    pub fn new() -> Result<Gfx> {
+        unsafe {
+            let mut d3d = None;
+            let mut create = |driver| {
+                D3D11CreateDevice(
+                    None,
+                    driver,
+                    None,
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut d3d),
+                    None,
+                    None,
+                )
+            };
+            create(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create(D3D_DRIVER_TYPE_WARP))?;
+            let d3d: ID3D11Device = d3d.expect("device is set on success");
+            let dev: IDXGIDevice = d3d.cast()?;
+            let dxgi: IDXGIFactory2 = dev.GetAdapter()?.GetParent()?;
+            let dc = D2D1CreateDevice(&dev, None)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let d2d = dc.GetFactory()?;
+            let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dev)?;
+            let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let format = |family: PCWSTR, weight| -> Result<IDWriteTextFormat> {
+                let f = dwrite.CreateTextFormat(
+                    family,
+                    None,
+                    weight,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    BASE,
+                    w!("en-us"),
+                )?;
+                f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                let trim =
+                    DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+                f.SetTrimming(&trim, &dwrite.CreateEllipsisTrimmingSign(&f)?)?;
+                Ok(f)
+            };
+            let formats = [
+                format(w!("Segoe UI Variable Text"), DWRITE_FONT_WEIGHT_NORMAL)?,
+                format(w!("Segoe UI Variable Text"), DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
+                format(w!("Segoe UI Variable Display"), DWRITE_FONT_WEIGHT_LIGHT)?,
+                format(w!("Cascadia Mono"), DWRITE_FONT_WEIGHT_NORMAL)?,
+                format(w!("Segoe Fluent Icons"), DWRITE_FONT_WEIGHT_NORMAL)?,
+            ];
+            let brush = dc.CreateSolidColorBrush(&col([1.0; 4]), None)?;
+            let round_caps = d2d.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 1.0,
+                    ..Default::default()
+                },
+                None,
+            )?;
+            Ok(Gfx {
+                done: Fence::new(&d3d).ok(),
+                d3d,
+                dcomp,
+                dxgi,
+                dc,
+                d2d,
+                dwrite,
+                brush,
+                formats,
+                texts: HashMap::new(),
+                glow: None,
+                round_caps,
+                frame: 0,
+            })
+        }
+    }
+}
