@@ -13,7 +13,7 @@ mod shell_keys;
 mod switching;
 mod window;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::thread::Thread;
@@ -109,12 +109,16 @@ struct Host {
     check_focus: Option<Instant>,
 }
 
-pub fn run(shell_mode: bool) -> Result<(), String> {
+/// `background`: wait for the Win key or Alt+Tab instead of opening the map at once (the start at sign-in).
+pub fn run(shell_mode: bool, background: bool) -> Result<(), String> {
     let err = |e: windows::core::Error| e.message();
     unsafe {
         // A second launch just opens the running map.
         if let Ok(h) = FindWindowW(CLASS, None) {
             if !h.is_invalid() {
+                if background {
+                    return Ok(());
+                }
                 hook::nudge();
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 return PostMessageW(h, WM_TOGGLE, WPARAM(0), LPARAM(0)).map_err(err);
@@ -123,7 +127,11 @@ pub fn run(shell_mode: bool) -> Result<(), String> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let mut host = Host::new(shell_mode).map_err(err)?;
-    host.summon(None);
+    if background {
+        host.visible.store(false, Relaxed); // nothing to measure for until it opens
+    } else {
+        host.summon(None);
+    }
     host.main_loop();
     Ok(())
 }

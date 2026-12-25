@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     } else if let Some(i) = args.iter().position(|a| a == "--shots") {
         dev::shots(args.get(i + 1).map_or("shots", |s| s))
     } else {
-        host::run(has("--shell"))
+        host::run(has("--shell"), has("--background"))
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -74,7 +74,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 ## How it works
 
 - `core`: camera, springs, layouts, search, config. No Windows code, fully tested.
-- `src`: `sys/` wraps Win32, `data/` loads everything on worker threads, `ui/` draws, `host.rs` runs the window.
+- `src`: `sys/` wraps Win32, `data/` loads everything on worker threads, `ui/` draws, `host/` runs the window.
 - **Camera**: wheel zoom is a spring in log space that keeps the point under the cursor fixed on every frame. Flights follow the van Wijk zoom/pan curve and can be interrupted at any time.
 - **No detail levels**: each element's size, position and opacity is a continuous function of its size on screen, so nothing swaps or pops.
 - **Previews** are DWM thumbnails, composited by Windows with no copying. They always sit above our own pixels, so the HUD has its own window.
