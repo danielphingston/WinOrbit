@@ -7,7 +7,7 @@ use orbit_core::Config;
 
 use crate::sys::shell::{app_data, home};
 
-/// Loads the config, migrating a v0.1 workspace. The second value is a message for the user.
+/// Loads the config, migrating the first prototype's workspace. The second value is a message for the user.
 pub fn load() -> (Config, Option<String>) {
     let dir = app_data();
     let path = dir.join("config.toml");

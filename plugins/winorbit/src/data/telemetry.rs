@@ -181,7 +181,7 @@ fn battery() -> Option<(u8, bool)> {
     (s.BatteryFlag & NO_BATTERY == 0 && s.BatteryLifePercent <= 100).then_some((s.BatteryLifePercent, s.ACLineStatus == 1))
 }
 
-/// NVIDIA's management library, called in-process. (v0.1 started nvidia-smi.exe every 10 s.)
+/// NVIDIA's management library, called in-process. (The first prototype started nvidia-smi.exe every 10 s.)
 struct Nvml {
     lib: HMODULE,
     dev: *mut c_void,

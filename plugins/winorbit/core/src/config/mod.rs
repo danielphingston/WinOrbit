@@ -178,7 +178,7 @@ impl Config {
         toml::to_string_pretty(self).expect("config is always representable as TOML")
     }
 
-    /// Reads a v0.1 `workspace.toml`. Widgets and Steam games are dropped because v0.2
+    /// Reads the first prototype's `workspace.toml`. Widgets and Steam games are dropped because WinOrbit
     /// discovers them itself; everything the user pinned is kept.
     pub fn from_v1(src: &str) -> Option<Self> {
         let v: toml::Value = toml::from_str(src).ok()?;

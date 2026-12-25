@@ -88,7 +88,7 @@ If the map gets stuck, `winorbit.log` records where and the watchdog restarts it
 
 ## Configuration
 
-`%APPDATA%\WinOrbit\config.toml`, written by the app. Pins from v0.1's `workspace.toml` are imported once and that file is left alone. Extra themes go in `%APPDATA%\WinOrbit\themes\*.toml`, in the format of the files in `themes/`. Errors go to `winorbit.log` in the same folder.
+`%APPDATA%\WinOrbit\config.toml`, written by the app. Pins from the first prototype's `workspace.toml` are imported once and that file is left alone. Extra themes go in `%APPDATA%\WinOrbit\themes\*.toml`, in the format of the files in `themes/`. Errors go to `winorbit.log` in the same folder.
 
 Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, `ORBITAL_AI_MODEL`, `ORBITAL_AI_API_KEY`. AI can change themes, layout, pins and settings. It cannot lock, restart, shut down or quit.
 
