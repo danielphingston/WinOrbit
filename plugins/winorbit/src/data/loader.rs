@@ -10,6 +10,7 @@ use super::ai::Plan;
 use super::files::{self, Listing, Recent};
 use super::steam::{self, Library};
 use super::telemetry::Telemetry;
+use super::text::{self, Chunk};
 use crate::sys::gfx::Pixels;
 use crate::sys::shell;
 
@@ -33,7 +34,8 @@ pub enum ImgSrc {
 pub enum Job {
     Image(ImgSrc, u16),
     List(Arc<str>),
-    Preview(Arc<str>),
+    /// A text file around a byte offset; true = only as much as a small card shows.
+    Text(Arc<str>, u64, bool),
     Apps,
     Games,
     /// Recently used files, looking for changes below these folders.
@@ -50,7 +52,7 @@ pub struct App {
 pub enum Msg {
     Image(ImgSrc, u16, Option<Pixels>),
     List(Arc<str>, Listing),
-    Preview(Arc<str>, Option<String>),
+    Text(Arc<str>, Option<Chunk>),
     Apps(Vec<App>),
     Games(Library),
     Recents(Vec<Recent>),
@@ -149,9 +151,9 @@ fn run(job: Job) -> Msg {
             let l = files::list(&p);
             Msg::List(p, l)
         }
-        Job::Preview(p) => {
-            let t = files::preview(&p);
-            Msg::Preview(p, t)
+        Job::Text(p, at, brief) => {
+            let c = text::read(&p, at, brief);
+            Msg::Text(p, c)
         }
         Job::Apps => Msg::Apps(apps()),
         Job::Games => Msg::Games(steam::library()),

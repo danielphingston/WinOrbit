@@ -2,6 +2,7 @@
 //! window because live previews always sit above the map's own pixels.
 use std::sync::Arc;
 
+use orbit_core::command::Panel;
 use orbit_core::{Command, View, R};
 
 use super::cards::Hit;
@@ -91,6 +92,12 @@ impl Map {
         pill(g, "Type to search", false, Action::Search, &mut self.hud_hits);
         pill(g, "Settings", false, Action::Open(Thing::Link(places::settings())), &mut self.hud_hits);
         pill(g, "File Explorer", false, Action::Open(Thing::Link(places::file_explorer())), &mut self.hud_hits);
+        if self.winrust {
+            // What the bar had at its right end.
+            for (label, panel) in [("Notifications", Panel::Notifications), ("Quick settings", Panel::QuickSettings), ("Tray", Panel::Tray)] {
+                pill(g, label, false, Action::Run(Command::Panel { panel }), &mut self.hud_hits);
+            }
+        }
 
         if let Some((text, fade)) = self.toast_now() {
             let w = g.text_width(&text, Font::Body, px).min(vp.w * 0.5) + 30.0 * s;

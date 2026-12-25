@@ -109,6 +109,34 @@ pub fn shots(dir: &str) -> Result<(), String> {
         report("10-file", settle(&mut g, &mut map, 1.5)?);
         shot(&mut g, &mut map, "10-file")?;
     }
+    // Reads a text file, e.g. a huge one, from the folder named in WINORBIT_READ.
+    if let Ok(dir) = std::env::var("WINORBIT_READ") {
+        map.cfg.pin(orbit_core::command::pin_for(&dir, true));
+        map.resync();
+        settle(&mut g, &mut map, 0.3)?;
+        map.fly_to(&Thing::Folder(dir.as_str().into()));
+        settle(&mut g, &mut map, 1.5)?;
+        let text = |t: &Thing| matches!(t, Thing::File(p) if p.starts_with(&dir) && crate::data::files::is_text(p));
+        let file = map.hits.iter().filter_map(|h| h.thing.clone()).find(text).ok_or("no text file there")?;
+        map.fly_to(&file);
+        report("10b-read", settle(&mut g, &mut map, 1.5)?);
+        shot(&mut g, &mut map, "10b-read")?;
+        let path = map.open_text().ok_or("the text does not scroll")?;
+        let middle = map.vp.center();
+        println!("opens on one more scroll: {}", map.filling(middle).is_some());
+        let mut ms = vec![];
+        for _ in 0..120 {
+            map.scroll_text(middle, 9.0);
+            ms.extend(settle(&mut g, &mut map, 0.02)?);
+        }
+        report("10c-scroll", ms);
+        shot(&mut g, &mut map, "10c-scroll")?;
+        for (share, name) in [(0.5, "10d-middle"), (1.0, "10e-end")] {
+            map.assets.reader.jump(&path, share);
+            report(name, settle(&mut g, &mut map, 0.4)?);
+            shot(&mut g, &mut map, name)?;
+        }
+    }
     map.cam.fly_home();
     report("home", settle(&mut g, &mut map, 1.2)?);
     map.palette.open_with("ste");

@@ -17,6 +17,8 @@ It lives in the tray and runs next to Explorer. Nothing is replaced.
 | `Win` | Opens the map at home. On the map it goes back home first, then closes it. Options > Windows key opens home gives the key back to Start |
 | `` Alt+` `` or tray icon | Open or close the map |
 | Wheel | Zoom at the cursor. Zooming far enough into a window enters it |
+| Wheel over a text file that fills the view | Scrolls it, at any size: only the part you look at is read. The bar on the right jumps anywhere, `Page Up` / `Page Down`, arrows, `End` and `Ctrl+Home` work too. `Ctrl`+wheel zooms |
+| Wheel once more on something that fills the view | Opens it: an app, a game, a place, a settings page or a file. Options > One more scroll opens things turns this off |
 | `Shift`+wheel, `Page Up` / `Page Down` | Step to the neighbour at this depth, e.g. from one game shelf or game to the next |
 | Drag | Pan, with momentum |
 | Drag a block's title | Move the block |

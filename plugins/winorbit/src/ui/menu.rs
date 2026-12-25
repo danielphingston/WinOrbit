@@ -1,5 +1,5 @@
 //! Menus drawn by the map itself, so they look like it and nothing waits while one is open.
-use orbit_core::command::TUNE;
+use orbit_core::command::{Panel, TUNE};
 use orbit_core::{AltTabStyle, Command, Motion, Spring, View, WheelMode, R, V2};
 
 use super::a;
@@ -8,8 +8,7 @@ use super::hud::Action;
 use super::map::Map;
 use crate::sys::gfx::{Align, Font, Gfx};
 use crate::sys::menu::{item, Entry};
-use crate::sys::{keys, settings};
-
+use crate::sys::{keys, settings, winrust};
 
 #[derive(Default)]
 pub struct Menu {
@@ -246,13 +245,14 @@ impl Map {
         views.push(run("Reset block positions", false, Command::ResetBlocks));
         let theme = |t: &orbit_core::theme::NamedTheme| run(&t.name, c.theme == t.id, Command::Theme { id: t.id.clone() });
         let themes = self.themes.iter().map(theme).collect();
-        vec![
+        let mut all = vec![
             Entry::Sub("Motion".into(), motion),
             Entry::Sub("Scrolling".into(), wheel),
             Entry::Sub("Alt+Tab".into(), alt),
             Entry::Sub("Layout".into(), views),
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
+            run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
             run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
             run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
             Entry::Line,
@@ -264,8 +264,26 @@ impl Map {
             run("Take a screenshot", false, Command::Screenshot),
             run("Rescan apps and games", false, Command::Rescan),
             run("Quit WinOrbit", false, Command::Quit),
-        ]
+        ];
+        if winrust::running() {
+            all.insert(6, Entry::Sub("WinRust".into(), winrust_rows()));
+        }
+        all
     }
+}
+
+fn winrust_rows() -> Vec<Entry<Action>> {
+    let open = |label: &str, panel| item(label, Action::Run(Command::Panel { panel }));
+    let shown = winrust::bar_shown();
+    vec![
+        open("Quick settings", Panel::QuickSettings),
+        open("Notifications and calendar", Panel::Notifications),
+        open("Tray icons", Panel::Tray),
+        open("Record the screen", Panel::Record),
+        Entry::Line,
+        Entry::Item("Show the bar".into(), shown, Action::Run(Command::ShowBar { on: !shown })),
+        open("Bar settings", Panel::BarSettings),
+    ]
 }
 
 const ROW: f64 = 34.0;

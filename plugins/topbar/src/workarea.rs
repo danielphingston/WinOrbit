@@ -16,6 +16,14 @@ pub(crate) fn work([l, t, r, b]: [i32; 4], strip: i32, top: bool) -> [i32; 4] {
     if top { [l, t + strip, r, b] } else { [l, t, r, b - strip] }
 }
 
+/// The work area once the main bar is gone: the edge its strip was on (`bar`, the area it had left) goes back to the edge
+/// of the monitor, unless something else has moved that edge since.
+pub(crate) fn without(now: [i32; 4], bar: [i32; 4], monitor: [i32; 4], side: usize) -> [i32; 4] {
+    let mut want = now;
+    if now[side] == bar[side] { want[side] = monitor[side]; }
+    want
+}
+
 /// True when a monitor's work area is not what the bar reserves: its strip was lost (a fullscreen app or a display
 /// change can reset it).
 pub(crate) fn work_area_lost(monitor: [i32; 4], work_area: [i32; 4], strip: i32, top: bool) -> bool {
@@ -49,6 +57,14 @@ mod tests {
         assert_eq!(work(MAIN, 40, true), [0, 40, 1920, 1200]);
         assert_eq!(bar_rect(SIDE, 40, false), [1920, 1240, 3840, 1280]);
         assert_eq!(work(SIDE, 40, false), [1920, 0, 3840, 1240]);
+    }
+
+    #[test]
+    fn a_bar_that_goes_gives_back_only_its_own_edge() {
+        let (now, bar) = ([0, 24, 1920, 1152], [0, 0, 1920, 1152]); // another program's dock is at the top
+        assert_eq!(without(now, bar, MAIN, 3), [0, 24, 1920, 1200]);
+        assert_eq!(without([0, 24, 1920, 1200], bar, MAIN, 3), [0, 24, 1920, 1200]); // Explorer was faster
+        assert_eq!(without([48, 24, 1920, 1200], [48, 0, 1920, 1200], MAIN, 0), [0, 24, 1920, 1200]);
     }
 
     #[test]

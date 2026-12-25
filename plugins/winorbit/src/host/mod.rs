@@ -90,6 +90,12 @@ struct Host {
     last_toggle: Option<Instant>,
     /// Wheel movement not yet turned into a step, and when the last bit of it came.
     wheel: (f64, Instant),
+    /// When the wheel last turned, and whether it scrolled text rather than zoomed.
+    reading: (Instant, bool),
+    /// The wheel had been still before it turned.
+    fresh: bool,
+    /// The user has been told how to zoom while the wheel scrolls.
+    told: bool,
     /// When to glide to the nearest view after scrolling, and whether that was inward.
     settle: Option<(Instant, bool)>,
     /// Shell shortcuts that could not be registered yet, and when to try again.
@@ -198,6 +204,9 @@ impl Host {
             switching: None,
             last_toggle: None,
             wheel: (0.0, Instant::now()),
+            reading: (Instant::now(), false),
+            fresh: true,
+            told: false,
             settle: None,
             keys_left: if shell_mode { shellkeys::all() } else { vec![] },
             keys_retry: shell_mode.then(|| (Instant::now(), 0)),

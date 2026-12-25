@@ -7,6 +7,7 @@ use orbit_core::R;
 use super::Painter;
 use crate::data::files::{self, Entry};
 use crate::data::loader::ImgSrc;
+use crate::data::text::BLOCK;
 use crate::sys::gfx::{Align, Font};
 use crate::ui::world::{Body, Spec, Thing};
 use crate::ui::{ago, bytes, plural};
@@ -60,20 +61,47 @@ impl Painter<'_> {
                 return;
             }
         }
-        if files::is_text(path) {
-            if let Some(text) = self.assets.preview(path) {
-                let c = self.c(self.t.bg, 0.6 * alpha);
-                self.g.fill(&body, 6.0 * self.s, c);
-                let px = (body.w / 62.0).min(15.0 * self.s);
-                let c = self.c(self.t.text2, alpha);
-                self.g.push_clip(&body.inset(px * 0.4));
-                self.g.text(&text, Font::Mono, px, body.x + px, body.y + px * 0.8, f64::from(1e6f32), Align::Left, c);
-                self.g.pop_clip();
-                return;
-            }
+        if files::is_text(path) && self.text(body, path, alpha) {
+            return;
         }
         let rows = [("Size", bytes(size)), ("Location", path.rsplit_once('\\').map_or("", |p| p.0).to_string())];
         self.rows(&rows, body.inset(body.w * 0.02), (body.w * 0.045).min(16.0 * self.s), alpha);
+    }
+
+    /// The visible rows of a text file and its scroll bar. False if there is no text to show.
+    fn text(&mut self, body: R, path: &Arc<str>, alpha: f64) -> bool {
+        let (s, ink) = (self.s, |p: &Self, c, k| p.c(c, k * alpha));
+        let (back, text, bar, grip) =
+            (ink(self, self.t.bg, 0.6), ink(self, self.t.text2, 1.0), ink(self, self.t.border, 0.5), ink(self, self.t.accent, 0.7));
+        let px = (body.w / 62.0).min(15.0 * s);
+        let area = body.inset(px * 0.4);
+        let (row, y0) = (self.g.text_height("0", Font::Mono, px), area.y + px * 0.4);
+        let page = self.assets.text(path);
+        (page.area, page.fit) = (area, ((area.bottom() - y0) / row).max(1.0));
+        page.large = area.w > self.vp.w * 0.6 && page.fit > 4.0;
+        page.bar = None;
+        let Some(chunk) = &page.chunk else { return false };
+        self.g.fill(&body, 6.0 * s, back);
+        self.g.push_clip(&area);
+        let top = page.row();
+        for (i, block) in chunk.blocks.iter().enumerate().skip(top as usize / BLOCK) {
+            let y = y0 + ((i * BLOCK) as f64 - top) * row;
+            if y > area.bottom() {
+                break;
+            }
+            self.g.text(block, Font::Mono, px, body.x + px, y, f64::from(1e6f32), Align::Left, text);
+        }
+        self.g.pop_clip();
+        if page.large && page.overflows() {
+            let (at, shown) = page.span();
+            let track = R::new(area.right() - 16.0 * s, area.y, 16.0 * s, area.h);
+            let h = (track.h * shown).max(30.0 * s);
+            let y = track.y + (track.h - h) * (at / (1.0 - shown).max(1e-9)).clamp(0.0, 1.0);
+            self.g.fill(&R::new(track.x + 5.0 * s, track.y, 6.0 * s, track.h), 3.0 * s, bar);
+            self.g.fill(&R::new(track.x + 5.0 * s, y, 6.0 * s, h), 3.0 * s, grip);
+            page.bar = Some(track);
+        }
+        true
     }
 }
 

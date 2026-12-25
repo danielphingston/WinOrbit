@@ -7,6 +7,7 @@ pub mod map;
 pub mod menu;
 pub mod palette;
 pub mod places;
+pub mod reader;
 pub mod world;
 
 use orbit_core::Col;

@@ -1,6 +1,5 @@
 use std::collections::{HashSet, VecDeque};
 use std::fs;
-use std::io::Read;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -155,24 +154,4 @@ pub fn is_text(path: &str) -> bool {
             | "cpp" | "hpp" | "cs" | "go" | "java" | "kt" | "swift" | "rb" | "php" | "lua" | "sh" | "ps1" | "bat" | "html"
             | "css" | "scss" | "xml" | "csv" | "log" | "sql" | "ini" | "glsl" | "wgsl" | "hlsl" | "gd" | "lock"
     )
-}
-
-pub fn preview(path: &str) -> Option<String> {
-    let mut buf = vec![0u8; 8192];
-    let mut f = fs::File::open(path).ok()?;
-    let mut n = 0;
-    while n < buf.len() {
-        match f.read(&mut buf[n..]).ok()? {
-            0 => break,
-            k => n += k,
-        }
-    }
-    buf.truncate(n);
-    if buf.contains(&0) {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&buf);
-    let lines: Vec<String> =
-        text.lines().take(48).map(|l| l.replace('\t', "    ").chars().take(130).collect()).collect();
-    Some(lines.join("\n")).filter(|s| !s.trim().is_empty())
 }

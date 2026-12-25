@@ -234,7 +234,7 @@ pub(super) fn run() {
         hide_taskbar();
         lang::init(hwnd); refresh_lang();
         listen_unlock(hwnd);
-        place(hwnd);
+        orbit::ready(hwnd); place(hwnd);
         refresh();
         update_remote_fg(GetForegroundWindow());
         quick::refresh();

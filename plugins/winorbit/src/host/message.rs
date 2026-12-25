@@ -59,7 +59,13 @@ impl Host {
             WM_MBUTTONUP => self.middle_click(pos()),
             WM_MOUSEWHEEL => {
                 const SHIFT: usize = 4;
-                self.wheel((w.0 >> 16) as u16 as i16 as f64 / 120.0, w.0 & SHIFT != 0)
+                const CTRL: usize = 8;
+                let notches = (w.0 >> 16) as u16 as i16 as f64 / 120.0;
+                self.fresh = self.reading.0.elapsed().as_millis() > 300;
+                self.reading.0 = Instant::now();
+                if w.0 & (SHIFT | CTRL) != 0 || !self.wheel_reads(notches) {
+                    self.wheel(notches, w.0 & SHIFT != 0);
+                }
             }
             WM_KEYDOWN => self.key(VIRTUAL_KEY(w.0 as u16)),
             WM_CHAR => self.char(w.0 as u16),

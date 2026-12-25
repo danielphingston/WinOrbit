@@ -12,6 +12,7 @@ pub mod stack;
 pub mod swap;
 pub mod tray;
 pub mod windows;
+pub mod winrust;
 
 use ::windows::core::PCWSTR;
 

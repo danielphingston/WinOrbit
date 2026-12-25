@@ -11,6 +11,17 @@ pub enum PowerPlan {
     HighPerformance,
 }
 
+/// What WinRust's bar opens for the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    QuickSettings,
+    Notifications,
+    Tray,
+    BarSettings,
+    Record,
+    Snip,
+}
+
 /// Everything the palette, keyboard and AI can ask for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -39,6 +50,12 @@ pub enum Command {
     Undock { command: String },
     LivePreviews { on: bool },
     WinKey { on: bool },
+    ScrollOpens { on: bool },
+    #[serde(skip)]
+    Panel { panel: Panel },
+    /// Keeps WinRust's bar on the screen, or not.
+    #[serde(skip)]
+    ShowBar { on: bool },
     /// Puts the blocks of the current layout back where they belong.
     ResetBlocks,
     /// An image file behind the map, or none.
@@ -102,6 +119,15 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Live window previews: off", LivePreviews { on: false }, false);
     add("Windows key opens home: on", WinKey { on: true }, false);
     add("Windows key opens home: off", WinKey { on: false }, false);
+    add("Scrolling into something opens it: on", ScrollOpens { on: true }, false);
+    add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
+    add("Quick settings: Wi-Fi, Bluetooth, volume", Panel { panel: self::Panel::QuickSettings }, false);
+    add("Notifications and calendar", Panel { panel: self::Panel::Notifications }, false);
+    add("Tray icons", Panel { panel: self::Panel::Tray }, false);
+    add("Record the screen", Panel { panel: self::Panel::Record }, false);
+    add("WinRust bar settings", Panel { panel: self::Panel::BarSettings }, false);
+    add("WinRust bar: show", ShowBar { on: true }, false);
+    add("WinRust bar: hide", ShowBar { on: false }, false);
     add("Reset block positions", ResetBlocks, false);
     add("Wallpaper: none", Wallpaper { path: None }, false);
     add("Wallpaper: brighter", WallpaperDim { by: -0.1 }, false);

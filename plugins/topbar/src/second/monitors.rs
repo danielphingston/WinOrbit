@@ -96,7 +96,7 @@ pub(super) fn height() -> i32 {
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
 /// `primary` is the primary monitor's (reserved, current) work area, `None` when it could not be read.
 pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
-    let bar_list = if enabled() { with_bar() } else { Vec::new() };
+    let bar_list = if enabled() && !crate::orbit::barless() { with_bar() } else { Vec::new() };
     let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, _)| m).collect();
     let mut others: Vec<([i32; 4], [i32; 4], i32)> = bar_list
         .into_iter()
@@ -110,7 +110,7 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
 
 /// Repair lost strips without changing z-order or repainting bars on unaffected monitors.
 pub(crate) unsafe fn repair_work_areas() {
-    let list = if enabled() { with_bar() } else { Vec::new() };
+    let list = if enabled() && !crate::orbit::barless() { with_bar() } else { Vec::new() };
     let barred: Vec<_> = list.iter().map(|b| b.0).collect();
     if bars().iter().map(|b| b.1).ne(barred.iter().copied()) {
         sync();
@@ -129,7 +129,7 @@ pub(crate) unsafe fn repair_work_areas() {
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
 pub(crate) unsafe fn sync() {
     APPLIED.set(Some(hidden()));
-    let want: Vec<[i32; 4]> = if enabled() { with_bar().into_iter().map(|(m, _)| m).collect() } else { Vec::new() };
+    let want: Vec<[i32; 4]> = if enabled() && !crate::orbit::barless() { with_bar().into_iter().map(|(m, _)| m).collect() } else { Vec::new() };
     if bars().iter().map(|b| b.1).ne(want.iter().copied()) {
         release();
         let hi = GetModuleHandleW(null());

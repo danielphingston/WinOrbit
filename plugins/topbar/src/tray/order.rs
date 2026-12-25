@@ -60,6 +60,7 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
 }
 
 fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool) -> R) -> R {
+    if crate::orbit::barless() { return TAPPS.with_borrow(|icons| f(icons, &[], false)); } // no bar: every icon is in the flyout
     let all = show_all_icons();
     SHOWN.with_borrow(|shown| TAPPS.with_borrow(|icons| f(icons, shown.as_deref().unwrap_or_default(), all)))
 }

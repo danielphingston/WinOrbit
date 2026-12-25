@@ -61,6 +61,14 @@ impl Map {
         }
     }
 
+    /// What is under this point, if it can be opened and there is nothing left to zoom into.
+    pub fn filling(&self, p: V2) -> Option<Thing> {
+        let h = self.hits.iter().rev().find(|h| h.rect.contains(p) && h.thing.is_some())?;
+        let t = h.thing.as_ref().filter(|t| matches!(t, Thing::App(_) | Thing::Game(_) | Thing::Link(_) | Thing::File(_)))?;
+        let there = self.cam.destination().1 > self.framing_of(t, self.cam.to_world(h.rect)).1 - 0.05;
+        there.then(|| t.clone())
+    }
+
     /// Topmost hit under a point; HUD first.
     pub fn hit(&self, p: V2) -> Option<&Hit> {
         let find = |v: &'_ [Hit]| v.iter().rposition(|h| h.rect.contains(p));

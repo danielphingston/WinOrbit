@@ -76,6 +76,8 @@ pub struct Config {
     pub alt_tab_style: AltTabStyle,
     /// The Win key on its own opens the map instead of Start.
     pub win_key: bool,
+    /// One more turn of the wheel on something that fills the view opens it.
+    pub scroll_opens: bool,
     /// Holding Alt until the map has settled, without picking a window, keeps the map open.
     pub hold_to_stay: bool,
     pub motion: Motion,
@@ -108,6 +110,7 @@ impl Default for Config {
             alt_tab: true,
             alt_tab_style: AltTabStyle::default(),
             win_key: true,
+            scroll_opens: true,
             hold_to_stay: true,
             motion: Motion::default(),
             motion_speed: 1.0,

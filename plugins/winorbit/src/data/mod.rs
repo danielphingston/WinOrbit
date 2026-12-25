@@ -4,3 +4,4 @@ pub mod files;
 pub mod loader;
 pub mod steam;
 pub mod telemetry;
+pub mod text;

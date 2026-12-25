@@ -1,0 +1,49 @@
+//! WinRust's bar, when it runs next to the map. Its panels and tools work without the bar being
+//! on the screen, so the map opens them.
+use windows::core::w;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use orbit_core::command::Panel;
+
+// As in the bar's orbit.rs.
+const ASK: u32 = WM_APP + 91;
+const SHOW_BAR: usize = 20;
+const HIDE_BAR: usize = 21;
+
+fn bar() -> Option<HWND> {
+    unsafe { FindWindowW(w!("topbar"), None).ok() }
+}
+
+pub fn running() -> bool {
+    bar().is_some()
+}
+
+pub fn open(panel: Panel) -> Result<(), String> {
+    let what = match panel {
+        Panel::QuickSettings => 0,
+        Panel::Notifications => 1,
+        Panel::Tray => 2,
+        Panel::BarSettings => 3,
+        Panel::Record => 4,
+        Panel::Snip => 5,
+    };
+    let bar = bar().ok_or("WinRust's bar is not running")?;
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        PostMessageW(bar, ASK, WPARAM(what), LPARAM(0)).map_err(|_| "WinRust's bar is older than WinOrbit. Install both again".into())
+    }
+}
+
+/// Whether the bar stays on the screen while the map runs.
+pub fn bar_shown() -> bool {
+    let file = crate::sys::shell::app_data().with_file_name("topbar-bar-with-orbit.txt");
+    std::fs::read_to_string(file).is_ok_and(|s| s.trim() == "1")
+}
+
+pub fn show_bar(on: bool) {
+    let Some(bar) = bar() else { return };
+    let what = if on { SHOW_BAR } else { HIDE_BAR };
+    // Waits, so that the options show the new state.
+    unsafe { SendMessageTimeoutW(bar, ASK, WPARAM(what), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) };
+}

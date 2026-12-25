@@ -14,7 +14,7 @@ use super::{Dive, Host, Mode};
 use crate::store;
 use crate::sys::gfx::{device_lost, Gfx};
 use crate::sys::windows::ThumbReq;
-use crate::sys::{hook, shellkeys};
+use crate::sys::{hook, shellkeys, winrust};
 
 impl Host {
     pub(super) fn main_loop(&mut self) {
@@ -114,6 +114,7 @@ impl Host {
 
     pub(super) fn refresh_windows(&mut self) {
         self.last_poll = Instant::now();
+        self.map.winrust = winrust::running() && !winrust::bar_shown();
         let l = self.list.list();
         self.dirty |= self.map.set_windows(l);
     }

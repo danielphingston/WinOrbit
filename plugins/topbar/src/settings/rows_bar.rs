@@ -40,6 +40,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             st::set_autohide_mode(m); // the reserved strip comes or goes with it
             relook(true);
         }),
+        toggle(t!("Без панели, пока работает WinOrbit", "No bar while WinOrbit runs"), crate::opt(Opt::BarWithOrbit) == 0, || flip(Opt::BarWithOrbit)),
     ];
     if crate::vert() {
         rows.insert(2, toggle(t!("Заголовки окон на боковой панели", "Window titles on the side bar", ja: "サイドバーにウィンドウのタイトルを表示", pt: "Títulos das janelas na barra lateral", zh: "侧边任务栏显示窗口标题", es: "Títulos de las ventanas en la barra lateral", de: "Fenstertitel in der seitlichen Leiste", fr: "Titres des fenêtres sur la barre latérale", tr: "Yan çubukta pencere başlıkları", tw: "側邊工作列顯示視窗標題", ko: "세로 작업 표시줄에 창 제목 표시", uk: "Заголовки вікон на бічній панелі"), crate::opt(Opt::SideTitles) != 0, || {

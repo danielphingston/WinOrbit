@@ -2,6 +2,7 @@
 mod blocks;
 mod draw;
 mod neighbour;
+mod reading;
 mod state;
 mod view;
 
@@ -43,6 +44,8 @@ pub struct Map {
     stepped: Option<(Spot, (V2, f64))>,
     /// Where the cursor was when it last moved, and the spot on the map it pointed at.
     aim: Option<(V2, V2)>,
+    /// The file whose scroll bar the user holds.
+    pub bar: Option<Arc<str>>,
     /// The block the user is moving or resizing.
     hold: Option<Hold>,
     pub hits: Vec<Hit>,
@@ -54,6 +57,8 @@ pub struct Map {
     pub now: f64,
     pub clock: (String, String),
     pub fake_thumbs: bool,
+    /// WinRust's bar runs, but keeps off the screen.
+    pub winrust: bool,
     /// Whether a minimised window still has a picture, once that is known.
     pub pictures: HashMap<isize, bool>,
     /// (avg ms, max ms, fps) when the frame counter is on.
@@ -82,6 +87,7 @@ impl Map {
             aim: None,
             hits: vec![],
             hud_hits: vec![],
+            bar: None,
             hold: None,
             crumbs: vec![],
             toast: None,
@@ -90,6 +96,7 @@ impl Map {
             now: 0.0,
             clock: Default::default(),
             fake_thumbs: false,
+            winrust: false,
             pictures: HashMap::new(),
             stats: None,
             frame_ms: VecDeque::new(),

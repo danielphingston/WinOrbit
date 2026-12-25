@@ -1,12 +1,13 @@
 //! Carrying out commands from the palette, the keyboard, menus and the AI.
 use orbit_core::config::{Dock, Pin};
+use orbit_core::command::Panel;
 use orbit_core::Command;
 
 use super::config::tuned;
 use super::{Host, Mode};
 use crate::data::ai;
 use crate::data::loader::Msg;
-use crate::sys::{keys, settings, shell};
+use crate::sys::{keys, settings, shell, winrust};
 
 impl Host {
     pub(super) fn apply_plan(&mut self, p: Result<ai::Plan, String>) {
@@ -48,7 +49,7 @@ impl Host {
                 self.change(|cfg| cfg.wheel_mode = mode);
                 self.say(format!("Scrolling: {}", mode.label()));
             }
-            Command::Screenshot => self.leave_for_screenshot(),
+            Command::Screenshot => self.leave_for_capture(Panel::Snip),
             Command::HoldToStay { on } => {
                 self.change(|cfg| cfg.hold_to_stay = on);
                 self.say(if on { "Holding Alt+Tab keeps the map open" } else { "Releasing Alt always switches" });
@@ -79,6 +80,20 @@ impl Host {
             Command::WinKey { on } => {
                 self.change(|cfg| cfg.win_key = on);
                 self.say(if on { "The Windows key opens home" } else { "The Windows key opens Start" });
+            }
+            Command::ScrollOpens { on } => {
+                self.change(|cfg| cfg.scroll_opens = on);
+                self.say(if on { "One more scroll opens what fills the view" } else { "Scrolling no longer opens things" });
+            }
+            Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
+            Command::Panel { panel } => {
+                if let Err(e) = winrust::open(panel) {
+                    self.say(e);
+                }
+            }
+            Command::ShowBar { on } => {
+                winrust::show_bar(on);
+                self.refresh_options();
             }
             Command::ResetBlocks => self.reset_blocks(),
             Command::Wallpaper { path } => {
@@ -145,13 +160,21 @@ impl Host {
         self.say("Blocks are back in place. Ctrl+Z to undo");
     }
 
-    fn leave_for_screenshot(&mut self) {
+    /// WinRust's tool, which shows a notice with the picture, or our own without it.
+    fn leave_for_capture(&mut self, panel: Panel) {
         // Give the map time to get out of the picture.
         self.leave(self.came_from, true);
         if self.mode == Mode::Shown {
             self.mode = Mode::Leaving { to: None };
             self.moving = true;
         }
-        self.screenshot(450, false);
+        if winrust::running() {
+            self.map.assets.loader.task(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                Msg::Done(winrust::open(panel).map(|_| String::new()))
+            });
+        } else if panel == Panel::Snip {
+            self.screenshot(450, false);
+        }
     }
 }

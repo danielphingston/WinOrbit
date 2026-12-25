@@ -13,6 +13,7 @@ thread_local! {
 
 /// Reserves a strip on the bar's screen edge so maximized windows stay clear of it.
 pub(super) unsafe fn place(hwnd: HWND) {
+    if orbit::barless() { return give_space(hwnd); }
     apply_opacity(hwnd);
     let [mx, my, mr, mb] = barmon::rect();
     let (cx, cy) = (mr - mx, mb - my);
@@ -79,6 +80,26 @@ pub(super) unsafe fn place(hwnd: HWND) {
         SetWindowPos(hwnd, HWND_TOPMOST, x, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER);
     }
     InvalidateRect(hwnd, null(), 0);
+    second::sync();
+}
+
+/// No bar on the screen (orbit.rs): its strip goes back to the windows. Only its own edge is touched, other bars keep theirs.
+unsafe fn give_space(hwnd: HWND) {
+    let mut ab: APPBARDATA = zeroed();
+    ab.cbSize = size_of::<APPBARDATA>() as u32;
+    ab.hWnd = hwnd;
+    SHAppBarMessage(ABM_REMOVE, &mut ab); // Explorer works out the area without us
+    let [l, t, r, b] = barmon::rect();
+    let was = cached_work(BAR_WORK.replace((-1, -1, -1, -1)));
+    BAR_SCREEN.set([l, t, r, b]);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if let Some(was) = was.filter(|w| GetMonitorInfoW(MonitorFromRect(w, MONITOR_DEFAULTTONEAREST), &mut mi) != 0) {
+        let now = mi.rcWork;
+        let side = if vert() { if i18n::style::side() == i18n::style::Side::Left { 0 } else { 2 } } else if at_top() { 1 } else { 3 };
+        let want = workarea::without([now.left, now.top, now.right, now.bottom], [was.left, was.top, was.right, was.bottom], [l, t, r, b], side);
+        set_work_area(RECT { left: want[0], top: want[1], right: want[2], bottom: want[3] });
+    }
     second::sync();
 }
 

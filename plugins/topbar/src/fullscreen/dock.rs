@@ -216,6 +216,7 @@ pub(super) unsafe fn dock_covered() -> bool {
 
 /// A bar that should be on screen but is hidden or off its edge (a late display change at boot) is put back (#287).
 pub(crate) unsafe fn keep_in_place(hwnd: HWND) {
+    if crate::orbit::barless() { return; }
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
     // A content-fit bar has to take its new width even while it is slid away: with auto-hide "always" the bar is off

@@ -50,6 +50,9 @@ impl Host {
             VK_Z => self.run(Command::Undo),
             VK_Y => self.run(Command::Redo),
             VK_Q => self.quit = true,
+            VK_HOME | VK_END if !self.map.menu.open && !self.map.palette.open => {
+                self.reading_key(k, true);
+            }
             _ => {}
         }
     }
@@ -102,7 +105,31 @@ impl Host {
         }
     }
 
+    /// Keys that scroll a text file while it fills most of the view.
+    fn reading_key(&mut self, k: VIRTUAL_KEY, ctrl: bool) -> bool {
+        let Some(path) = self.map.open_text() else { return false };
+        let reader = &mut self.map.assets.reader;
+        match k {
+            VK_HOME if ctrl => reader.jump(&path, 0.0),
+            VK_END => reader.jump(&path, 1.0),
+            VK_PRIOR => reader.scroll_pages(&path, -1.0),
+            VK_NEXT => reader.scroll_pages(&path, 1.0),
+            VK_UP => {
+                reader.scroll(&path, -3.0);
+            }
+            VK_DOWN => {
+                reader.scroll(&path, 3.0);
+            }
+            _ => return false,
+        }
+        self.moving = true;
+        true
+    }
+
     fn map_key(&mut self, k: VIRTUAL_KEY) {
+        if self.reading_key(k, false) {
+            return;
+        }
         match k {
             VK_ESCAPE if self.map.holding() => {
                 self.map.drop_block(false);

@@ -58,7 +58,7 @@ impl Map {
             c.title.hash(&mut h);
         }
         let title = self.selected.and_then(|s| self.world.windows().find(|w| w.1.hwnd == s)).map(|w| &w.1.title);
-        (self.selected, self.staying, title, self.cfg.view.label(), self.vp.w as u32, self.vp.h as u32).hash(&mut h);
+        (self.selected, self.staying, title, self.cfg.view.label(), self.winrust, self.vp.w as u32, self.vp.h as u32).hash(&mut h);
         Some(h.finish())
     }
 
@@ -124,6 +124,7 @@ impl Map {
         moving |= self.world.step(dt);
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);
         moving |= self.step_menu(dt);
+        moving |= self.assets.reader.step(dt);
         if self.theme_t < 1.0 {
             self.theme_t += dt / 0.35;
             moving = true;

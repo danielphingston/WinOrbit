@@ -53,6 +53,12 @@ impl Gfx {
                 let trim =
                     DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
                 f.SetTrimming(&trim, &dwrite.CreateEllipsisTrimmingSign(&f)?)?;
+                // Every line equally high, also where a character comes from another font.
+                let mut line = [DWRITE_LINE_METRICS::default()];
+                let probe = dwrite.CreateTextLayout(&[b'0' as u16], &f, 1e6, 1e4)?;
+                if probe.GetLineMetrics(Some(&mut line), &mut 0).is_ok() {
+                    f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line[0].height, line[0].baseline)?;
+                }
                 Ok(f)
             };
             let formats = [

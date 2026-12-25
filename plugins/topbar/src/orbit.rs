@@ -1,14 +1,65 @@
 //! WinOrbit (`plugins/winorbit`), the map of the session. While it runs it has Alt+Tab, unless that is turned off in its own
-//! options, and it stands in for our Start unless another program is chosen for that.
+//! options, and it stands in for our Start unless another program is chosen for that. The bar itself stays off the screen
+//! meanwhile (a setting): everything else it does goes on, and the map opens its panels.
 //!
 //! Its hook stands behind ours as soon as ours is set again (every 30 s, startup.rs), so ours has to let the keys through.
 
 use super::*;
+use std::sync::atomic::AtomicU64;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
 
 // As in WinOrbit's sys/hook.rs and sys/keys.rs.
 const OPEN_OR_CLOSE: u32 = WM_APP + 3;
 const OVERVIEW: u32 = WM_APP + 4;
+
+/// Sent by the map: open a panel or a tool, or show and hide the bar (`asked`).
+pub(crate) const ASK: u32 = WM_APP + 91;
+
+static BARLESS: AtomicBool = AtomicBool::new(false);
+static UNTIL: AtomicU64 = AtomicU64::new(0); // the map may still be starting, or starting again
+
+/// No bar on the screen: the map takes its place. Without the map the bar is back within seconds.
+pub(crate) fn barless() -> bool {
+    BARLESS.load(Relaxed)
+}
+
+unsafe fn look() -> bool {
+    let now = now_ms();
+    if map().is_some() { UNTIL.fetch_max(now + 3000, Relaxed); }
+    let hide = opt(Opt::BarWithOrbit) == 0 && now < UNTIL.load(Relaxed);
+    BARLESS.swap(hide, Relaxed) != hide
+}
+
+/// Before the bar first takes its place. At sign-in the map starts later than we do, and the bar must not flash by.
+pub(crate) unsafe fn ready(hwnd: HWND) {
+    ChangeWindowMessageFilterEx(hwnd, ASK, MSGFLT_ALLOW, null_mut()); // the bar may run elevated, the map does not
+    let installed = std::env::var_os("ProgramFiles").is_some_and(|p| PathBuf::from(p).join(r"WinOrbit\winorbit.exe").is_file());
+    if installed { UNTIL.store(now_ms() + 20_000, Relaxed); }
+    look();
+}
+
+pub(crate) unsafe fn tick(hwnd: HWND) {
+    if !look() { return; }
+    if !barless() { appbar_new(hwnd); }
+    place(hwnd);
+    bar_anim(hwnd);
+}
+
+pub(crate) unsafe fn asked(hwnd: HWND, what: WPARAM) {
+    match what {
+        0 => fly::toggle(fly::Kind::Quick),
+        1 => fly::toggle(fly::Kind::Cal),
+        2 => fly_toggle(),
+        3 => settings::bar_settings(),
+        4 => { PostMessageW(hwnd, SNIP, 6, 0); }
+        5 => { PostMessageW(hwnd, SNIP, 0, 0); }
+        20 | 21 => {
+            set_opt(Opt::BarWithOrbit, (what == 20) as u32);
+            tick(hwnd);
+        }
+        _ => {}
+    }
+}
 
 unsafe fn map() -> Option<HWND> {
     let h = FindWindowW(wide("WinOrbitMap").as_ptr(), null());

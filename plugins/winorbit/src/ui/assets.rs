@@ -1,10 +1,11 @@
-//! Lazily loaded images, folder listings and text previews.
+//! Lazily loaded images, folder listings and texts.
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::data::files::Listing;
 use crate::data::loader::{ImgSrc, Job, Loader, Msg};
 use crate::sys::gfx::{Gfx, Image, Pixels};
+use crate::ui::reader::{Page, Reader};
 
 const SIZES: [u16; 5] = [48, 96, 256, 1024, 2560];
 const FADE: f64 = 0.18;
@@ -26,7 +27,7 @@ pub struct Assets {
     pub loader: Loader,
     images: HashMap<(ImgSrc, u16), Slot>,
     dirs: HashMap<Arc<str>, Dir>,
-    previews: HashMap<Arc<str>, Option<Arc<str>>>,
+    pub reader: Reader,
     uploads: VecDeque<(ImgSrc, u16, Pixels)>,
     bytes: usize,
     pub now: f64,
@@ -40,7 +41,7 @@ impl Assets {
             loader,
             images: HashMap::new(),
             dirs: HashMap::new(),
-            previews: HashMap::new(),
+            reader: Reader::default(),
             uploads: VecDeque::new(),
             bytes: 0,
             now: 0.0,
@@ -62,9 +63,7 @@ impl Assets {
                 }
                 d.listing = Some(Arc::new(l));
             }
-            Msg::Preview(path, t) => {
-                self.previews.insert(path, t.map(Into::into));
-            }
+            Msg::Text(path, chunk) => self.reader.accept(path, chunk),
             other => return Some(other),
         }
         None
@@ -94,9 +93,6 @@ impl Assets {
         if self.dirs.len() > 600 {
             let now = self.now;
             self.dirs.retain(|_, d| now - d.asked < 30.0);
-        }
-        if self.previews.len() > 300 {
-            self.previews.clear();
         }
     }
 
@@ -172,12 +168,7 @@ impl Assets {
         Some((l, alpha))
     }
 
-    pub fn preview(&mut self, path: &Arc<str>) -> Option<Arc<str>> {
-        if let Some(p) = self.previews.get(path) {
-            return p.clone();
-        }
-        self.previews.insert(path.clone(), None);
-        self.loader.request(Job::Preview(path.clone()));
-        None
+    pub fn text(&mut self, path: &Arc<str>) -> &mut Page {
+        self.reader.page(path, &self.loader, self.now)
     }
 }

@@ -40,6 +40,10 @@ impl Host {
 
     pub(super) fn mouse_move(&mut self, p: V2) {
         self.mouse = p;
+        if self.map.drag_bar(p) {
+            self.dirty = true;
+            return;
+        }
         self.point(p);
         if let Some(pr) = &mut self.press {
             if !pr.dragging && !pr.on_hud && p.dist(pr.at) > 5.0 * self.map.s {
@@ -80,6 +84,10 @@ impl Host {
         }
         unsafe { SetCapture(self.hwnd) };
         self.settle = None;
+        if self.map.grab_bar(at) {
+            self.dirty = true;
+            return;
+        }
         let on_hud = self.map.over_hud(at);
         self.press = Some(Press { at, last: at, when: Instant::now(), dragging: false, on_hud });
     }
@@ -88,6 +96,7 @@ impl Host {
         unsafe {
             let _ = ReleaseCapture();
         }
+        self.map.bar = None;
         let Some(pr) = self.press.take() else { return };
         if self.map.holding() {
             if let Some(cfg) = self.map.drop_block(true) {
@@ -122,6 +131,7 @@ impl Host {
         if unsafe { GetCapture() } == self.hwnd {
             return;
         }
+        self.map.bar = None;
         let Some(pr) = self.press.take() else { return };
         if self.map.holding() {
             self.map.drop_block(false); // put back, as Esc does
@@ -160,6 +170,25 @@ impl Host {
         }
     }
 
+    /// Over a text file that fills most of the view the wheel scrolls it. A turn that began as
+    /// zooming goes on zooming, and one that reaches the end of the text does not start to.
+    pub(super) fn wheel_reads(&mut self, notches: f64) -> bool {
+        if self.map.palette.open || self.map.menu.open {
+            return false;
+        }
+        let was = self.reading.1 && !self.fresh;
+        let read = (self.fresh || was) && self.map.scroll_text(self.mouse, -notches * 3.0) || was;
+        self.reading.1 = read;
+        if read {
+            self.settle = None;
+            self.moving = true;
+            if !std::mem::replace(&mut self.told, true) {
+                self.say("Ctrl + wheel zooms, Esc goes back");
+            }
+        }
+        read
+    }
+
     pub(super) fn wheel(&mut self, notches: f64, sideways: bool) {
         if self.map.palette.open {
             return self.move_selection(if notches > 0.0 { -1 } else { 1 });
@@ -177,6 +206,9 @@ impl Host {
         }
         let now = Instant::now();
         let inward = notches > 0.0;
+        if inward && self.fresh && self.open_filling() {
+            return;
+        }
         let free = self.map.cfg.wheel_mode == WheelMode::Free;
         let at = if free { self.mouse } else { self.map.aimed(self.mouse) };
         match self.map.cfg.wheel_mode {
@@ -206,6 +238,20 @@ impl Host {
         if inward {
             self.enter_window_at(at, 0.72);
         }
+    }
+
+    /// Opens the app, game, place or file under the cursor if the view has already closed in on
+    /// it. The wheel has to pause first, so that zooming in fast never launches anything.
+    fn open_filling(&mut self) -> bool {
+        if !self.map.cfg.scroll_opens || self.map.cam.in_flight() || self.map.over_hud(self.mouse) {
+            return false;
+        }
+        let Some(t) = self.map.filling(self.mouse) else { return false };
+        self.settle = None;
+        self.wheel.0 = 0.0;
+        // Primary goes to an app that is already running.
+        self.act(if matches!(t, Thing::App(_)) { Action::Primary(t) } else { Action::Open(t) });
+        true
     }
 
     /// Enters the window whose preview is at this point if it covers this much of the view.
