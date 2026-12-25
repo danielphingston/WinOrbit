@@ -15,8 +15,8 @@ jobs:
       fail-fast: false # an ARM64 failure must not cancel the x64 build, or the other way round
       matrix:
         include:
-          - { name: build, os: windows-latest, artifact: WinRust }
-          - { name: build-arm64, os: windows-11-arm, artifact: WinRust-arm64 }
+          - { name: build, os: windows-latest, artifact: WinOrbit }
+          - { name: build-arm64, os: windows-11-arm, artifact: WinOrbit-arm64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +25,7 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
+            plugins/winorbit
           # ARM64 saves its cache only from main (pull requests still read it), so it does not push out the x64 caches
           save-if: ${{ matrix.name == 'build' || github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders

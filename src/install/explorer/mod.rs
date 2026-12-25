@@ -171,7 +171,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         // plain Windows on screen). Limited run level: the shell side must never run elevated. Fallback: the Run key.
         let run_key = i18n::reg::for_user(RUN_KEY, sid);
         let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
-        let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
+        let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon, priority: crate::task::NORMAL }.register().is_ok();
         if task_ok {
             let _ = run("reg", &["delete", &run_key, "/v", "rs-overlay", "/f"]);
         } else {

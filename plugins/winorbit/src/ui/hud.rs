@@ -27,6 +27,8 @@ pub enum Action {
     Search,
     /// The menu with motion, Alt+Tab, layout and theme choices.
     Options,
+    /// The menu with lock, sleep, restart and shut down.
+    Power,
     /// A row of the open menu: its level and number.
     MenuRow(usize, usize),
     Unpin,

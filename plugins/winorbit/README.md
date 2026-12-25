@@ -23,6 +23,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Drag | Pan, with momentum |
 | Drag a block's title, or the top of the clock | Move it |
 | Click the figures in the zoomed-in clock | Task Manager |
+| Power button at the foot of the clock | Lock, Sleep, Restart, Shut down. The last two take a second click, and a program with unsaved work can still stop them |
 | Drag a block's edge or corner | Resize it. The clock resizes by its rim. While moving or resizing, hold `Shift` to snap to other blocks and a grid, Esc puts it back |
 | Right-click a block | Larger, Smaller, reset its size and position |
 | Click / double-click | Go to it / open it |
@@ -37,7 +38,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Drop files on the map, `Ctrl+D`, `Ctrl+P` | Pin. `Del` unpins, `Ctrl+Z` / `Ctrl+Y` undo and redo |
 | `F12` | Frame timings |
 
-Installed, it opens by itself as soon as you sign in. A scheduled task starts it, because Windows holds back what is in its own startup list. Under Options > Behaviour, Open at sign-in makes it wait hidden instead and Start with Windows turns the start off.
+Installed, it opens by itself as soon as you sign in. A scheduled task starts it, because Windows holds back what is in its own startup list. It starts with high priority, ahead of the other programs, and goes back to normal after a minute. Under Options > Behaviour, Open at sign-in makes it wait hidden instead and Start with Windows turns the start off.
 
 **Game controller** (Xbox and compatible, Options > Behaviour > Game controller):
 
@@ -55,7 +56,7 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Menu | Options |
 | View | Home, there again closes the map |
 
-**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning (nothing moves while Animation effects are off in Windows), how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; windows smaller than 40% of the screen always switch instantly unless you turn that off), layouts, themes and the wallpaper.
+**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning (nothing moves while Animation effects are off in Windows), how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; Small windows switch instantly does that for windows smaller than 40% of the screen), layouts, themes and the wallpaper.
 
 **Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then has buttons for notifications and quick settings. The tray icons are only on the taskbar. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
 

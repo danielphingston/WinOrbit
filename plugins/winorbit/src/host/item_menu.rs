@@ -6,7 +6,8 @@ use crate::data::files;
 use crate::sys::menu::{item, Entry};
 use crate::ui::hud::Action;
 use crate::ui::palette;
-use crate::ui::world::{pin_thing, Body, Spec, Thing};
+use crate::ui::power::power_entries;
+use crate::ui::world::{pin_thing, Body, Spec, Thing, HUB};
 
 impl Host {
     /// Right-click menu of the card under the cursor. False when there is none, or when the
@@ -46,10 +47,14 @@ impl Host {
         let moved = self.map.cfg.place_of(&id).is_some();
         let mut m = vec![item("Larger", Action::Scale(id.clone(), 1.2)), item("Smaller", Action::Scale(id.clone(), 1.0 / 1.2))];
         if moved {
-            m.push(item("Reset size and position", Action::ResetBlock(id)));
+            m.push(item("Reset size and position", Action::ResetBlock(id.clone())));
         }
         m.push(Entry::Line);
         m.push(item("Reset all blocks", Action::Run(Command::ResetBlocks)));
+        if &*id == HUB {
+            m.push(Entry::Line);
+            m.push(Entry::Sub("Power".into(), power_entries()));
+        }
         self.map.menu.open(p, false, m);
         true
     }

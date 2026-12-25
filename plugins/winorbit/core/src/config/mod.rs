@@ -115,27 +115,27 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            theme: "helios".into(),
+            theme: "minimal_nord".into(),
             accent: None,
             view: View::Stellar,
             alt_tab: true,
-            alt_tab_style: AltTabStyle::default(),
+            alt_tab_style: AltTabStyle::Fly,
             win_key: true,
             scroll_opens: true,
-            small_instant: true,
+            small_instant: false,
             controller: true,
             controller_explained: false,
             start_with_windows: true,
             open_at_sign_in: true,
             hide_taskbar: false,
             hold_to_stay: true,
-            motion: Motion::default(),
+            motion: Motion::Calm,
             motion_speed: 1.0,
-            wheel_zoom: 1.0,
-            wheel_mode: WheelMode::Free,
+            wheel_zoom: 1.2,
+            wheel_mode: WheelMode::Settle,
             live_previews: true,
             wallpaper: None,
-            wallpaper_dim: 0.5,
+            wallpaper_dim: 0.0,
             groups: vec![],
             placed: BTreeMap::new(),
             docks: vec![],
@@ -274,7 +274,7 @@ args = ["-d", "."]
 
     #[test]
     fn older_configs_get_the_new_defaults() {
-        let c = Config::parse("theme = \"helios\"\nalt_tab = false\ngroups = []").unwrap();
+        let c = Config::parse("alt_tab = false\ngroups = []").unwrap();
         assert_eq!(c, Config { alt_tab: false, ..Config::default() });
         assert!(c.hold_to_stay && c.motion_speed == 1.0);
     }

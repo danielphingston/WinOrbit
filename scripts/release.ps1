@@ -1,55 +1,45 @@
-# Publishes a GitHub release with a fresh WinRust.exe.
-#   release.ps1 v0.2.0 [-Notes "text"]
-# Rebuilds everything (build-all.ps1), pushes pending changes, tags, uploads the exe.
-# For the auto-updater (src/update) it also uploads manifest.txt and manifest.sig, signed with the
-# private key in %USERPROFILE%\.winrust\update-signing.key (tools/winrust-sign). Without that key the release stops.
-# Finally it points bucket/winrust.json (Scoop) at the new release.
-param([Parameter(Mandatory)][string]$Version, [string]$Notes)
+# Releases WinOrbit: sets its version, checks everything, commits, tags and pushes. GitHub then builds and publishes the
+# installer (.github/workflows/release.yml).
+#   release.ps1 0.3.0            does all of it
+#   release.ps1 0.3.0 -DryRun    everything except the commit, the tag and the push
+param([Parameter(Mandatory)][string]$Version, [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot
-Set-Location $root
-if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must look like v0.2.0' }
-# the installer shows its own version (CARGO_PKG_VERSION) and compares it with the latest release
-$toml = Get-Content "$root\Cargo.toml" -Raw
-$toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$($Version.TrimStart('v'))`"", 1)
-[IO.File]::WriteAllText("$root\Cargo.toml", $toml)
-& "$PSScriptRoot\build-all.ps1"
-cargo build --release -p winrust-sign; if ($LASTEXITCODE) { throw 'winrust-sign build failed' }
-# signed before anything is pushed or tagged: a missing key must not leave a half-made release
-$dir = Join-Path $env:TEMP "winrust-release-$Version"
-if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-New-Item -ItemType Directory $dir | Out-Null
-$exe = Join-Path $dir 'WinRust.exe'
-Copy-Item "$root\target\release\plugin-launcher.exe" $exe -Force
-$sha = { param($p) (Get-FileHash $p -Algorithm SHA256).Hash.ToLower() }
-# manifest names are the payload.txt names; the asset gets dots for spaces (GitHub would rename it that way anyway)
-$lines = @('winrust-manifest 1', "version $Version", "$(& $sha $exe) WinRust.exe")
-# only WinRust.exe is attached (the plugins ride inside it); the manifest lists it alone, which the auto-updater accepts
-$manifest = Join-Path $dir 'manifest.txt'
-[IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
-& "$root\target\release\winrust-sign.exe" sign $manifest (Join-Path $dir 'manifest.sig')
-if ($LASTEXITCODE) { throw 'signing failed: is the key in %USERPROFILE%\.winrust\update-signing.key?' }
-$assets = @(Get-ChildItem $dir | ForEach-Object FullName)
-& "$PSScriptRoot\publish.ps1" -Message "Release $Version"
-# publish.ps1 fails without stopping this script (main moved while we built): never tag a commit main does not have
-$remote = "$(git ls-remote origin refs/heads/main)".Split("`t")[0]
-if ($remote -ne (git rev-parse HEAD)) { throw "main on GitHub is not this commit: merge origin/main and run the release again" }
-git tag $Version
-git push origin $Version
-if ($Notes) {
-    # through a file: Windows PowerShell mangles double quotes inside a multi-line argument to a native exe
-    $nf = Join-Path $env:TEMP "winrust-notes-$Version.md"
-    [IO.File]::WriteAllText($nf, $Notes, (New-Object Text.UTF8Encoding $false))
-    gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --notes-file $nf
-    Remove-Item $nf
+Set-Location (Split-Path $PSScriptRoot)
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'version must look like 0.3.0' }
+$tag = "winorbit-v$Version"
+$toml = "$PWD\plugins\winorbit\Cargo.toml"
+
+if (git status --porcelain) { throw 'commit or undo your changes first' }
+if (-not $DryRun) {
+    # only the fork: its programs must never end up in a WinRust release
+    if ("$(git remote get-url origin)" -notmatch 'github\.com[/:]danielphingston/WinOrbit(\.git)?$') { throw 'origin is not danielphingston/WinOrbit' }
+    if ((git branch --show-current) -ne 'main') { throw 'not on main' }
+    git fetch -q origin main; if ($LASTEXITCODE) { throw 'git fetch failed' }
+    git merge-base --is-ancestor origin/main HEAD
+    if ($LASTEXITCODE) { throw 'main on GitHub has commits that are missing here: merge origin/main first' }
 }
-else { gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --generate-notes }
-if ($LASTEXITCODE) { throw "gh release create failed (the tag $Version is already pushed: rerun only this step)" }
-# Scoop bucket (bucket/winrust.json): point it at the release that now exists
-$bucket = "$root\bucket\winrust.json"
-$json = [IO.File]::ReadAllText($bucket)
-$json = $json -replace '"version": "[^"]*"', "`"version`": `"$($Version.TrimStart('v'))`""
-$json = $json -replace '/download/v[^/]+/', "/download/$Version/"
-$json = $json -replace '"hash": "[^"]*"', "`"hash`": `"$(& $sha $exe)`""
-[IO.File]::WriteAllText($bucket, $json)
-& "$PSScriptRoot\publish.ps1" -Message "Scoop: $Version"
+if (git tag -l $tag) { throw "$tag exists already" }
+
+$text = [IO.File]::ReadAllText($toml)
+[IO.File]::WriteAllText($toml, ([regex]'(?m)^version = "[^"]*"').Replace($text, "version = `"$Version`"", 1))
+try {
+    Push-Location plugins\winorbit
+    try { cargo update --workspace --offline } finally { Pop-Location } # its own entry in Cargo.lock
+    if ($LASTEXITCODE) { throw 'cargo update failed' }
+    & "$PSScriptRoot\check.ps1"
+    if ($LASTEXITCODE) { throw 'the checks failed' }
+} catch {
+    git checkout -q -- plugins/winorbit/Cargo.toml plugins/winorbit/Cargo.lock
+    throw
+}
+if ($DryRun) {
+    git diff --stat
+    git checkout -q -- plugins/winorbit/Cargo.toml plugins/winorbit/Cargo.lock
+    Write-Host "dry run: $tag would be released"
+    return
+}
+if (git status --porcelain) { git commit -q -a -m "WinOrbit $Version"; if ($LASTEXITCODE) { throw 'git commit failed' } }
+git tag -a $tag -m "WinOrbit $Version"
+git push -q --atomic origin main $tag # both or neither
+if ($LASTEXITCODE) { throw "git push failed. The commit and the tag $tag exist only here" }
+Write-Host "pushed $tag. GitHub builds and publishes it now"

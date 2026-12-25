@@ -176,7 +176,7 @@ pub(crate) fn logon_task(name: &str, exe: &Path) -> bool {
 /// A task for the desktop user (their interactive token).
 pub(crate) fn user_task(name: &str, exe: &Path, args: &str, highest: bool, when: crate::task::When) -> Result<(), String> {
     let sid = task_sid();
-    crate::task::Task { name, exe, args, user: Some(&sid), highest, when }.register()
+    crate::task::Task { name, exe, args, user: Some(&sid), highest, when, priority: crate::task::NORMAL }.register()
 }
 
 pub(crate) fn profile_path() -> String {

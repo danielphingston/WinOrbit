@@ -27,14 +27,20 @@ pub struct Task<'a> {
     pub user: Option<&'a str>,
     pub highest: bool,
     pub when: When,
+    pub priority: u8,
 }
+
+/// Normal priority. The default 7 gives every child Low I/O priority (#486).
+pub const NORMAL: u8 = 4;
+/// The high priority class. Of what starts at sign-in, this gets the processor first.
+pub const HIGH: u8 = 1;
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 impl Task<'_> {
-    /// The task definition. Normal priority (4): the default 7 gives every child Low I/O priority (#486).
+    /// The task definition.
     pub fn xml(&self) -> String {
         let user = self.user.map(esc);
         let triggers = match (self.when, &user) {
@@ -56,7 +62,8 @@ impl Task<'_> {
         };
         let args = if self.args.is_empty() { String::new() } else { format!("<Arguments>{}</Arguments>", esc(self.args)) };
         format!(
-            r#"<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author">{principal}<RunLevel>{level}</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>{limit}</ExecutionTimeLimit><Priority>4</Priority>{extra}</Settings><Actions Context="Author"><Exec><Command>{}</Command>{args}</Exec></Actions></Task>"#,
+            r#"<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author">{principal}<RunLevel>{level}</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>{limit}</ExecutionTimeLimit><Priority>{}</Priority>{extra}</Settings><Actions Context="Author"><Exec><Command>{}</Command>{args}</Exec></Actions></Task>"#,
+            self.priority,
             esc(&self.exe.to_string_lossy())
         )
     }
@@ -145,7 +152,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
             std::fs::OpenOptions::new().write(true).open(&exe).is_err() == want
         });
-        let task = Task { name: &name, exe: &exe, args: "-n 60 127.0.0.1", user: Some(&sid), highest: false, when: When::OnDemand };
+        let task = Task { name: &name, exe: &exe, args: "-n 60 127.0.0.1", user: Some(&sid), highest: false, when: When::OnDemand, priority: NORMAL };
         let start = || task.register().and_then(|_| run(&name));
         let first = start().map(|_| running(true));
         let stopped = stop(&name).map(|_| running(false));
@@ -163,7 +170,7 @@ mod tests {
     #[test]
     fn task_scheduler_accepts_the_hourly_definition() {
         use windows::Win32::System::TaskScheduler::TASK_VALIDATE_ONLY;
-        let x = Task { name: "x", exe: Path::new(r"C:\x.exe"), args: "", user: None, highest: true, when: When::Hourly(59) }.xml();
+        let x = Task { name: "x", exe: Path::new(r"C:\x.exe"), args: "", user: None, highest: true, when: When::Hourly(59), priority: NORMAL }.xml();
         let v = VARIANT::default();
         // on success there is no task object to return, which the binding reports as an error with an S_OK code
         let check = |x: &str| match unsafe { root().unwrap().RegisterTask(&BSTR::from("WinRust-test-validate"), &BSTR::from(x), TASK_VALIDATE_ONLY.0, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v) } {
@@ -171,22 +178,24 @@ mod tests {
             _ => Ok(()),
         };
         assert_eq!(check(&x), Ok(()));
+        assert_eq!(check(&x.replace("<Priority>4<", "<Priority>1<")), Ok(()));
         assert!(check(&x.replace("PT1H", "hourly")).is_err(), "a broken definition is refused");
     }
 
     #[test]
     fn xml_escapes_and_picks_the_settings() {
-        let t = Task { name: "x", exe: Path::new(r"C:\A & B\x.exe"), args: "--overlay", user: Some("S-1-5-21-1"), highest: false, when: When::Logon };
+        let t = Task { name: "x", exe: Path::new(r"C:\A & B\x.exe"), args: "--overlay", user: Some("S-1-5-21-1"), highest: false, when: When::Logon, priority: NORMAL };
         let x = t.xml();
         assert!(x.contains(r"<Command>C:\A &amp; B\x.exe</Command><Arguments>--overlay</Arguments>"));
         assert!(x.contains("<LogonTrigger><UserId>S-1-5-21-1</UserId></LogonTrigger>"));
         assert!(x.contains("<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>"));
         assert!(x.contains("<Priority>4</Priority>"));
-        let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::Hourly(7) }.xml();
+        assert!(Task { priority: HIGH, ..t }.xml().contains("<Priority>1</Priority>"));
+        let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::Hourly(7), priority: NORMAL }.xml();
         assert!(u.contains("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>"));
         assert!(u.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>") && !u.contains("<Arguments>"));
         assert!(u.contains("<Interval>PT1H</Interval>") && u.contains("T00:07:00<") && u.contains("<ExecutionTimeLimit>PT2H</ExecutionTimeLimit>"));
-        let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
+        let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand, priority: NORMAL }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
     }
 }

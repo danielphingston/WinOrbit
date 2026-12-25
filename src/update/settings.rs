@@ -157,7 +157,7 @@ pub(super) fn register_watch_task() -> Result<(), String> {
         self_exe()
     };
     // SYSTEM: writes Program Files without asking. The minute differs from PC to PC, so they do not all ask GitHub at once.
-    crate::task::Task { name: TASK, exe: &watch_exe, args: "autoupdate watch", user: None, highest: true, when: crate::task::When::Hourly(now_secs() / 60 % 60) }.register()
+    crate::task::Task { name: TASK, exe: &watch_exe, args: "autoupdate watch", user: None, highest: true, when: crate::task::When::Hourly(now_secs() / 60 % 60), priority: crate::task::NORMAL }.register()
 }
 
 pub(super) fn enable() -> Result<(), String> {

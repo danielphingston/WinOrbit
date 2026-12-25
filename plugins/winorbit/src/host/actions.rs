@@ -75,6 +75,7 @@ impl Host {
                 self.map.search();
             }
             Action::Options => self.map.toggle_options(),
+            Action::Power => self.map.power_menu(),
             Action::MenuRow(level, i) => {
                 if let Some(a) = self.map.menu.choose(level, i) {
                     self.act(a);

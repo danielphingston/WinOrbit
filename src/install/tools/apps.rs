@@ -58,13 +58,17 @@ pub(crate) fn wo_install() -> Result<(), String> {
     Ok(())
 }
 
-/// A task starts right at sign-in; Windows holds back what is in the Run key. With the user's normal rights, as the map
+/// A task starts right at sign-in; Windows holds back what is in the Run key. With high priority the map is ahead of what
+/// starts together with it, and it goes back to normal a minute later (sys/priority.rs). With the user's normal rights, as the map
 /// hands its own on to everything it opens. Never both, or the map would start twice.
 fn wo_autostart(exe: &Path) -> Result<(), String> {
     use i18n::startup::{Scope, is_approved};
     // earlier versions used the Run key: turned off there (Settings > Apps > Startup), it stays there and off
     if is_approved(Scope::HkcuRun, WO_TASK) {
-        match user_task(WO_TASK, exe, "--sign-in", false, crate::task::When::Logon) {
+        let sid = task_sid();
+        let when = crate::task::When::Logon;
+        let task = crate::task::Task { name: WO_TASK, exe, args: "--sign-in", user: Some(&sid), highest: false, when, priority: crate::task::HIGH };
+        match task.register() {
             Ok(()) => {
                 let _ = run("reg", &["delete", RUN_KEY, "/v", WO_TASK, "/f"]);
                 return Ok(());

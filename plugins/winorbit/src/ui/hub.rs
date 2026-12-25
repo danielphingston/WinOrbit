@@ -121,6 +121,9 @@ impl Painter<'_> {
             let rect = R::new(c.x - r * 0.62, c.y - r * 0.44, r * 1.24, r * 1.28);
             self.hits.push(Hit { rect, act: Action::Open(Thing::Link(places::task_manager())), thing: None });
         }
+        if r > 60.0 * self.s {
+            self.power_button(c, r);
+        }
     }
 
     fn panel(&mut self, r: &R, title: &str, value: &str, ink: Col, alpha: f64, u: f64) {

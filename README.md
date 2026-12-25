@@ -8,7 +8,7 @@ For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
 
 ## What it does
 
-- **Home** shows the clock, CPU, memory and graphics card, with your windows, pins, apps, Steam shelves, recent files and Windows settings around it. Every block can be moved and resized.
+- **Home** shows the clock, CPU, memory, graphics card and a power button, with your windows, pins, apps, Steam shelves, recent files and Windows settings around it. Every block can be moved and resized.
 - **Zoom** into anything with the wheel. Zooming far enough into a window enters it. Text files scroll in place, at any size.
 - **Alt+Tab** and the **Windows key** open the map. Both can be given back to Windows.
 - **Type** anywhere to search windows, apps, games, files and commands.
@@ -18,9 +18,9 @@ For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
 
 ## Build and install
 
-There is no ready-made download. The releases on WinRust's page are WinRust alone and do not contain WinOrbit.
+Download `WinOrbit-setup.exe` from [Releases](../../releases) if there is one, run it as administrator and install **WinOrbit**. It is not signed, so Windows may warn. `SHA256SUMS.txt` next to it has its checksum. The releases on WinRust's own page do not contain WinOrbit.
 
-You need [Rust](https://rustup.rs) with the MSVC build tools. In this folder:
+To build it yourself you need [Rust](https://rustup.rs) with the MSVC build tools. In this folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
@@ -28,14 +28,14 @@ powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 
 That makes `target\release\plugin-launcher.exe`, the installer with every program inside. Run it as administrator and install **WinOrbit**. The other programs are optional: WinOrbit works with plain Windows Explorer. What each of them changes in Windows is listed in [WinRust's README](README.winrust.md#what-gets-installed).
 
-To update, build again and install it again. This fork does not take WinRust's releases by itself, as they would replace its programs with ones that do not know WinOrbit.
+To update, install the newer version over the old one. This fork does not take WinRust's releases by itself, as they would replace its programs with ones that do not know WinOrbit.
 
 To remove it, uninstall **WinOrbit** in the same installer. Your settings stay in `%APPDATA%\WinOrbit`.
 
 ### What installing WinOrbit changes
 
 - The program in `Program Files\WinOrbit` and a Start menu shortcut.
-- A scheduled task that starts it as soon as you sign in, with your normal rights. Options > Behaviour > Start with Windows turns that off.
+- A scheduled task that starts it as soon as you sign in, ahead of other programs and with your normal rights. Options > Behaviour > Start with Windows turns that off.
 - A small helper with administrator rights, also a scheduled task. Windows hides keys typed into administrator windows from normal programs, so it passes on Alt+Tab and the like from there. Options > Alt+Tab > Work over administrator windows removes it.
 
 ## Controls
@@ -66,7 +66,7 @@ All of them, the options, the commands and the limits: **[plugins/winorbit/READM
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
-runs clippy and the tests of everything. [AGENTS.md](AGENTS.md) and [plugins/winorbit/AGENTS.md](plugins/winorbit/AGENTS.md) have the rules of the code.
+runs clippy and the tests of everything. `scripts\release.ps1 0.3.0` sets the version, runs the same checks and pushes the tag `winorbit-v0.3.0`; GitHub then builds, tests and publishes the installer. With `-DryRun` nothing is committed or pushed. [AGENTS.md](AGENTS.md) and [plugins/winorbit/AGENTS.md](plugins/winorbit/AGENTS.md) have the rules of the code.
 
 ## Credit and licence
 

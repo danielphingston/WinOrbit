@@ -5,6 +5,7 @@ pub mod hook;
 pub mod keys;
 pub mod menu;
 pub mod pad;
+pub mod priority;
 pub mod panels;
 pub mod settings;
 pub mod shell;

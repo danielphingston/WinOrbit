@@ -32,7 +32,8 @@ pub fn shots(dir: &str) -> Result<(), String> {
     telemetry::spawn(std::sync::Arc::new(true.into()), move |t| {
         out.send(crate::data::loader::Msg::Telemetry(t));
     });
-    let (cfg, _) = store::load();
+    let fresh = std::env::var("WINORBIT_FRESH").is_ok();
+    let cfg = if fresh { orbit_core::Config::with_default_pins(&crate::sys::shell::home()) } else { store::load().0 };
     let mut map = Map::new(cfg, store::themes(), loader, W, H, 1.0);
     map.fake_thumbs = true;
     map.set_windows(WindowList::default().list());
@@ -79,6 +80,12 @@ pub fn shots(dir: &str) -> Result<(), String> {
 
     settle(&mut g, &mut map, 5.0)?;
     shot(&mut g, &mut map, "01-home")?;
+    map.power_menu();
+    map.menu.step(-1);
+    let _ = map.menu.enter();
+    settle(&mut g, &mut map, 0.6)?;
+    shot(&mut g, &mut map, "01b-power")?;
+    map.menu.open = false;
     let folder = map.world.items().map(|i| i.spec.thing.clone()).find(|t| matches!(t, Thing::Folder(_)));
     let game = map.world.items().map(|i| i.spec.thing.clone()).find(|t| matches!(t, Thing::Game(_)));
     let stops: Vec<(&str, Option<Thing>)> = vec![

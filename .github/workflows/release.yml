@@ -1,0 +1,63 @@
+# Builds, tests and publishes WinOrbit when a tag like winorbit-v0.3.0 is pushed (scripts\release.ps1 does that).
+# Started by hand it does the same without publishing: the installer is kept as an artifact.
+name: release
+on:
+  push:
+    tags: ['winorbit-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          $version = [regex]::Match((Get-Content plugins\winorbit\Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "winorbit-v$version") { throw "tag $env:GITHUB_REF_NAME, but Cargo.toml says $version" }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+            plugins/winorbit
+          save-if: false # reads what the build workflow saved on main
+      - name: Build all (plugins, payload, installer)
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Clippy and tests
+        run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+      - name: Installer and checksum
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target\release\plugin-launcher.exe out\WinOrbit-setup.exe
+          $hash = (Get-FileHash out\WinOrbit-setup.exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\out\SHA256SUMS.txt", "$hash  WinOrbit-setup.exe`n")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinOrbit-setup
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WinOrbit-setup
+      - run: sha256sum -c SHA256SUMS.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes='Run `WinOrbit-setup.exe` as administrator and install **WinOrbit**. It is not signed, so Windows may warn; `SHA256SUMS.txt` has its checksum. Built on [WinRust](https://github.com/HuhDept/WinRust).'
+          gh release create "$TAG" WinOrbit-setup.exe SHA256SUMS.txt --verify-tag --title "WinOrbit ${TAG#winorbit-v}" --notes "$notes" --generate-notes

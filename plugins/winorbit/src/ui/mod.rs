@@ -9,6 +9,7 @@ pub mod menu;
 mod options;
 pub mod palette;
 mod pills;
+pub mod power;
 pub mod places;
 pub mod reader;
 pub mod world;

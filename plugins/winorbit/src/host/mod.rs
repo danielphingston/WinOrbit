@@ -33,6 +33,7 @@ use crate::data::telemetry;
 use crate::store;
 use crate::sys::gfx::{Gfx, Surface};
 use crate::sys::hook::{self, WM_TOGGLE};
+use crate::sys::priority::normal_after;
 use crate::sys::shell::user_shell;
 use crate::sys::tray::Tray;
 use crate::sys::windows::{Awake, Thumbs, WindowList};
@@ -168,6 +169,7 @@ pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
     if start == Start::SignIn && !wanted_at_sign_in() {
         return Ok(());
     }
+    normal_after(ARRIVAL);
     let mut host = Host::new(shell_mode).map_err(err)?;
     if start == Start::Hidden || (start == Start::SignIn && !host.map.cfg.open_at_sign_in) {
         host.visible.store(false, Relaxed); // nothing to measure for until it opens

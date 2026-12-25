@@ -122,8 +122,8 @@ pub fn shelf_body(r: R) -> R {
     R::new(r.x + m, r.y + t, r.w - 2.0 * m, r.h - t - m)
 }
 
-/// Windows sit in the middle of the screen with the hub above them, between places and recent
-/// files. Docked apps head the outer columns.
+/// A large hub over the windows, with places and recent files in its upper corners. Installed
+/// apps head the left column, docked ones are at the foot of either.
 fn stellar(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
     let mut out = vec![R::default(); ids.len()];
     let mid = (a.w * 0.46).clamp(420.0, 860.0);
@@ -131,21 +131,29 @@ fn stellar(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
     let left = R::new(a.x, a.y, side, a.h);
     let centre = R::new(left.right() + GAP, a.y, mid, a.h);
     let right = R::new(centre.right() + GAP, a.y, side, a.h);
-    let d = (a.h * 0.31).min(mid * 0.4);
+    let d = (a.h * 0.57).min(mid * 0.66);
     let hub = R::new(centre.center().x - d / 2.0, a.y, d, d);
-    let wing = (mid - d) / 2.0 - GAP;
+    // The clock is round, so its corners leave these more room than the gap says.
+    let wing = (mid - d) / 2.0 - GAP / 2.0;
     let (mut l, mut r) = (vec![], vec![]);
     for (i, id) in ids.iter().enumerate() {
         let w = weight(*id);
         match id.0 {
             "windows" => out[i] = R::new(centre.x, hub.bottom() + GAP, mid, a.bottom() - hub.bottom() - GAP),
-            "places" => out[i] = R::new(centre.x, a.y, wing, d),
-            "recent" => out[i] = R::new(centre.right() - wing, a.y, wing, d),
+            "places" => out[i] = R::new(centre.x, a.y, wing, a.h * 0.12),
+            "recent" => out[i] = R::new(centre.right() - wing, a.y, wing, a.h * 0.165),
             "games" | "settings" => r.push((i, w)),
             id if id.starts_with("dock:right") => r.push((i, w)),
             _ => l.push((i, w)),
         }
     }
+    let rank = |&(i, _): &(usize, f64)| match ids[i].0 {
+        "apps" => 0,
+        id if id.starts_with("dock:") => 2,
+        _ => 1,
+    };
+    l.sort_by_key(rank);
+    r.sort_by_key(rank);
     stack(left, &l, &mut out);
     stack(right, &r, &mut out);
     (hub, out)
