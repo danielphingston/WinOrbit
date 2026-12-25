@@ -107,6 +107,9 @@ pub(crate) const THUMBBAR_UPDATE: u32 = WM_USER + 77;
 // Explorer sends this to the first Shell_TrayWnd (ours) on each touchpad four-finger desktop switch. Answered or not, it must
 // arrive: while UIPI dropped it at the elevated bar, the swipe switched nothing (Ctrl+Win+arrows, which skip it, still did).
 pub(crate) const DESKTOP_SWIPE: u32 = WM_USER + 449;
+// SHQueryUserNotificationState asks the first Shell_TrayWnd (ours). While UIPI dropped it at the elevated bar, every app was told
+// QUNS_BUSY, and those that ask before they show a notification (FxSound) never showed one.
+pub(crate) const NOTIFY_STATE: u32 = WM_USER + 239;
 
 
 thread_local! {

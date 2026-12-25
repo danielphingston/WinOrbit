@@ -172,6 +172,15 @@ pub(super) fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl 
     true
 }
 
+/// Explorer knows whether a game or a presentation is on. Without its taskbar, or while it hangs: 5, QUNS_ACCEPTS_NOTIFICATIONS.
+pub(super) unsafe fn notify_state(explorer: HWND) -> LRESULT {
+    let mut state = 0usize;
+    if explorer.is_null() || SendMessageTimeoutW(explorer, NOTIFY_STATE, 0, 0, SMTO_ABORTIFHUNG, 300, &mut state) == 0 {
+        return 5;
+    }
+    state as LRESULT
+}
+
 pub(super) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == SET_OVERLAY {
         set_overlay(wp as HWND, lp as HICON);
@@ -181,6 +190,9 @@ pub(super) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         // the app's own buttons under its preview (#1813); S_OK either way, as the taskbar answers
         crate::thumbs::thumbbar::receive(wp as HWND, lp, msg == THUMBBAR_ADD);
         return 0;
+    }
+    if msg == NOTIFY_STATE {
+        return notify_state(find_other("Shell_TrayWnd"));
     }
     if msg != 0 && msg == SH_MSG.get() {
         // ITaskbarList on the task band we named in TaskbandHWND. Tauri's skipTaskbar works this way, and Tauri sends it again

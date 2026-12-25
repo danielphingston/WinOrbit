@@ -525,6 +525,11 @@ mod tray_cases {
     }
 
     #[test]
+    fn notifications_are_welcome_without_explorer() {
+        assert_eq!(unsafe { notify_state(null_mut()) }, 5);
+    }
+
+    #[test]
     fn delete_tab_hides_and_add_tab_brings_back() {
         let (a, b, gone) = (1 as HWND, 2 as HWND, 3 as HWND);
         let alive = |x: HWND| x != gone;
