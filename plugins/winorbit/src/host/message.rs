@@ -2,7 +2,7 @@
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
-use orbit_core::{Command, Config, R, V2};
+use orbit_core::{Command, R, V2};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 use windows::Win32::UI::Shell::HDROP;
@@ -80,11 +80,8 @@ impl Host {
                     }
                 }
                 Err(Msg::Done(r)) => self.say(r.unwrap_or_else(|e| e)),
-                Err(Msg::AdminWindows(on, r)) => {
-                    if r.is_ok() {
-                        let cfg = Config { admin_windows: on, ..self.map.cfg.clone() };
-                        self.edit(cfg);
-                    }
+                Err(Msg::AdminWindows(r)) => {
+                    self.refresh_options();
                     self.say(r.unwrap_or_else(|e| e));
                 }
                 Err(_) => {}

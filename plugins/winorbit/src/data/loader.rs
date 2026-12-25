@@ -60,7 +60,7 @@ pub enum Msg {
     /// A wallpaper was chosen, or the dialog cancelled.
     Picture(Option<String>),
     /// Support for administrator windows was switched on or off, or failed to.
-    AdminWindows(bool, Result<String, String>),
+    AdminWindows(Result<String, String>),
 }
 
 /// Sends results to the UI thread and wakes it.

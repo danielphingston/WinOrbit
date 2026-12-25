@@ -154,14 +154,13 @@ impl Host {
         let (cfg, note) = store::load();
         keys::publish(hwnd, cfg.alt_tab, shell_mode);
         hook::install(hwnd, cfg.alt_tab, shell_mode);
-        let admin = cfg.admin_windows;
         let mut map = Map::new(cfg, store::themes(), loader, 64, 64, 1.0);
         if let Some(n) = note {
             map.say(n);
             let _ = store::save(&map.cfg);
         }
         unsafe { DragAcceptFiles(hwnd, true) };
-        if admin {
+        if keys::installed() {
             map.assets.loader.task(|| Msg::Done(keys::start().map(|_| String::new())));
         }
         if shell_mode {

@@ -67,7 +67,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 
 ## Limits
 
-- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. Options > Alt+Tab > Work over administrator windows fixes that: after one approval, a small listener in Program Files runs with administrator rights and passes on only those gestures. The map itself, and everything it launches, keeps your normal rights.
+- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
 - The map covers one monitor: the one you are working on.
 - Minimised windows show an icon instead of a live preview.
 

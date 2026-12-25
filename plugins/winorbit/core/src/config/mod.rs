@@ -87,8 +87,6 @@ pub struct Config {
     pub wallpaper: Option<String>,
     /// How much of the wallpaper the theme colour covers, 0 to 1.
     pub wallpaper_dim: f64,
-    /// The elevated key listener is installed, see `sys/keys.rs`.
-    pub admin_windows: bool,
     pub groups: Vec<String>,
     /// Blocks the user has moved, by layout and block id: x, y, width, height in world units.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -112,7 +110,6 @@ impl Default for Config {
             wheel_mode: WheelMode::Free,
             wallpaper: None,
             wallpaper_dim: 0.5,
-            admin_windows: false,
             groups: vec![],
             placed: BTreeMap::new(),
             docks: vec![],

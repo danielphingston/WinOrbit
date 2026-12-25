@@ -81,7 +81,7 @@ impl Host {
                 self.change(|cfg| cfg.wallpaper_dim = (cfg.wallpaper_dim + by).clamp(0.0, 0.9));
             }
             Command::AdminWindows { on } => {
-                self.map.assets.loader.task(move || Msg::AdminWindows(on, keys::set_up(on)));
+                self.map.assets.loader.task(move || Msg::AdminWindows(keys::set_up(on)));
             }
             Command::PowerPlan { plan } => {
                 self.map.assets.loader.task(move || Msg::Done(settings::power_plan(plan)));

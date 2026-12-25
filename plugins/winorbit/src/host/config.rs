@@ -22,6 +22,11 @@ impl Host {
         }
         self.redo.clear();
         self.config_changed();
+        self.refresh_options();
+    }
+
+    /// Shows the current settings in an open options menu.
+    pub(super) fn refresh_options(&mut self) {
         if self.map.menu.open && self.map.menu.options {
             let now = self.map.options();
             self.map.menu.refresh(now);

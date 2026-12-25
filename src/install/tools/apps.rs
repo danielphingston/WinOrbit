@@ -45,8 +45,13 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
 
 /// The map starts hidden at sign-in, so that the Win key and Alt+Tab find it running.
 pub(crate) fn wo_install() -> Result<(), String> {
-    tool_install("winorbit.exe", &wo_dir(), Some("WinOrbit"))?;
     let exe = wo_dir().join("winorbit.exe");
+    // Alt+Tab over administrator windows: on from the start, and an update leaves it off when the user turned it off
+    let keys = !exe.is_file() || wo_dir().join("winorbit-keys.exe").is_file();
+    tool_install("winorbit.exe", &wo_dir(), Some("WinOrbit"))?;
+    if keys {
+        soft("WinOrbit: Alt+Tab over administrator windows is off", run(&exe.to_string_lossy(), &["--install-keys", &task_sid()]));
+    }
     run("reg", &["add", RUN_KEY, "/v", "WinOrbit", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", exe.display()), "/f"])?;
     let _ = winrust_common::launch::executable_args(&exe, &["--background"]);
     Ok(())

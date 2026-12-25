@@ -31,6 +31,11 @@ pub fn publish(map: HWND, alt_tab: bool, win_key: bool) {
     }
 }
 
+/// The listener is there. This is the setting itself: WinRust's installer turns it on with the map.
+pub fn installed() -> bool {
+    listener().is_file()
+}
+
 /// Starts the listener if it is installed. Blocking.
 pub fn start() -> Result<(), String> {
     let out = hidden("schtasks").args(["/run", "/tn", TASK]).output().map_err(|e| e.to_string())?;
@@ -72,16 +77,20 @@ fn folder() -> PathBuf {
     env::var_os("ProgramFiles").map_or_else(|| r"C:\Program Files".into(), PathBuf::from).join("WinOrbit")
 }
 
+fn listener() -> PathBuf {
+    folder().join("winorbit-keys.exe")
+}
+
 fn schtasks(args: &[&str]) -> Result<(), String> {
     let out = hidden("schtasks").args(args).output().map_err(|e| e.to_string())?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
-/// Runs elevated, for `user`.
+/// Runs elevated, for `user` (a name or a SID).
 pub fn install(user: &str) -> Result<(), String> {
     let _ = schtasks(&["/end", "/tn", TASK]);
     let dir = folder();
-    let exe = dir.join("winorbit-keys.exe");
+    let exe = listener();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // The old one may need a moment to let go of its file.
     let from = env::current_exe().map_err(|e| e.to_string())?;
@@ -95,6 +104,9 @@ pub fn install(user: &str) -> Result<(), String> {
     fs::write(&xml, utf16).map_err(|e| e.to_string())?;
     let made = schtasks(&["/create", "/f", "/tn", TASK, "/xml", &xml.to_string_lossy()]);
     let _ = fs::remove_file(&xml);
+    if made.is_err() {
+        let _ = fs::remove_file(&exe);
+    }
     made
 }
 
@@ -102,7 +114,7 @@ pub fn remove() -> Result<(), String> {
     let _ = schtasks(&["/end", "/tn", TASK]);
     schtasks(&["/delete", "/f", "/tn", TASK])?;
     std::thread::sleep(std::time::Duration::from_millis(500));
-    let _ = fs::remove_file(folder().join("winorbit-keys.exe"));
+    let _ = fs::remove_file(listener());
     let _ = fs::remove_dir(folder()); // only if nothing else is in it
     Ok(())
 }

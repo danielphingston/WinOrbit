@@ -8,7 +8,7 @@ use super::hud::Action;
 use super::map::Map;
 use crate::sys::gfx::{Align, Font, Gfx};
 use crate::sys::menu::{item, Entry};
-use crate::sys::settings;
+use crate::sys::{keys, settings};
 
 
 #[derive(Default)]
@@ -227,7 +227,8 @@ impl Map {
         alt.push(Entry::Line);
         alt.push(run("Holding it keeps the map open", c.hold_to_stay, Command::HoldToStay { on: !c.hold_to_stay }));
         alt.push(run("Use WinOrbit for Alt+Tab", c.alt_tab, Command::AltTab { on: !c.alt_tab }));
-        alt.push(run("Work over administrator windows", c.admin_windows, Command::AdminWindows { on: !c.admin_windows }));
+        let admin = keys::installed();
+        alt.push(run("Work over administrator windows", admin, Command::AdminWindows { on: !admin }));
         let mut paper = vec![item("Choose a picture…", Action::PickWallpaper)];
         if let Some(p) = settings::windows_wallpaper() {
             let on = c.wallpaper.as_ref() == Some(&p);
