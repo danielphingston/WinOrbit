@@ -143,12 +143,16 @@ pub fn shots(dir: &str) -> Result<(), String> {
         map.fly_to(&file);
         report("10b-read", settle(&mut g, &mut map, 1.5)?);
         shot(&mut g, &mut map, "10b-read")?;
+        map.set_now(map.now + 0.05);
         let path = map.open_text().ok_or("the text does not scroll")?;
         let middle = map.vp.center();
         println!("opens on one more scroll: {}", map.filling(middle).is_some());
         let mut ms = vec![];
-        for _ in 0..120 {
-            map.scroll_text(middle, 9.0);
+        for i in 0..120 {
+            map.set_now(map.now + 0.05);
+            if !map.scroll_text(middle, 9.0) && i == 0 {
+                return Err("the wheel does not scroll the text".into());
+            }
             ms.extend(settle(&mut g, &mut map, 0.02)?);
         }
         report("10c-scroll", ms);

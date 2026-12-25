@@ -15,6 +15,7 @@ use crate::ui::world::{Cluster, Thing};
 impl Map {
     pub fn draw(&mut self, g: &mut Gfx, thumbs: &mut Vec<ThumbReq>) {
         self.assets.upload(g);
+        self.assets.reader.drawn = self.assets.now;
         self.hits.clear();
         self.crumbs.clear();
         let t = self.theme_now();

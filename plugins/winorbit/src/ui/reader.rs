@@ -117,6 +117,8 @@ impl Page {
 #[derive(Default)]
 pub struct Reader {
     pages: HashMap<Arc<str>, Page>,
+    /// When the last frame was drawn. The clock has moved on by the time the wheel turns.
+    pub drawn: f64,
 }
 
 impl Reader {
@@ -152,20 +154,20 @@ impl Reader {
     }
 
     /// The file whose text fills enough of the view to be read, if it is longer than its card.
-    fn open(&self, now: f64, at: impl Fn(&Page) -> bool) -> Option<&Arc<str>> {
-        self.pages.iter().find(|(_, p)| p.seen == now && p.large && p.overflows() && at(p)).map(|(k, _)| k)
+    fn open(&self, at: impl Fn(&Page) -> bool) -> Option<&Arc<str>> {
+        self.pages.iter().find(|(_, p)| p.seen == self.drawn && p.large && p.overflows() && at(p)).map(|(k, _)| k)
     }
 
-    pub fn under(&self, p: V2, now: f64) -> Option<Arc<str>> {
-        self.open(now, |page| page.area.contains(p)).cloned()
+    pub fn under(&self, p: V2) -> Option<Arc<str>> {
+        self.open(|page| page.area.contains(p)).cloned()
     }
 
-    pub fn bar_under(&self, p: V2, now: f64) -> Option<Arc<str>> {
-        self.open(now, |page| page.bar.is_some_and(|b| b.contains(p))).cloned()
+    pub fn bar_under(&self, p: V2) -> Option<Arc<str>> {
+        self.open(|page| page.bar.is_some_and(|b| b.contains(p))).cloned()
     }
 
-    pub fn current(&self, now: f64) -> Option<Arc<str>> {
-        self.open(now, |_| true).cloned()
+    pub fn current(&self) -> Option<Arc<str>> {
+        self.open(|_| true).cloned()
     }
 
     /// Scrolls by rows. False if there is nothing left in that direction.
@@ -235,6 +237,16 @@ mod tests {
         rest(&mut r);
         assert_eq!(r.pages[&n].row(), 30.0);
         assert!(!r.scroll(&n, 3.0));
+    }
+
+    #[test]
+    fn only_text_of_the_last_frame_is_found() {
+        let (mut r, n) = reader(chunk(0, 50, 500));
+        r.pages.get_mut(&n).unwrap().seen = 7.0;
+        r.drawn = 7.0;
+        assert_eq!(r.current(), Some(n));
+        r.drawn = 7.1;
+        assert_eq!(r.current(), None);
     }
 
     #[test]

@@ -11,19 +11,18 @@ impl Map {
         if self.over_hud(p) {
             return false;
         }
-        let now = self.now;
-        let Some(path) = self.assets.reader.under(p, now) else { return false };
+        let Some(path) = self.assets.reader.under(p) else { return false };
         self.assets.reader.scroll(&path, rows)
     }
 
     /// The text file being read, wherever the pointer is.
     pub fn open_text(&self) -> Option<Arc<str>> {
-        self.assets.reader.current(self.now)
+        self.assets.reader.current()
     }
 
     /// Takes hold of a scroll bar.
     pub fn grab_bar(&mut self, p: V2) -> bool {
-        self.bar = if self.over_hud(p) { None } else { self.assets.reader.bar_under(p, self.now) };
+        self.bar = if self.over_hud(p) { None } else { self.assets.reader.bar_under(p) };
         self.drag_bar(p)
     }
 
