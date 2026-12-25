@@ -83,9 +83,6 @@ pub(super) fn create_windows() -> windows::core::Result<(HWND, HWND)> {
             inst,
             None,
         )?;
-        // Windows mutes notifications while a window covers the whole monitor, as a game does. This
-        // mark says that this one is no such window.
-        let _ = SetPropW(hwnd, w!("NonRudeHWND"), HANDLE(1 as _));
         let hud = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
             HUD_CLASS,
@@ -100,6 +97,11 @@ pub(super) fn create_windows() -> windows::core::Result<(HWND, HWND)> {
             inst,
             None,
         )?;
+        // Windows mutes notifications while a window covers the whole monitor, as a game does. This
+        // mark says that ours are no such windows. One without it is enough to mute them.
+        for h in [hwnd, hud] {
+            let _ = SetPropW(h, w!("NonRudeHWND"), HANDLE(1 as _));
+        }
         Ok((hwnd, hud))
     }
 }

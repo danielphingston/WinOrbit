@@ -37,7 +37,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Drop files on the map, `Ctrl+D`, `Ctrl+P` | Pin. `Del` unpins, `Ctrl+Z` / `Ctrl+Y` undo and redo |
 | `F12` | Frame timings |
 
-**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning, how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant), layouts, themes and the wallpaper.
+**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning, how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; windows smaller than 40% of the screen always switch instantly unless you turn that off), layouts, themes and the wallpaper.
 
 **Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then has buttons for notifications and quick settings. The tray icons are only on the taskbar. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
 

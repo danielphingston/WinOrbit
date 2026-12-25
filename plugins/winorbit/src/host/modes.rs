@@ -54,7 +54,8 @@ impl Host {
             self.came_from = self.map.world.window_preview(front).map(|_| front);
             self.map.fake_thumbs = false;
             self.map.hover = None;
-            let style = step.map(|_| self.map.cfg.alt_tab_style).filter(|s| *s != AltTabStyle::Fly);
+            let small = self.goes_instantly(front);
+            let style = step.map(|_| if small { AltTabStyle::Instant } else { self.map.cfg.alt_tab_style }).filter(|s| *s != AltTabStyle::Fly);
             let windows = Thing::Cluster("windows".into());
             if let Some((c, lz)) = style.and_then(|_| Some(self.map.framing_of(&windows, self.map.world.rect_of(&windows)?))) {
                 // Appears in place. A fade settles forward by a few percent, nothing more.
@@ -62,14 +63,15 @@ impl Host {
                 self.soft = fade;
                 self.fade = if fade { 0.0 } else { 1.0 };
                 self.map.cam.jump((c, if fade { lz - 0.04 } else { lz }));
+            } else if small {
+                self.soft = false;
+                self.fade = 1.0;
+                self.jump_home();
             } else if !matches!(was, Mode::Leaving { .. }) {
                 self.soft = false;
                 match self.window_camera(front, step.is_none()) {
                     Some((c, _)) => self.map.cam.jump(c),
-                    None => {
-                        self.map.cam.fly_home();
-                        while self.map.cam.step(0.1) {}
-                    }
+                    None => self.jump_home(),
                 }
                 self.fade = 0.0;
             }
@@ -137,6 +139,18 @@ impl Host {
         }
     }
 
+    fn jump_home(&mut self) {
+        self.map.cam.fly_home();
+        while self.map.cam.step(0.1) {}
+    }
+
+    /// Whether the camera leaves out the flight to or from this window: small ones would shrink
+    /// and grow the whole screen for little to see.
+    fn goes_instantly(&self, hwnd: isize) -> bool {
+        let win = self.map.world.window_preview(hwnd).filter(|_| self.map.cfg.small_instant);
+        win.is_some_and(|(_, w)| is_small(&w.rect, &self.mon))
+    }
+
     /// Camera for which a window's preview covers the window itself. With `dock`, the preview
     /// beside home is used if the window has one.
     fn window_camera(&self, hwnd: isize, dock: bool) -> Option<((V2, f64), Dive)> {
@@ -165,6 +179,7 @@ impl Host {
             self.map.cam.fly_home();
             return; // nothing to go to; the map is the desktop
         }
+        let style = if to.is_some_and(|h| self.goes_instantly(h)) { AltTabStyle::Instant } else { style };
         self.map.palette.close();
         self.map.menu.open = false;
         self.map.search();
@@ -196,8 +211,7 @@ impl Host {
             if self.shell {
                 self.mode = Mode::Docked;
                 self.map.fake_thumbs = true;
-                self.map.cam.fly_home();
-                while self.map.cam.step(0.1) {}
+                self.jump_home();
                 let _ = SetWindowPos(self.hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 self.dirty = true;
             } else {
@@ -225,5 +239,23 @@ impl Host {
             }
             self.moving = true;
         }
+    }
+}
+
+/// Clearly less than half of the monitor, so that a window snapped to one side is not small.
+fn is_small(win: &R, mon: &R) -> bool {
+    win.w * win.h < 0.4 * mon.w * mon.h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dialog_is_small_and_half_a_screen_is_not() {
+        let mon = R::new(0.0, 0.0, 2560.0, 1440.0);
+        assert!(is_small(&R::new(320.0, 214.0, 982.0, 696.0), &mon));
+        assert!(!is_small(&R::new(0.0, 24.0, 1280.0, 1376.0), &mon));
+        assert!(!is_small(&mon, &mon));
     }
 }

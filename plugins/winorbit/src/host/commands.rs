@@ -81,6 +81,10 @@ impl Host {
                 self.change(|cfg| cfg.win_key = on);
                 self.say(if on { "The Windows key opens home" } else { "The Windows key opens Start" });
             }
+            Command::SmallInstant { on } => {
+                self.change(|cfg| cfg.small_instant = on);
+                self.say(if on { "Small windows switch instantly" } else { "Small windows are animated like the others" });
+            }
             Command::ScrollOpens { on } => {
                 self.change(|cfg| cfg.scroll_opens = on);
                 self.say(if on { "One more scroll opens what fills the view" } else { "Scrolling no longer opens things" });

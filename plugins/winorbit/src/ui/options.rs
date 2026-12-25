@@ -29,6 +29,7 @@ impl Map {
             .map(|&s| run(s.label(), c.alt_tab_style == s, Command::AltTabStyle { style: s }))
             .collect();
         alt.push(Entry::Line);
+        alt.push(run("Small windows switch instantly", c.small_instant, Command::SmallInstant { on: !c.small_instant }));
         alt.push(run("Holding it keeps the map open", c.hold_to_stay, Command::HoldToStay { on: !c.hold_to_stay }));
         alt.push(run("Use WinOrbit for Alt+Tab", c.alt_tab, Command::AltTab { on: !c.alt_tab }));
         let admin = keys::installed();

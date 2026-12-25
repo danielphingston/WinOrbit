@@ -78,6 +78,8 @@ pub struct Config {
     pub win_key: bool,
     /// One more turn of the wheel on something that fills the view opens it.
     pub scroll_opens: bool,
+    /// Windows that take up little of the screen come and go without the camera flying.
+    pub small_instant: bool,
     /// Explorer's taskbar is off the screen while the map runs.
     pub hide_taskbar: bool,
     /// Holding Alt until the map has settled, without picking a window, keeps the map open.
@@ -113,6 +115,7 @@ impl Default for Config {
             alt_tab_style: AltTabStyle::default(),
             win_key: true,
             scroll_opens: true,
+            small_instant: true,
             hide_taskbar: false,
             hold_to_stay: true,
             motion: Motion::default(),

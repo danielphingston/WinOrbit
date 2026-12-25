@@ -50,6 +50,7 @@ pub enum Command {
     LivePreviews { on: bool },
     WinKey { on: bool },
     ScrollOpens { on: bool },
+    SmallInstant { on: bool },
     HideTaskbar { on: bool },
     #[serde(skip)]
     Panel { panel: Panel },
@@ -120,6 +121,8 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Windows key opens home: on", WinKey { on: true }, false);
     add("Windows key opens home: off", WinKey { on: false }, false);
     add("Scrolling into something opens it: on", ScrollOpens { on: true }, false);
+    add("Small windows switch instantly: on", SmallInstant { on: true }, false);
+    add("Small windows switch instantly: off", SmallInstant { on: false }, false);
     add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
     add("Windows taskbar: hide", HideTaskbar { on: true }, false);
     add("Windows taskbar: show", HideTaskbar { on: false }, false);
