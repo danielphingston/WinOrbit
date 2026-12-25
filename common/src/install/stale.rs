@@ -22,6 +22,7 @@ pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
         "rtaskmgr-win32" => vec![pf.join(r"rtaskmgr\rtaskmgr-win32.exe")],
         "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe")],
         "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
+        "winorbit" => vec![pf.join(r"winorbit\winorbit.exe")],
         "photoview" => vec![pf.join(r"photoview\photoview.exe")],
         "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
         "wintools" => vec![pf.join(r"wintools\wintools.exe")],

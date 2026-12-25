@@ -43,6 +43,21 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
     Ok(())
 }
 
+/// The map starts hidden at sign-in, so that the Win key and Alt+Tab find it running.
+pub(crate) fn wo_install() -> Result<(), String> {
+    tool_install("winorbit.exe", &wo_dir(), Some("WinOrbit"))?;
+    let exe = wo_dir().join("winorbit.exe");
+    run("reg", &["add", RUN_KEY, "/v", "WinOrbit", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", exe.display()), "/f"])?;
+    let _ = winrust_common::launch::executable_args(&exe, &["--background"]);
+    Ok(())
+}
+
+pub(crate) fn wo_uninstall() -> Result<(), String> {
+    let _ = run("reg", &["delete", RUN_KEY, "/v", "WinOrbit", "/f"]);
+    tool_remove("winorbit.exe", &wo_dir(), Some("WinOrbit"));
+    Ok(())
+}
+
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {

@@ -6,13 +6,13 @@ use std::path::PathBuf;
 /// Official signed releases base URL.
 pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
 
-/// Releases carry x64 exes only. A build for another CPU must not take them: the updater would replace its native programs
-/// with emulated ones. Such a build is updated by building a newer one and running it.
-pub const RELEASES_FIT_CPU: bool = cfg!(target_arch = "x86_64");
+/// This fork takes no released WinRust: the updater would replace its patched programs with the originals. It is updated by
+/// merging a release and building it. (In WinRust itself this says whether the releases fit the CPU.)
+pub const RELEASES_FIT_CPU: bool = false;
 
 /// What the update checks answer when `RELEASES_FIT_CPU` is false.
 pub fn no_release_for_cpu() -> String {
-    t!("Для ARM64 нет готовых выпусков: соберите новую версию из исходников.", "No ARM64 releases: build the newer version from source.", ja: "ARM64 版のリリースはありません。新しいバージョンはソースからビルドしてください。", pt: "Não há versões para ARM64: compile a versão mais nova a partir do código-fonte.", zh: "没有 ARM64 版本：请从源代码构建新版本。", cs: "Pro ARM64 nejsou vydání: sestavte novější verzi ze zdrojového kódu.", es: "No hay versiones para ARM64: compila la versión nueva desde el código fuente.", de: "Keine ARM64-Releases: Die neuere Version aus dem Quellcode erstellen.", fr: "Pas de version ARM64 : compilez la nouvelle version à partir du code source.", tr: "ARM64 sürümü yok: yeni sürümü kaynak koddan derleyin.", tw: "沒有 ARM64 版本：請從原始碼建置新版本。", ko: "ARM64 릴리스가 없습니다. 새 버전은 소스에서 빌드하세요.", uk: "Для ARM64 немає готових випусків: зберіть нову версію з вихідного коду.").into()
+    t!("Это сборка с WinOrbit: она обновляется только новой сборкой из исходников.", "This is the build with WinOrbit: it is updated only by building a newer one from source.").into()
 }
 
 /// Parses a version string like `v0.8.7` or `0.8.7` into numeric components.

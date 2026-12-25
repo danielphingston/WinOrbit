@@ -185,6 +185,18 @@ const PLUGINS: &[Plugin] = &[
         glyph: "\u{E765}", // keyboard
     },
     Plugin {
+        name: "winorbit",
+        title: Tr("WinOrbit", "WinOrbit", "WinOrbit", "WinOrbit", "WinOrbit"),
+        group: APPS,
+        desc: Tr("Масштабируемая карта сеанса: окна, программы, игры и закреплённое на одной поверхности.", "A zoomable map of the session: windows, apps, games and pins on one surface.", "A zoomable map of the session: windows, apps, games and pins on one surface.", "A zoomable map of the session: windows, apps, games and pins on one surface.", "A zoomable map of the session: windows, apps, games and pins on one surface."),
+        warn: Tr("Файл в Program Files, ярлык в меню Пуск и запуск при входе в систему. Alt+Tab открывает карту.", "A file in Program Files, a Start menu shortcut and a start at sign-in. Alt+Tab opens the map.", "A file in Program Files, a Start menu shortcut and a start at sign-in. Alt+Tab opens the map.", "A file in Program Files, a Start menu shortcut and a start at sign-in. Alt+Tab opens the map.", "A file in Program Files, a Start menu shortcut and a start at sign-in. Alt+Tab opens the map."),
+        installed: || wo_dir().join("winorbit.exe").is_file(),
+        actions: Some((wo_install, wo_uninstall)),
+        settings: false,
+        bulk: true,
+        glyph: "\u{E81E}", // map layers
+    },
+    Plugin {
         name: "rust-explorer-app",
         title: Tr("Файловый менеджер", "File manager", "ファイル マネージャー", "Gerenciador de arquivos", "文件管理器"),
         group: APPS,
