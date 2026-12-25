@@ -49,6 +49,7 @@ pub(crate) unsafe fn open_chosen() -> bool {
     }
     let Some((exe, args)) = chosen() else { return false };
     fly::close();
+    if crate::orbit::toggle(&exe) { return true; }
     AllowSetForegroundWindow(u32::MAX); // the bar got the press, the program's window has to come to the front (as in `open`)
     crate::shared::spawn(move || {
         // uninstalled since, or it did not start: our Start, so that the button never does nothing

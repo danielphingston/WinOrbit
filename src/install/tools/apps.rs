@@ -54,6 +54,9 @@ pub(crate) fn wo_install() -> Result<(), String> {
 
 pub(crate) fn wo_uninstall() -> Result<(), String> {
     let _ = run("reg", &["delete", RUN_KEY, "/v", "WinOrbit", "/f"]);
+    // its helper for administrator windows, which it installs itself into the same folder
+    let _ = crate::task::stop("WinOrbit keys");
+    let _ = crate::task::delete("WinOrbit keys");
     tool_remove("winorbit.exe", &wo_dir(), Some("WinOrbit"));
     Ok(())
 }

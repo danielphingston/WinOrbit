@@ -142,6 +142,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             let down = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;
             let bar = BAR.load(Relaxed) as HWND;
+            // the map's Alt+Tab (its Alt release passes too: SWITCHING stays off); a switcher of ours already open by a swipe goes on
+            if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && !SWITCHING.load(Relaxed) && crate::orbit::has_alt_tab() {
+                return CallNextHookEx(null_mut(), n, w, l);
+            }
             // Alt+Tab: our own switcher. Without explorer Windows only flips to the next window blindly, and a fullscreen
             // game often takes the focus straight back.
             if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {

@@ -214,7 +214,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     if !EXPLORER_UP.load(Relaxed) && k.vkCode == VK_TAB as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
             eat_win();
-            PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);
+            if !crate::orbit::overview() { PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0); }
         }
         return true;
     }
