@@ -6,6 +6,12 @@ use crate::ui::cards::Hit;
 use crate::ui::world::Thing;
 
 impl Map {
+    /// At home or on the way there, with no search open.
+    pub fn at_home(&self) -> bool {
+        let ((c, lz), (home, home_lz)) = (self.cam.destination(), self.cam.home());
+        !self.palette.open && (lz - home_lz).abs() < 0.05 && c.dist(home) * home_lz.exp() < 40.0 * self.s
+    }
+
     /// Where on screen the thing is now that the resting cursor was put on. Gliding to a view
     /// moves the map under the cursor, and further scrolling should still go to the same thing.
     pub fn aimed(&mut self, p: V2) -> V2 {

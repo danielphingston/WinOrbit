@@ -74,6 +74,8 @@ pub struct Config {
     /// Replace the system Alt+Tab with the map.
     pub alt_tab: bool,
     pub alt_tab_style: AltTabStyle,
+    /// The Win key on its own opens the map instead of Start.
+    pub win_key: bool,
     /// Holding Alt until the map has settled, without picking a window, keeps the map open.
     pub hold_to_stay: bool,
     pub motion: Motion,
@@ -105,6 +107,7 @@ impl Default for Config {
             view: View::Stellar,
             alt_tab: true,
             alt_tab_style: AltTabStyle::default(),
+            win_key: true,
             hold_to_stay: true,
             motion: Motion::default(),
             motion_speed: 1.0,

@@ -48,6 +48,7 @@ impl Map {
             crumbs: &mut self.crumbs,
             thumbs,
             fake_thumbs: self.fake_thumbs,
+            pictures: &self.pictures,
             alpha: dim,
         };
         p.hub(self.cam.to_screen(self.world.hub.get()), &self.clock);

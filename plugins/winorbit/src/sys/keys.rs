@@ -15,17 +15,19 @@ use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLE
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::shell::hidden;
-use super::{hook, wide};
+use super::hook::{self, Wanted};
+use super::wide;
 
 const TASK: &str = "WinOrbit keys";
 const ALT_TAB: PCWSTR = w!("WinOrbitAltTab");
-const WIN_KEY: PCWSTR = w!("WinOrbitWinKey");
+const WIN: PCWSTR = w!("WinOrbitWin");
+const WIN_TAB: PCWSTR = w!("WinOrbitWinTab");
 
 /// Tells the listener which gestures the map wants. Properties can be read across the
 /// elevation boundary, so this needs no channel that could be abused.
-pub fn publish(map: HWND, alt_tab: bool, win_key: bool) {
+pub fn publish(map: HWND, wanted: Wanted) {
     unsafe {
-        for (name, on) in [(ALT_TAB, alt_tab), (WIN_KEY, win_key)] {
+        for (name, on) in [(ALT_TAB, wanted.alt_tab), (WIN, wanted.win), (WIN_TAB, wanted.win_tab)] {
             let _ = SetPropW(map, name, HANDLE(if on { 1 } else { 2 } as _));
         }
     }
@@ -151,8 +153,9 @@ pub fn listen(class: PCWSTR) -> Result<(), String> {
         }
         let map = || FindWindowW(class, None).ok().filter(|h| !h.is_invalid());
         let Some(first) = map() else { return Ok(()) };
-        let wants = |h: HWND, name| GetPropW(h, name).0 as usize == 1;
-        hook::install(first, wants(first, ALT_TAB), wants(first, WIN_KEY));
+        let is = |h: HWND, name| GetPropW(h, name).0 as usize == 1;
+        let wants = |h| Wanted { alt_tab: is(h, ALT_TAB), win: is(h, WIN), win_tab: is(h, WIN_TAB) };
+        hook::install(first, wants(first));
         hook::hand_over_focus();
         let mut missing = 0;
         while missing < 5 {
@@ -160,7 +163,7 @@ pub fn listen(class: PCWSTR) -> Result<(), String> {
             match map() {
                 Some(h) => {
                     missing = 0;
-                    hook::retarget(h, wants(h, ALT_TAB), wants(h, WIN_KEY));
+                    hook::retarget(h, wants(h));
                 }
                 None => missing += 1,
             }

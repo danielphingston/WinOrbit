@@ -9,6 +9,8 @@ mod parts;
 mod plain;
 mod window;
 
+use std::collections::HashMap;
+
 use orbit_core::{Camera, Col, Theme, R};
 
 pub use contents::entry_spec;
@@ -50,6 +52,8 @@ pub struct Painter<'a> {
     pub thumbs: &'a mut Vec<ThumbReq>,
     /// Draw stand-ins instead of asking DWM for live previews.
     pub fake_thumbs: bool,
+    /// See [`super::map::Map::pictures`].
+    pub pictures: &'a HashMap<isize, bool>,
     /// Opacity applied to everything drawn.
     pub alpha: f64,
 }

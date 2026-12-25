@@ -20,22 +20,22 @@ pub(crate) unsafe fn has_alt_tab() -> bool {
     map().is_some_and(|h| GetPropW(h, wide("WinOrbitAltTab").as_ptr()) as usize == 1)
 }
 
-unsafe fn tell(msg: u32) -> bool {
+unsafe fn tell(msg: u32, w: WPARAM) -> bool {
     let Some(h) = map() else { return false };
     AllowSetForegroundWindow(u32::MAX); // the bar got the press, the map has to come to the front
-    PostMessageW(h, msg, 0, 0) != 0
+    PostMessageW(h, msg, w, 0) != 0
 }
 
 /// Win+Tab without Explorer. False: the bar's own window grid opens.
 pub(crate) unsafe fn overview() -> bool {
-    has_alt_tab() && tell(OVERVIEW)
+    has_alt_tab() && tell(OVERVIEW, 0)
 }
 
 /// Start, the Win key and the search button: the map is all three, so while it runs our Start stays closed.
 pub(crate) unsafe fn start() -> bool {
     if map().is_none() { return false; }
     fly::close();
-    tell(OPEN_OR_CLOSE)
+    tell(OPEN_OR_CLOSE, 1) // 1: from elsewhere on the map it first goes home
 }
 
 pub(crate) fn is_ours(exe: &str) -> bool {

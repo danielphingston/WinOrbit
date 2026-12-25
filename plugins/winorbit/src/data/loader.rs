@@ -59,6 +59,8 @@ pub enum Msg {
     Done(Result<String, String>),
     /// A wallpaper was chosen, or the dialog cancelled.
     Picture(Option<String>),
+    /// In which frame it was looked at, and whether each minimised window has a picture.
+    Pictures(u32, Vec<(isize, bool)>),
     /// Support for administrator windows was switched on or off, or failed to.
     AdminWindows(Result<String, String>),
 }

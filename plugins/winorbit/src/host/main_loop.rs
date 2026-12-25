@@ -107,6 +107,7 @@ impl Host {
         if self.map.next_change() == Some(0.0) {
             self.dirty = true;
         }
+        self.check_pictures();
         let live = self.mode == Mode::Shown && self.map.cfg.live_previews;
         self.awake.keep(self.map.src.windows.iter().filter(|w| live && !w.minimized).map(|w| w.hwnd));
     }
@@ -153,6 +154,7 @@ impl Host {
         self.g.begin(&mut self.main, bg)?;
         self.map.draw(&mut self.g, &mut want);
         self.g.end()?;
+        self.note_pictures(&want);
         let diving = match self.mode {
             Mode::Leaving { to } => to,
             _ => None,

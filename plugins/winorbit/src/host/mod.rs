@@ -8,6 +8,7 @@ mod keyboard;
 mod main_loop;
 mod message;
 mod modes;
+mod pictures;
 mod pointer;
 mod shell_keys;
 mod switching;
@@ -71,6 +72,10 @@ struct Host {
     rx: Receiver<Msg>,
     thumbs: Thumbs,
     awake: Awake,
+    /// Frames drawn so far.
+    frames: u32,
+    /// Pictures of minimised windows in the last frame that may turn out to be empty.
+    unseen: Vec<(isize, R)>,
     list: WindowList,
     mode: Mode,
     shell: bool,
@@ -153,8 +158,9 @@ impl Host {
         let out = loader.out.clone();
         let sampler = telemetry::spawn(visible.clone(), move |t| out.send(Msg::Telemetry(t)));
         let (cfg, note) = store::load();
-        keys::publish(hwnd, cfg.alt_tab, shell_mode);
-        hook::install(hwnd, cfg.alt_tab, shell_mode);
+        let wanted = config::wanted(&cfg, shell_mode);
+        keys::publish(hwnd, wanted);
+        hook::install(hwnd, wanted);
         let mut map = Map::new(cfg, store::themes(), loader, 64, 64, 1.0);
         if let Some(n) = note {
             map.say(n);
@@ -179,6 +185,8 @@ impl Host {
             rx,
             thumbs: Thumbs::new(hwnd),
             awake: Awake::start(),
+            frames: 0,
+            unseen: vec![],
             list: WindowList::default(),
             mode: Mode::Hidden,
             shell: shell_mode,

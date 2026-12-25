@@ -254,6 +254,7 @@ impl Map {
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
             run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
+            run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
             Entry::Line,
             item("Pin something…", Action::Type("pin ")),
             item("Show an app on the left…", Action::Type("left ")),

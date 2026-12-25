@@ -5,7 +5,7 @@ mod neighbour;
 mod state;
 mod view;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use orbit_core::theme::NamedTheme;
@@ -54,6 +54,8 @@ pub struct Map {
     pub now: f64,
     pub clock: (String, String),
     pub fake_thumbs: bool,
+    /// Whether a minimised window still has a picture, once that is known.
+    pub pictures: HashMap<isize, bool>,
     /// (avg ms, max ms, fps) when the frame counter is on.
     pub stats: Option<(f64, f64, f64)>,
     pub frame_ms: VecDeque<f64>,
@@ -88,6 +90,7 @@ impl Map {
             now: 0.0,
             clock: Default::default(),
             fake_thumbs: false,
+            pictures: HashMap::new(),
             stats: None,
             frame_ms: VecDeque::new(),
             cfg,

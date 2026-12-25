@@ -19,7 +19,7 @@ impl Host {
     pub(super) fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) {
         match m {
             WM_DATA => self.data_arrived(),
-            WM_TOGGLE => self.toggle(),
+            WM_TOGGLE => self.toggle(w.0 == 1),
             WM_ALTTAB => self.alt_tab(w.0 as isize as i32),
             WM_ALTTAB_END => self.alt_tab_end(w.0 == 1),
             WM_HOTKEY => {
@@ -79,6 +79,7 @@ impl Host {
                         self.summon(None);
                     }
                 }
+                Err(Msg::Pictures(frame, seen)) => self.pictures_seen(frame, seen),
                 Err(Msg::Done(r)) => self.say(r.unwrap_or_else(|e| e)),
                 Err(Msg::AdminWindows(r)) => {
                     self.refresh_options();
@@ -89,13 +90,23 @@ impl Host {
         }
     }
 
-    fn toggle(&mut self) {
+    /// Opens or closes the map. With `home` it first goes back there from anywhere else on it.
+    fn toggle(&mut self, home: bool) {
         // The elevated listener and our own hook can both report the same key press.
         if self.last_toggle.is_some_and(|t| t.elapsed().as_millis() < 60) {
             return;
         }
         self.last_toggle = Some(Instant::now());
         match self.mode {
+            Mode::Shown if home && !self.map.at_home() => {
+                self.map.palette.close();
+                self.map.menu.open = false;
+                self.map.search();
+                self.map.selected = None;
+                self.end_switching();
+                self.map.cam.fly_home();
+                self.moving = true;
+            }
             Mode::Shown => self.leave(self.came_from, true),
             _ => self.summon(None),
         }

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use orbit_core::R;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use super::h;
@@ -26,6 +27,7 @@ pub struct ThumbReq {
     pub alpha: f64,
     /// The second preview of a window, in its place beside home.
     pub dock: bool,
+    pub minimized: bool,
 }
 
 impl Thumbs {
@@ -80,6 +82,48 @@ impl Drop for Thumbs {
     }
 }
 
+/// Whether this part of the screen shows no more than a few plain colours.
+pub fn is_flat(r: R) -> bool {
+    let (w, h) = (r.w.max(1.0) as i32, r.h.max(1.0) as i32);
+    let mut px: Vec<u32> = vec![0; (w * h) as usize];
+    unsafe {
+        let screen = GetDC(None);
+        let (dc, bmp) = (CreateCompatibleDC(screen), CreateCompatibleBitmap(screen, w, h));
+        let old = SelectObject(dc, bmp);
+        let copied = BitBlt(dc, 0, 0, w, h, screen, r.x as i32, r.y as i32, SRCCOPY).is_ok();
+        SelectObject(dc, old);
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: h,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lines = GetDIBits(dc, bmp, 0, h as u32, Some(px.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+        let _ = DeleteObject(bmp);
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+        copied && lines == h && few_colours(&px)
+    }
+}
+
+fn few_colours(px: &[u32]) -> bool {
+    let mut seen: Vec<u32> = vec![];
+    for p in px {
+        if !seen.contains(p) {
+            seen.push(*p);
+            if seen.len() > 4 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn set(id: isize, state: Option<(RECT, u8)>) {
     let mut p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_VISIBLE, fVisible: FALSE, ..Default::default() };
     if let Some((rc, opacity)) = state {
@@ -90,5 +134,14 @@ fn set(id: isize, state: Option<(RECT, u8)>) {
     }
     unsafe {
         let _ = DwmUpdateThumbnailProperties(id, &p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_app_has_more_than_a_few_colours() {
+        assert!(super::few_colours(&[0; 500]) && super::few_colours(&[1, 2, 1, 3, 4, 2]));
+        assert!(!super::few_colours(&[1, 2, 3, 4, 5]));
     }
 }

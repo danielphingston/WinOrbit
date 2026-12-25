@@ -12,13 +12,15 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub const WM_ALTTAB: u32 = WM_APP + 1;
 /// wParam: 1 = switch to the selection, 0 = cancelled.
 pub const WM_ALTTAB_END: u32 = WM_APP + 2;
+/// wParam: 1 = the Win key, which first goes home when the map shows something else.
 pub const WM_TOGGLE: u32 = WM_APP + 3;
 /// Win+Tab while Explorer, which owns Task View, is not running.
 pub const WM_OVERVIEW: u32 = WM_APP + 4;
 
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 static ALT_TAB: AtomicBool = AtomicBool::new(true);
-static WIN_KEY: AtomicBool = AtomicBool::new(false);
+static WIN: AtomicBool = AtomicBool::new(false);
+static WIN_TAB: AtomicBool = AtomicBool::new(false);
 /// An Alt+Tab session is in progress.
 static SESSION: AtomicBool = AtomicBool::new(false);
 static HAND_OVER: AtomicBool = AtomicBool::new(false);
@@ -30,14 +32,17 @@ static TOGGLE_HELD: AtomicBool = AtomicBool::new(false);
 /// Unassigned virtual key used as a harmless "some key was pressed".
 const VK_NOP: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
-pub fn set_alt_tab(on: bool) {
-    ALT_TAB.store(on, Relaxed);
+/// The gestures the map wants; the others stay with Windows.
+#[derive(Clone, Copy)]
+pub struct Wanted {
+    pub alt_tab: bool,
+    /// Win pressed on its own.
+    pub win: bool,
+    pub win_tab: bool,
 }
 
-pub fn install(target: HWND, alt_tab: bool, win_key: bool) {
-    TARGET.store(target.0 as isize, Relaxed);
-    ALT_TAB.store(alt_tab, Relaxed);
-    WIN_KEY.store(win_key, Relaxed);
+pub fn install(target: HWND, wanted: Wanted) {
+    retarget(target, wanted);
     std::thread::Builder::new()
         .name("keyboard-hook".into())
         .spawn(|| unsafe {
@@ -50,10 +55,11 @@ pub fn install(target: HWND, alt_tab: bool, win_key: bool) {
 }
 
 /// Points an installed hook at a new map window with its settings.
-pub fn retarget(target: HWND, alt_tab: bool, win_key: bool) {
+pub fn retarget(target: HWND, wanted: Wanted) {
     TARGET.store(target.0 as isize, Relaxed);
-    ALT_TAB.store(alt_tab, Relaxed);
-    WIN_KEY.store(win_key, Relaxed);
+    ALT_TAB.store(wanted.alt_tab, Relaxed);
+    WIN.store(wanted.win, Relaxed);
+    WIN_TAB.store(wanted.win_tab, Relaxed);
 }
 
 /// For the elevated listener: the map is another process, which may not take the foreground
@@ -94,13 +100,24 @@ fn post(msg: u32, w: isize) {
 /// Injects a no-op key. It stops Windows from treating Alt/Win as pressed on its own (which
 /// would open a menu) and gives this process the right to change the foreground window.
 pub fn nudge() {
-    let key = |flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_NOP, dwFlags: flags, ..Default::default() } },
-    };
-    unsafe {
-        SendInput(&[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32);
-    }
+    send(&[(VK_NOP, KEYBD_EVENT_FLAGS(0)), (VK_NOP, KEYEVENTF_KEYUP)]);
+}
+
+/// Lets go of the Win key in place of the real release, which has to be swallowed: Windows
+/// opens Start on a release that directly follows the press.
+fn release_win(vk: VIRTUAL_KEY) -> bool {
+    send(&[(VK_NOP, KEYBD_EVENT_FLAGS(0)), (VK_NOP, KEYEVENTF_KEYUP), (vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)])
+}
+
+fn send(keys: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) -> bool {
+    let inputs: Vec<INPUT> = keys
+        .iter()
+        .map(|&(vk, flags)| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
+        })
+        .collect();
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize == inputs.len() }
 }
 
 unsafe extern "system" fn proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -118,6 +135,8 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     let held = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0 };
 
     if vk == VK_NOP {
+        // Ours or that of WinRust's bar, which then has dealt with this press.
+        WIN_ALONE.store(false, Relaxed);
         return false;
     }
     // Should the map ever get stuck, the keys go back to Windows.
@@ -125,25 +144,23 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         SESSION.store(false, Relaxed);
         return false;
     }
-    if WIN_KEY.load(Relaxed) {
-        if vk == VK_LWIN {
-            if down {
-                WIN_ALONE.store(true, Relaxed);
-            } else if WIN_ALONE.swap(false, Relaxed) {
-                nudge();
-                post(WM_TOGGLE, 0);
-            }
-        } else {
-            WIN_ALONE.store(false, Relaxed);
-            if vk == VK_TAB && held(VK_LWIN) && !alt {
-                if down && !OVERVIEW_HELD.swap(true, Relaxed) {
-                    post(WM_OVERVIEW, 0);
-                } else if !down {
-                    OVERVIEW_HELD.store(false, Relaxed);
-                }
-                return true;
-            }
+    if matches!(vk, VK_LWIN | VK_RWIN) {
+        if down {
+            WIN_ALONE.store(WIN.load(Relaxed), Relaxed);
+        } else if WIN_ALONE.swap(false, Relaxed) && release_win(vk) {
+            post(WM_TOGGLE, 1);
+            return true;
         }
+    } else {
+        WIN_ALONE.store(false, Relaxed);
+    }
+    if vk == VK_TAB && WIN_TAB.load(Relaxed) && held(VK_LWIN) && !alt {
+        if down && !OVERVIEW_HELD.swap(true, Relaxed) {
+            post(WM_OVERVIEW, 0);
+        } else if !down {
+            OVERVIEW_HELD.store(false, Relaxed);
+        }
+        return true;
     }
     if SESSION.load(Relaxed) {
         let step = match vk {
@@ -203,13 +220,6 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
 
 /// Win+Alt+Space, the PowerToys Command Palette shortcut.
 pub fn send_powertoys_hotkey() -> bool {
-    let key = |vk, up| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, ..Default::default() },
-        },
-    };
-    let keys = [(VK_LWIN, false), (VK_LMENU, false), (VK_SPACE, false), (VK_SPACE, true), (VK_LMENU, true), (VK_LWIN, true)]
-        .map(|(vk, up)| key(vk, up));
-    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) as usize == keys.len() }
+    let (down, up) = (KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP);
+    send(&[(VK_LWIN, down), (VK_LMENU, down), (VK_SPACE, down), (VK_SPACE, up), (VK_LMENU, up), (VK_LWIN, up)])
 }

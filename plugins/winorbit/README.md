@@ -14,6 +14,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced.
 | Input | Does |
 |---|---|
 | `Alt+Tab` | Shows all windows. Tab, Shift+Tab or arrows pick, releasing Alt switches, Esc cancels. Hold Alt without picking until the map settles and it stays open |
+| `Win` | Opens the map at home. On the map it goes back home first, then closes it. Options > Windows key opens home gives the key back to Start |
 | `` Alt+` `` or tray icon | Open or close the map |
 | Wheel | Zoom at the cursor. Zooming far enough into a window enters it |
 | `Shift`+wheel, `Page Up` / `Page Down` | Step to the neighbour at this depth, e.g. from one game shelf or game to the next |
@@ -69,7 +70,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 
 - Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
 - The map covers one monitor: the one you are working on.
-- Minimised windows show an icon instead of a live preview. Covered windows stay live (Options > Live window previews), except those behind the window of an administrator program. That makes apps draw that would otherwise rest, but only while the map is open.
+- Minimised windows show their last picture, or an icon if the program gives that up (Steam does). Covered windows stay live (Options > Live window previews), except those behind the window of an administrator program. That makes apps draw that would otherwise rest, but only while the map is open.
 
 ## How it works
 

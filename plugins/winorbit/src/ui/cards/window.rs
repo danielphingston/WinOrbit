@@ -52,24 +52,23 @@ impl Painter<'_> {
             let w = self.g.text(&label, Font::Mono, px * 0.82, right, y - px * 0.54, live.w * 0.4, Align::Right, c);
             right -= w + px;
         }
+        if win.minimized && live.w > 150.0 * s {
+            let c = self.c(self.t.muted, 1.0);
+            right -= self.g.text("minimised", Font::Body, px * 0.86, right, y - px * 0.58, live.w * 0.3, Align::Right, c) + px;
+        }
         let x = live.x + isz * 1.3;
         let c = self.c(if on { self.t.text } else { self.t.text2 }, 1.0);
         self.g.text(&win.title, if on { Font::Bold } else { Font::Body }, px, x, y - px * 0.68, right - x, Align::Left, c);
 
-        if self.fake_thumbs || win.minimized {
+        if self.fake_thumbs || (win.minimized && self.pictures.get(&win.hwnd) == Some(&false)) {
             let c = self.c(self.t.card_hi, 1.0);
             self.g.fill(&live, 0.0, c);
             let i = live.w.min(live.h) * 0.3;
             self.icon(spec.icon.as_ref(), &R::centered(live.center(), i, i), 0.9, &win.app);
-            if win.minimized {
-                let px = (live.h * 0.07).min(16.0 * s);
-                let c = self.c(self.t.muted, 1.0);
-                self.g.text("minimised", Font::Body, px, live.center().x, live.center().y + i * 0.7, live.w, Align::Center, c);
-            }
         } else {
             let c = self.c(self.t.card, 1.0);
             self.g.fill(&live, 0.0, c);
-            self.thumbs.push(ThumbReq { hwnd: win.hwnd, rect: live, alpha: self.alpha, dock });
+            self.thumbs.push(ThumbReq { hwnd: win.hwnd, rect: live, alpha: self.alpha, dock, minimized: win.minimized });
         }
     }
 }

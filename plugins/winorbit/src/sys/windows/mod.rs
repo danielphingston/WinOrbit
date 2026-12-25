@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{from_wide, wide};
 pub use awake::Awake;
-pub use thumbs::{ThumbReq, Thumbs};
+pub use thumbs::{is_flat, ThumbReq, Thumbs};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Win {

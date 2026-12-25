@@ -79,6 +79,7 @@ impl Map {
         if self.src.windows == w {
             return false;
         }
+        self.pictures.retain(|h, _| w.iter().any(|w| w.hwnd == *h && w.minimized));
         self.src.windows = w;
         self.resync();
         true

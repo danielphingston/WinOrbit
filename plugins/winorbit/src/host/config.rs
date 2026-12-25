@@ -43,8 +43,9 @@ impl Host {
     fn config_changed(&mut self) {
         self.map.apply_theme();
         self.map.resync();
-        hook::set_alt_tab(self.map.cfg.alt_tab);
-        keys::publish(self.hwnd, self.map.cfg.alt_tab, self.shell);
+        let wanted = wanted(&self.map.cfg, self.shell);
+        hook::retarget(self.hwnd, wanted);
+        keys::publish(self.hwnd, wanted);
         // Said later: the caller has its own message, which would replace this one.
         self.save_error = store::save(&self.map.cfg).err();
         self.moving = true;
@@ -93,6 +94,11 @@ impl Host {
             self.say("Unpinned. Ctrl+Z to undo");
         }
     }
+}
+
+/// As the shell the map also stands in for what Explorer's keys open.
+pub(super) fn wanted(cfg: &Config, shell: bool) -> hook::Wanted {
+    hook::Wanted { alt_tab: cfg.alt_tab, win: cfg.win_key || shell, win_tab: shell }
 }
 
 /// A multiplier after one more step, within its limits. Lands on exactly 1 on the way.
