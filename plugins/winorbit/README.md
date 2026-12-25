@@ -75,7 +75,7 @@ Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, 
 
 ## Limits
 
-- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. It also brings the window you pick to the front, which an administrator window refuses to normal programs. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
+- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. So a small listener in Program Files runs with administrator rights and passes on only those gestures. It also brings the window you pick to the front and closes administrator windows from the map, which Windows refuses to normal programs. The installer sets it up by default. Without the installer, turn on Options > Alt+Tab > Work over administrator windows and approve it once. The map itself, and everything it launches, keeps your normal rights.
 - The map covers one monitor: the one you are working on.
 - Minimised windows show their last picture, or an icon if the program gives that up (Steam does). Covered windows stay live (Options > Live window previews), except those behind the window of an administrator program. That makes apps draw that would otherwise rest, but only while the map is open.
 

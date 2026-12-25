@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use orbit_core::R;
 use windows::core::PWSTR;
+use super::keys;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -209,18 +210,26 @@ fn file_description(exe: &str) -> Option<String> {
     }
 }
 
+/// Whether Windows keeps our messages from this window, as it runs with administrator rights.
+fn out_of_reach(win: HWND) -> bool {
+    unsafe { IsWindow(win).as_bool() && PostMessageW(win, WM_NULL, WPARAM(0), LPARAM(0)).is_err() }
+}
+
 /// Brings a window to the front.
 pub fn activate(raw: isize) {
     unsafe {
         if IsIconic(h(raw)).as_bool() {
+            if out_of_reach(h(raw)) && keys::bring(h(raw)) {
+                return;
+            }
             let _ = ShowWindowAsync(h(raw), SW_RESTORE);
         }
     }
     to_front(h(raw));
 }
 
-pub fn close(raw: isize) {
-    unsafe {
-        let _ = PostMessageW(h(raw), WM_CLOSE, WPARAM(0), LPARAM(0));
-    }
+/// Asks a window to close. False if it is an administrator's and our key listener is off.
+pub fn close(raw: isize) -> bool {
+    let sent = unsafe { PostMessageW(h(raw), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok();
+    sent || !out_of_reach(h(raw)) || keys::close(h(raw))
 }

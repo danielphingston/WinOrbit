@@ -3,8 +3,8 @@
 //! Windows hides keystrokes in elevated windows from normal programs. Instead of running the
 //! whole map as administrator, which would hand those rights to everything it launches, a copy
 //! of this program does nothing but listen for the gestures with elevated rights and passes
-//! them on. It also brings the window picked on the map to the front, which an administrator
-//! window refuses to normal programs. A scheduled task starts it without a prompt. The copy sits in Program Files, where
+//! them on. It also brings the window picked on the map to the front, and closes one, where
+//! an administrator window refuses that to normal programs. A scheduled task starts it without a prompt. The copy sits in Program Files, where
 //! no normal program can swap it for something else.
 use std::path::PathBuf;
 use std::{env, fs};
@@ -146,25 +146,48 @@ fn task(user: &str, exe: &str) -> String {
 }
 
 const DESK: PCWSTR = w!("WinOrbitKeys");
-/// lParam: a window that should get the foreground. All that the map can ask of the listener.
-const WM_BRING: u32 = WM_APP + 1;
+/// lParam: a window. wParam: [`BRING`] or [`CLOSE`]. All that the map can ask of the listener.
+const WM_DO: u32 = WM_APP + 1;
+const BRING: usize = 0;
+const CLOSE: usize = 1;
 
 /// Asks the listener to bring a window to the front, which an administrator window in front
 /// refuses to us. False if it is not running.
 pub fn bring(win: HWND) -> bool {
+    ask(BRING, win)
+}
+
+/// The same for closing an administrator window.
+pub fn close(win: HWND) -> bool {
+    ask(CLOSE, win)
+}
+
+fn ask(what: usize, win: HWND) -> bool {
     unsafe {
         let desk = FindWindowExW(HWND_MESSAGE, None, DESK, None);
-        desk.is_ok_and(|d| !d.is_invalid() && PostMessageW(d, WM_BRING, WPARAM(0), LPARAM(win.0 as isize)).is_ok())
+        desk.is_ok_and(|d| !d.is_invalid() && PostMessageW(d, WM_DO, WPARAM(what), LPARAM(win.0 as isize)).is_ok())
     }
 }
 
-/// The window that takes [`WM_BRING`].
+/// The window that takes [`WM_DO`].
 unsafe fn desk() -> Result<HWND, String> {
     unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-        if m == WM_BRING {
+        if m == WM_DO {
             let win = HWND(l.0 as _);
-            if IsWindow(win).as_bool() {
-                super::windows::take(win, true);
+            // Any program can send this, so windows are closed only while the map is in use.
+            let map_in_front = || FindWindowW(crate::host::CLASS, None).is_ok_and(|map| map == GetForegroundWindow());
+            match w.0 {
+                _ if !IsWindow(win).as_bool() => {}
+                BRING => {
+                    if IsIconic(win).as_bool() {
+                        let _ = ShowWindowAsync(win, SW_RESTORE);
+                    }
+                    super::windows::take(win, true);
+                }
+                CLOSE if map_in_front() => {
+                    let _ = PostMessageW(win, WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+                _ => {}
             }
             return LRESULT(0);
         }
@@ -174,7 +197,7 @@ unsafe fn desk() -> Result<HWND, String> {
     RegisterClassW(&class);
     let h = CreateWindowExW(WINDOW_EX_STYLE(0), DESK, None, WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, None, None);
     let h = h.map_err(|e| e.message())?;
-    ChangeWindowMessageFilterEx(h, WM_BRING, MSGFLT_ALLOW, None).map_err(|e| e.message())?;
+    ChangeWindowMessageFilterEx(h, WM_DO, MSGFLT_ALLOW, None).map_err(|e| e.message())?;
     Ok(h)
 }
 

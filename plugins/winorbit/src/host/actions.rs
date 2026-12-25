@@ -33,7 +33,9 @@ impl Host {
             Action::Primary(t) => self.primary(t),
             Action::Open(t) => self.open(t),
             Action::Close(h) => {
-                wins::close(h);
+                if !wins::close(h) {
+                    self.say("It runs as administrator. Turn on Options > Alt+Tab > Work over administrator windows");
+                }
                 self.last_poll = Instant::now() - std::time::Duration::from_millis(350);
             }
             Action::Terminal(dir) => {
