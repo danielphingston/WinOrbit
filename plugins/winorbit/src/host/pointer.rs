@@ -115,6 +115,22 @@ impl Host {
         }
     }
 
+    /// Another window took the mouse, so the release of a drag will never arrive.
+    pub(super) fn capture_lost(&mut self) {
+        // Our own release is reported too, and by the time that is handled a new press may
+        // already hold the mouse again.
+        if unsafe { GetCapture() } == self.hwnd {
+            return;
+        }
+        let Some(pr) = self.press.take() else { return };
+        if self.map.holding() {
+            self.map.drop_block(false); // put back, as Esc does
+        } else if pr.dragging {
+            self.map.cam.end_drag(pr.when.elapsed().as_secs_f64());
+        }
+        self.moving = true;
+    }
+
     pub(super) fn double_click(&mut self) {
         // The first click already started flying, so the cursor may be over something
         // else by now. The double-click still means the thing that was clicked.

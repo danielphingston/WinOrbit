@@ -1,5 +1,5 @@
 //! Keyboard input: shortcuts, moving the highlight, and typing into the search.
-use orbit_core::{Command, View, R};
+use orbit_core::{typed, Command, View, R};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HGLOBAL;
 use windows::Win32::System::DataExchange::*;
@@ -179,7 +179,7 @@ impl Host {
     }
 
     pub(super) fn char(&mut self, c: u16) {
-        let Some(ch) = char::from_u32(c as u32) else { return };
+        let Some(ch) = typed::character(&mut self.high_half, c) else { return };
         self.dirty = true;
         if self.map.menu.open {
             // Typing goes on to the search; Enter, Esc and Backspace were for the menu.

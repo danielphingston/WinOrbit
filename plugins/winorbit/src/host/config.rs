@@ -40,9 +40,8 @@ impl Host {
         self.map.resync();
         hook::set_alt_tab(self.map.cfg.alt_tab);
         keys::publish(self.hwnd, self.map.cfg.alt_tab, self.shell);
-        if let Err(e) = store::save(&self.map.cfg) {
-            self.say(e);
-        }
+        // Said later: the caller has its own message, which would replace this one.
+        self.save_error = store::save(&self.map.cfg).err();
         self.moving = true;
     }
 

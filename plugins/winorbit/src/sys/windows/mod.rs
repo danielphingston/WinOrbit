@@ -34,7 +34,8 @@ fn h(raw: isize) -> HWND {
 /// Caches the per-process lookups, which are the expensive part of listing windows.
 #[derive(Default)]
 pub struct WindowList {
-    apps: HashMap<u32, (Arc<str>, Arc<str>)>,
+    /// By window and process: Windows reuses process ids, so one alone can name a closed app.
+    apps: HashMap<(isize, u32), (Arc<str>, Arc<str>)>,
 }
 
 impl WindowList {
@@ -48,10 +49,9 @@ impl WindowList {
         unsafe {
             let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize));
         }
-        let out: Vec<Win> = all.into_iter().filter_map(|h| self.describe(h)).collect();
-        if self.apps.len() > 400 {
-            self.apps.clear();
-        }
+        let out: Vec<Win> = all.iter().filter_map(|&h| self.describe(h)).collect();
+        // Hidden windows keep their entry, so that showing one again costs nothing.
+        self.apps.retain(|&(window, _), _| all.contains(&h(window)));
         out
     }
 
@@ -90,7 +90,8 @@ impl WindowList {
     }
 
     fn app_of(&mut self, hwnd: HWND, pid: u32) -> (Arc<str>, Arc<str>) {
-        if let Some(a) = self.apps.get(&pid) {
+        let key = (hwnd.0 as isize, pid);
+        if let Some(a) = self.apps.get(&key) {
             return a.clone();
         }
         let exe = exe_path(pid).unwrap_or_default();
@@ -118,7 +119,7 @@ impl WindowList {
         let stem = exe.rsplit('\\').next().unwrap_or("").trim_end_matches(".exe");
         let name = file_description(&exe).unwrap_or_else(|| stem.to_string());
         let v: (Arc<str>, Arc<str>) = (name.into(), exe.into());
-        self.apps.insert(pid, v.clone());
+        self.apps.insert(key, v.clone());
         v
     }
 }

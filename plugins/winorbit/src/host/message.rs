@@ -8,11 +8,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 use windows::Win32::UI::Shell::HDROP;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::{Host, Mode};
+use super::{hangs, Host, Mode};
 use crate::data::loader::{Msg, WM_DATA};
 use crate::sys::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
 use crate::sys::shellkeys;
-use crate::sys::tray::{Tray, WM_TRAY};
+use crate::sys::tray::WM_TRAY;
 use crate::ui::world::Thing;
 
 impl Host {
@@ -30,7 +30,7 @@ impl Host {
             WM_OVERVIEW => self.overview(),
             WM_TRAY => match l.0 as u32 {
                 WM_LBUTTONUP => self.summon(None),
-                WM_RBUTTONUP => self.quit |= self.tray.as_ref().is_some_and(Tray::menu),
+                WM_RBUTTONUP => self.quit |= self.tray.as_ref().is_some_and(|t| hangs::waiting(|| t.menu())),
                 _ => {}
             },
             WM_ACTIVATE => self.activated(w.0 & 0xFFFF != 0),
@@ -41,6 +41,7 @@ impl Host {
                 }
             }
             WM_DROPFILES => self.dropped(HDROP(w.0 as _)),
+            WM_CAPTURECHANGED => self.capture_lost(),
             _ if self.mode != Mode::Shown => {}
             _ => self.input(m, w, l),
         }

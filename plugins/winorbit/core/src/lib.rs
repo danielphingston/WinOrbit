@@ -6,6 +6,7 @@ pub mod geom;
 pub mod layout;
 pub mod search;
 pub mod theme;
+pub mod typed;
 pub mod vdf;
 
 pub use camera::Camera;

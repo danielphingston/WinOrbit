@@ -10,6 +10,14 @@ pub(super) static BUSY: AtomicU32 = AtomicU32::new(0);
 /// Turns of the main loop so far.
 pub(super) static TURNS: AtomicU32 = AtomicU32::new(0);
 
+/// Runs a modal loop, such as a menu, in which the main loop waits for the user.
+pub(super) fn waiting<T>(modal: impl FnOnce() -> T) -> T {
+    let busy = BUSY.swap(0, Relaxed);
+    let out = modal();
+    BUSY.store(busy, Relaxed);
+    out
+}
+
 /// Notes in the log where the map is stuck. As the shell it then ends itself, so that the
 /// watchdog starts a fresh one.
 pub(super) fn watch_for_hangs(shell: bool) {

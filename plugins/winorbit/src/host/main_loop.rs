@@ -72,6 +72,10 @@ impl Host {
 
     /// Housekeeping that is due regardless of drawing.
     fn tick(&mut self) {
+        if let Some(e) = self.save_error.take() {
+            self.say(e);
+            self.dirty = true;
+        }
         if self.check_focus.is_some_and(|t| Instant::now() >= t) {
             self.check_focus = None;
             self.focus_moved();

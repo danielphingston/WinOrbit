@@ -96,8 +96,12 @@ struct Host {
     /// What the HUD surface currently shows, see [`Map::hud_state`].
     hud_shown: Option<u64>,
     press: Option<Press>,
+    /// First half of a typed character that comes in two.
+    high_half: Option<u16>,
     mouse: V2,
     last_click: Option<(Thing, f64)>,
+    /// Why the last change could not be saved, until it has been shown.
+    save_error: Option<String>,
     undo: Vec<Config>,
     redo: Vec<Config>,
     dirty: bool,
@@ -192,8 +196,10 @@ impl Host {
             fade: 0.0,
             hud_shown: None,
             press: None,
+            high_half: None,
             mouse: V2::default(),
             last_click: None,
+            save_error: None,
             undo: vec![],
             redo: vec![],
             dirty: false,
