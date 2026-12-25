@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "winorbit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "orbit-core",
  "serde_json",
