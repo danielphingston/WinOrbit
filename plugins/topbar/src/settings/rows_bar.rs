@@ -40,7 +40,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             st::set_autohide_mode(m); // the reserved strip comes or goes with it
             relook(true);
         }),
-        toggle(t!("Без панели, пока работает WinOrbit", "No bar while WinOrbit runs"), crate::opt(Opt::BarWithOrbit) == 0, || flip(Opt::BarWithOrbit)),
+        toggle(t!("Без панели, пока работает WinOrbit", "No bar while WinOrbit runs", tw: "WinOrbit 執行時不顯示工作列"), crate::opt(Opt::BarWithOrbit) == 0, || flip(Opt::BarWithOrbit)),
     ];
     if crate::vert() {
         rows.insert(2, toggle(t!("Заголовки окон на боковой панели", "Window titles on the side bar", ja: "サイドバーにウィンドウのタイトルを表示", pt: "Títulos das janelas na barra lateral", zh: "侧边任务栏显示窗口标题", es: "Títulos de las ventanas en la barra lateral", de: "Fenstertitel in der seitlichen Leiste", fr: "Titres des fenêtres sur la barre latérale", tr: "Yan çubukta pencere başlıkları", tw: "側邊工作列顯示視窗標題", ko: "세로 작업 표시줄에 창 제목 표시", uk: "Заголовки вікон на бічній панелі"), crate::opt(Opt::SideTitles) != 0, || {
@@ -245,7 +245,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
                 } else if let Some(exe) = unsafe { pick_file(WIN.get(), false, "*.exe\0*.exe\0", "exe", "") } {
                     crate::start_program::choose(&exe);
                 }
-            }).hint(program.map(|(exe, args)| format!("{exe} {args}")).unwrap_or_else(|| t!("пока работает WinOrbit, вместо Пуска открывается он", "while WinOrbit runs, it opens instead of Start").to_string())),
+            }).hint(program.map(|(exe, args)| format!("{exe} {args}")).unwrap_or_else(|| t!("пока работает WinOrbit, вместо Пуска открывается он", "while WinOrbit runs, it opens instead of Start", tw: "WinOrbit 執行時，會開啟它而不是開始功能表").to_string())),
         choice(t!("Win+I открывает", "Win+I opens", ja: "Win+I で開くもの", pt: "Win+I abre", zh: "Win+I 打开", es: "Win+I abre", de: "Win+I öffnet", fr: "Win+I ouvre", tw: "按下 Win+I 時開啟", uk: "Win+I відкриває"),
             &[(false, t!("Параметры WinRust", "WinRust Settings", tw: "WinRust 設定", uk: "Параметри WinRust", es: "Configuración de WinRust").to_string()), (true, t!("Параметры Windows", "Windows Settings", ja: "Windows の設定", pt: "Configurações do Windows", zh: "Windows 设置", es: "Configuración de Windows", de: "Windows-Einstellungen", fr: "Paramètres Windows", tw: "Windows 設定", uk: "Параметри Windows").to_string())],
             winrust_common::settings::native(), winrust_common::settings::set_native),

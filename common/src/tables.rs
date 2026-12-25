@@ -608,6 +608,9 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             "WinRust Disk Management" => "WinRust 磁碟管理",
             "WinRust Player" => "WinRust 媒體播放器",
             "WinRust Notifications" => "WinRust 通知",
+            "WinOrbit" => "WinOrbit",
+            "A zoomable map of the session: windows, apps, games and pins on one surface." => "可縮放的工作階段地圖：視窗、應用程式、遊戲和釘選項目都在同一個畫面上。",
+            "A file in Program Files, a Start menu shortcut and a start at sign-in. Alt+Tab opens the map; a small helper with administrator rights does that over administrator windows." => "Program Files 中的一個檔案、一個開始功能表捷徑，並在登入時啟動。Alt+Tab 會開啟地圖；在系統管理員視窗上，則由具有系統管理員權限的小型輔助程式負責。",
             _ => return None,
         },
         Lang::Ja => match en {

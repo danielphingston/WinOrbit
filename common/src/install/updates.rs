@@ -12,7 +12,7 @@ pub const RELEASES_FIT_CPU: bool = false;
 
 /// What the update checks answer when `RELEASES_FIT_CPU` is false.
 pub fn no_release_for_cpu() -> String {
-    t!("Это сборка с WinOrbit: она обновляется только новой сборкой из исходников.", "This is the build with WinOrbit: it is updated only by building a newer one from source.").into()
+    t!("Это сборка с WinOrbit: она обновляется только новой сборкой из исходников.", "This is the build with WinOrbit: it is updated only by building a newer one from source.", tw: "這是包含 WinOrbit 的版本：只能從原始碼建置新版本來更新。").into()
 }
 
 /// Parses a version string like `v0.8.7` or `0.8.7` into numeric components.

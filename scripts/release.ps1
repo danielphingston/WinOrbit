@@ -26,6 +26,11 @@ try {
     Push-Location plugins\winorbit
     try { cargo update --workspace --offline } finally { Pop-Location } # its own entry in Cargo.lock
     if ($LASTEXITCODE) { throw 'cargo update failed' }
+    # what GitHub checks first
+    foreach ($check in 'check-zh-tw.py', 'check-adr-lines.py') {
+        python -X utf8 "$PSScriptRoot\$check"
+        if ($LASTEXITCODE) { throw "$check failed" }
+    }
     & "$PSScriptRoot\check.ps1"
     if ($LASTEXITCODE) { throw 'the checks failed' }
 } catch {
