@@ -4,7 +4,7 @@ One continuous, zoomable map of your PC: live windows, pinned places, apps, game
 
 [![WinOrbit gliding between windows with Alt+Tab, zooming into folders and scrolling a text file](docs/winorbit-demo.webp)](docs/winorbit-demo.mp4)
 
-[Watch the whole tour](docs/winorbit-demo.mp4) (46 seconds). WinOrbit drew every frame; the windows, files and games in it are made up.
+[Watch the whole tour](https://github.com/user-attachments/assets/f91cf8ff-3cfa-427b-a4ac-fbf8b0d70de0) (46 seconds). WinOrbit drew every frame; the windows, files and games in it are made up.
 
 Built on **[WinRust](https://github.com/HuhDept/WinRust)**, native Windows tools in Rust by its authors and [contributors](CONTRIBUTORS.md). WinRust is the core: its installer sets WinOrbit up, and its taskbar, File Explorer, search and Task Manager are here to install next to the map if you want them. This is a separate fork. The WinRust project does not maintain it, so please report problems with it here and not there. WinRust's own README is [README.winrust.md](README.winrust.md).
 
