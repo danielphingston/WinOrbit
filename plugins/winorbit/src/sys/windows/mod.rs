@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use orbit_core::R;
-use windows::core::PWSTR;
+use windows::core::{w, PWSTR};
 use super::keys;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -212,7 +212,11 @@ fn file_description(exe: &str) -> Option<String> {
 
 /// Whether Windows keeps our messages from this window, as it runs with administrator rights.
 fn out_of_reach(win: HWND) -> bool {
-    unsafe { IsWindow(win).as_bool() && PostMessageW(win, WM_NULL, WPARAM(0), LPARAM(0)).is_err() }
+    // A message nobody knows. Those of Windows itself are no test: some get through.
+    unsafe {
+        let probe = RegisterWindowMessageW(w!("WinOrbitReach"));
+        IsWindow(win).as_bool() && PostMessageW(win, probe, WPARAM(0), LPARAM(0)).is_err()
+    }
 }
 
 /// Brings a window to the front.
