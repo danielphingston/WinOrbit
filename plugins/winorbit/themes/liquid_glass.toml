@@ -1,0 +1,36 @@
+name = "Liquid Glass"
+id = "liquid_glass"
+description = "Translucent cyan-indigo frosted aesthetic inspired by WinRust Oxid"
+
+[colors]
+bg_primary = "#080D1A"
+bg_grid = "#152038"
+ring_stroke = "#243B64"
+card_bg = "#101B33"
+card_bg_focused = "#162647"
+card_border = "#2E4A7D"
+card_border_focused = "#5CE1E6"
+text_primary = "#F0F6FF"
+text_secondary = "#9CB4D8"
+text_muted = "#5A7399"
+accent_primary = "#5CE1E6"
+accent_secondary = "#A78BFA"
+accent_tertiary = "#38BDF8"
+edge_default = "#2A4370"
+edge_active = "#5CE1E6"
+status_ok = "#4ADE80"
+status_warn = "#FACC15"
+status_err = "#FB7185"
+
+[metrics]
+card_rounding = 12.0
+border_width = 1.2
+focused_border_width = 2.0
+ring_width = 1.2
+grid_spacing = 64.0
+glass_opacity = 0.82
+spring_stiffness = 10.0
+spring_damping = 0.80
+show_starfield = true
+show_grid = false
+monospace_hud = false

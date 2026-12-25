@@ -1,0 +1,36 @@
+name = "Helios HUD"
+id = "helios"
+description = "Dark orbital cockpit inspired by HELIOS Semantic Codex"
+
+[colors]
+bg_primary = "#090A0D"
+bg_grid = "#181B22"
+ring_stroke = "#262B36"
+card_bg = "#111319"
+card_bg_focused = "#171A23"
+card_border = "#2A303E"
+card_border_focused = "#FF9E3B"
+text_primary = "#EAECEF"
+text_secondary = "#9AA3B2"
+text_muted = "#5B6475"
+accent_primary = "#FF9E3B"
+accent_secondary = "#E05263"
+accent_tertiary = "#38BDF8"
+edge_default = "#323A4A"
+edge_active = "#FF9E3B"
+status_ok = "#34D399"
+status_warn = "#FBBF24"
+status_err = "#F87171"
+
+[metrics]
+card_rounding = 4.0
+border_width = 1.0
+focused_border_width = 1.6
+ring_width = 1.0
+grid_spacing = 48.0
+glass_opacity = 0.94
+spring_stiffness = 12.0
+spring_damping = 0.85
+show_starfield = true
+show_grid = true
+monospace_hud = true

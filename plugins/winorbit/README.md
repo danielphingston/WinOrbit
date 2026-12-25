@@ -1,0 +1,88 @@
+# WinOrbit
+
+One continuous, zoomable map of your PC: live windows, pinned places, apps, games, recent files and the state of the machine. There are no pages. You zoom from the whole desktop into a folder, into a file, into its text, and every step in between is drawn.
+
+## Run
+
+```powershell
+cargo build --release
+.\target\release\winorbit.exe
+```
+
+It lives in the tray and runs next to Explorer. Nothing is replaced.
+
+| Input | Does |
+|---|---|
+| `Alt+Tab` | Shows all windows. Tab, Shift+Tab or arrows pick, releasing Alt switches, Esc cancels. Hold Alt without picking until the map settles and it stays open |
+| `` Alt+` `` or tray icon | Open or close the map |
+| Wheel | Zoom at the cursor. Zooming far enough into a window enters it |
+| `Shift`+wheel, `Page Up` / `Page Down` | Step to the neighbour at this depth, e.g. from one game shelf or game to the next |
+| Drag | Pan, with momentum |
+| Drag a block's title | Move the block |
+| Drag a block's edge or corner | Resize it. The clock resizes by its rim. While moving or resizing, hold `Shift` to snap to other blocks and a grid, Esc puts it back |
+| Right-click a block | Larger, Smaller, reset its size and position |
+| Click / double-click | Go to it / open it |
+| Right-click a card | Pin, group, show on the left or right, close, use a picture as wallpaper |
+| Right-click the background, Backspace, Esc | One level out (Esc at the top closes the map) |
+| Middle-click | Close a window |
+| Arrows, Enter | Move the highlight, go to it, open it |
+| Just type, or `Ctrl+K` | Search windows, apps, games, files and commands |
+| `1` `2` `3` | Stellar, Matrix, Spectra layouts |
+| `Tab` | Next theme |
+| `Ctrl+E`, `Ctrl+I` | File Explorer, Windows Settings |
+| Drop files on the map, `Ctrl+D`, `Ctrl+P` | Pin. `Del` unpins, `Ctrl+Z` / `Ctrl+Y` undo and redo |
+| `F12` | Frame timings |
+
+**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning, how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant), layouts, themes and the wallpaper.
+
+Steam games are grouped into shelves by your Steam collections and favourites. Collections that Steam fills by a rule keep no list on disk, so they are not shown.
+
+Commands in the search box include `pin <app, path or link>`, `left <app>` and `right <app>` to keep an app's live window beside home, `group <name>`, `#rrggbb` for an accent colour, and themes, power plans, lock, sleep and restart.
+
+## Shell mode
+
+Replaces Explorer, including the taskbar and Start menu. Try it for a limited time first; Explorer returns by itself. Open File Explorer windows are closed:
+
+```powershell
+.\target\release\orbital-watchdog.exe --trial 300
+```
+
+`winorbit.exe --install-shell` makes it permanent for your user and `winorbit.exe --uninstall-shell` undoes that. In shell mode the Win key alone toggles the map and `Win+Tab` opens it on your windows. The watchdog also starts `ShellAppRuntime.exe`, the part of Windows that lets Store apps and Settings run without Explorer. 
+
+While Explorer is away WinOrbit also stands in for it here:
+
+- **Shortcuts**: `Win+E` File Explorer, `Win+R` Run, `Win+I` Settings, `Win+S` / `Win+Q` search, `Win+D` the map, `Win+M` minimise all, `Win+X` options, `Win+P` displays, `Win+G` Game Bar, `Win+U` accessibility, `Win+1`..`9` pins, `Win`+arrows halves, maximise and minimise, volume and media keys. A key that another program has already registered stays with that program, and the log lists those.
+- **Screenshots**: Snipping Tool's own capture has been unreliable without Explorer (it depends on `ShellAppRuntime.exe`), so `Win+Shift+S`, `Print Screen` and opening Snipping Tool start WinOrbit's own. Drag a region or press Enter for everything. The picture goes to the clipboard and `Pictures\Screenshots`. `Win+Print Screen` saves the whole screen at once.
+- **Docked bars** such as the PowerToys Dock keep their space: maximised windows stop at their edge.
+
+Clipboard history (`Win+V`), notifications and quick settings belong to Explorer and are missing.
+
+If the map gets stuck, `winorbit.log` records where and the watchdog restarts it. After three crashes in a row it starts Explorer instead. If you are ever stuck: `Ctrl+Shift+Esc`, Run new task, `explorer.exe`.
+
+## Configuration
+
+`%APPDATA%\WinOrbit\config.toml`, written by the app. Pins from v0.1's `workspace.toml` are imported once and that file is left alone. Extra themes go in `%APPDATA%\WinOrbit\themes\*.toml`, in the format of the files in `themes/`. Errors go to `winorbit.log` in the same folder.
+
+Optional AI commands use any OpenAI-compatible endpoint: `ORBITAL_AI_ENDPOINT`, `ORBITAL_AI_MODEL`, `ORBITAL_AI_API_KEY`. AI can change themes, layout, pins and settings. It cannot lock, restart, shut down or quit.
+
+## Limits
+
+- Windows does not let a normal program see keys typed into an elevated (administrator) window, such as Task Manager. Options > Alt+Tab > Work over administrator windows fixes that: after one approval, a small listener in Program Files runs with administrator rights and passes on only those gestures. The map itself, and everything it launches, keeps your normal rights.
+- The map covers one monitor: the one you are working on.
+- Minimised windows show an icon instead of a live preview.
+
+## How it works
+
+- `core`: camera, springs, layouts, search, config. No Windows code, fully tested.
+- `src`: `sys/` wraps Win32, `data/` loads everything on worker threads, `ui/` draws, `host.rs` runs the window.
+- **Camera**: wheel zoom is a spring in log space that keeps the point under the cursor fixed on every frame. Flights follow the van Wijk zoom/pan curve and can be interrupted at any time.
+- **No detail levels**: each element's size, position and opacity is a continuous function of its size on screen, so nothing swaps or pops.
+- **Previews** are DWM thumbnails, composited by Windows with no copying. They always sit above our own pixels, so the HUD has its own window.
+- **Alt+Tab** comes from a low-level keyboard hook on its own thread, which only posts messages.
+- **Idle costs nothing**: frames are drawn only while something changes.
+
+```powershell
+cargo test
+```
+
+`winorbit.exe --shots <folder>` renders the main views to PNG without opening a window and prints CPU time per frame. `cargo build --profile fast` is a quicker optimised build for development.

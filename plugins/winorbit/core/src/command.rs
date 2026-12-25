@@ -1,0 +1,179 @@
+use serde::{Deserialize, Serialize};
+
+use crate::config::{AltTabStyle, Dock, Motion, Pin, Target, View, WheelMode};
+use crate::theme::parse_hex;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerPlan {
+    PowerSaver,
+    Balanced,
+    HighPerformance,
+}
+
+/// Everything the palette, keyboard and AI can ask for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Command {
+    Theme { id: String },
+    Accent { hex: String },
+    View { view: View },
+    Pin { pin: Pin },
+    Group { name: String },
+    PowerPlan { plan: PowerPlan },
+    DarkMode { on: bool },
+    GameMode { on: bool },
+    AltTab { on: bool },
+    AltTabStyle { style: AltTabStyle },
+    WheelMode { mode: WheelMode },
+    /// Lets the user pick a part of the screen.
+    #[serde(skip)]
+    Screenshot,
+    HoldToStay { on: bool },
+    Motion { preset: Motion },
+    /// Multiplies the motion speed.
+    MotionSpeed { by: f64 },
+    /// Multiplies the zoom per wheel notch.
+    WheelZoom { by: f64 },
+    Dock { dock: Dock },
+    Undock { command: String },
+    /// Puts the blocks of the current layout back where they belong.
+    ResetBlocks,
+    /// An image file behind the map, or none.
+    Wallpaper { path: Option<String> },
+    WallpaperDim { by: f64 },
+    Undo,
+    Redo,
+    Rescan,
+    PowerToys,
+    // Session control is typed by a person, never accepted from a model.
+    #[serde(skip)]
+    AdminWindows { on: bool },
+    #[serde(skip)]
+    Lock,
+    #[serde(skip)]
+    Sleep,
+    #[serde(skip)]
+    Restart,
+    #[serde(skip)]
+    ShutDown,
+    #[serde(skip)]
+    Quit,
+}
+
+/// One step of "faster" or "stronger".
+pub const TUNE: f64 = 1.2;
+
+/// Fixed palette entries. The bool marks commands that need a deliberate query to show up.
+pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
+    use Command::*;
+    let mut v: Vec<(String, Command, bool)> =
+        self::View::ALL.iter().map(|&view| (format!("View: {}", view.label()), View { view }, false)).collect();
+    v.extend(themes.iter().map(|(id, name)| (format!("Theme: {name}"), Theme { id: id.clone() }, false)));
+    let mut add = |t: &str, c, careful| v.push((t.into(), c, careful));
+    add("Power plan: High performance", PowerPlan { plan: self::PowerPlan::HighPerformance }, false);
+    add("Power plan: Balanced", PowerPlan { plan: self::PowerPlan::Balanced }, false);
+    add("Power plan: Power saver", PowerPlan { plan: self::PowerPlan::PowerSaver }, false);
+    add("Windows dark mode", DarkMode { on: true }, false);
+    add("Windows light mode", DarkMode { on: false }, false);
+    add("Game Mode on", GameMode { on: true }, false);
+    add("Game Mode off", GameMode { on: false }, false);
+    add("Alt+Tab: use WinOrbit", AltTab { on: true }, false);
+    add("Alt+Tab: use Windows default", AltTab { on: false }, false);
+    add("Take a screenshot", Screenshot, false);
+    for mode in self::WheelMode::ALL {
+        add(&format!("Scrolling: {}", mode.label()), WheelMode { mode }, false);
+    }
+    for style in self::AltTabStyle::ALL {
+        add(&format!("Alt+Tab animation: {}", style.label()), AltTabStyle { style }, false);
+    }
+    add("Alt+Tab: holding it keeps the map open", HoldToStay { on: true }, false);
+    add("Alt+Tab: releasing always switches", HoldToStay { on: false }, false);
+    for preset in self::Motion::ALL {
+        add(&format!("Motion: {}", preset.label()), Motion { preset }, false);
+    }
+    add("Motion: faster", MotionSpeed { by: TUNE }, false);
+    add("Motion: slower", MotionSpeed { by: 1.0 / TUNE }, false);
+    add("Wheel zoom: stronger", WheelZoom { by: TUNE }, false);
+    add("Wheel zoom: gentler", WheelZoom { by: 1.0 / TUNE }, false);
+    add("Reset block positions", ResetBlocks, false);
+    add("Wallpaper: none", Wallpaper { path: None }, false);
+    add("Wallpaper: brighter", WallpaperDim { by: -0.1 }, false);
+    add("Wallpaper: dimmer", WallpaperDim { by: 0.1 }, false);
+    add("Alt+Tab over administrator windows: on", AdminWindows { on: true }, false);
+    add("Alt+Tab over administrator windows: off", AdminWindows { on: false }, false);
+    add("Undo", Undo, false);
+    add("Redo", Redo, false);
+    add("Rescan apps and games", Rescan, false);
+    add("PowerToys Command Palette", PowerToys, false);
+    add("Lock", Lock, true);
+    add("Sleep", Sleep, true);
+    add("Restart Windows", Restart, true);
+    add("Shut down Windows", ShutDown, true);
+    add("Quit WinOrbit", Quit, false);
+    v
+}
+
+/// Typed commands that carry an argument: `pin <path|url|exe>`, `group <name>`, `#rrggbb`.
+pub fn parse(input: &str, is_dir: impl Fn(&str) -> bool) -> Option<(String, Command)> {
+    let s = input.trim();
+    if parse_hex(s).is_some() {
+        return Some((format!("Accent {s}"), Command::Accent { hex: s.into() }));
+    }
+    let (verb, rest) = s.split_once(' ')?;
+    let rest = rest.trim().trim_matches('"');
+    if rest.is_empty() {
+        return None;
+    }
+    match verb.to_lowercase().as_str() {
+        "pin" => {
+            let pin = pin_for(rest, is_dir(rest));
+            Some((format!("Pin {}", pin.title), Command::Pin { pin }))
+        }
+        "group" => Some((format!("Create group {rest}"), Command::Group { name: rest.into() })),
+        _ => None,
+    }
+}
+
+pub fn pin_for(target: &str, is_dir: bool) -> Pin {
+    let t = target.trim_end_matches(['\\', '/']);
+    let last = t.rsplit(['\\', '/']).next().filter(|s| !s.is_empty()).unwrap_or(t);
+    let title = match t.split_once("://") {
+        Some((_, rest)) => rest.split('/').next().unwrap_or(rest).trim_start_matches("www.").to_string(),
+        None if is_dir => last.to_string(),
+        None => last.rsplit_once('.').map_or(last, |p| p.0).to_string(),
+    };
+    let target = if is_dir {
+        // "C:" alone means the current directory on C:, not its root.
+        let path = if t.ends_with(':') { format!("{t}\\") } else { t.to_string() };
+        Target::Folder { path }
+    } else {
+        Target::Open { command: target.into(), args: vec![] }
+    };
+    Pin { title, target, group: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_argument_commands() {
+        let dir = |p: &str| p.starts_with("H:");
+        let (_, Command::Pin { pin }) = parse(r#"pin "H:\Projects\""#, dir).unwrap() else { panic!() };
+        assert_eq!((pin.title.as_str(), &pin.target), ("Projects", &Target::Folder { path: r"H:\Projects".into() }));
+        let (_, Command::Pin { pin }) = parse("pin https://www.github.com/rust", dir).unwrap() else { panic!() };
+        assert_eq!(pin.title, "github.com");
+        assert!(matches!(parse("#ff8800", dir), Some((_, Command::Accent { .. }))));
+        assert!(parse("pinball", dir).is_none());
+        assert!(parse("#ff88", dir).is_none());
+    }
+
+    #[test]
+    fn a_model_cannot_request_session_control() {
+        assert!(toml::from_str::<Command>("op = \"undo\"").is_ok());
+        for op in ["quit", "restart", "shut_down", "lock", "sleep"] {
+            assert!(toml::from_str::<Command>(&format!("op = \"{op}\"")).is_err(), "{op}");
+        }
+    }
+}

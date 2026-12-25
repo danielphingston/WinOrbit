@@ -1,0 +1,36 @@
+name = "Minimal Nord"
+id = "minimal_nord"
+description = "Calm Scandinavian slate palette with crisp contrast"
+
+[colors]
+bg_primary = "#1E222A"
+bg_grid = "#282E3A"
+ring_stroke = "#3B4252"
+card_bg = "#252A34"
+card_bg_focused = "#2E3440"
+card_border = "#434C5E"
+card_border_focused = "#88C0D0"
+text_primary = "#ECEFF4"
+text_secondary = "#D8DEE9"
+text_muted = "#7B88A1"
+accent_primary = "#88C0D0"
+accent_secondary = "#EBCB8B"
+accent_tertiary = "#81A1C1"
+edge_default = "#4C566A"
+edge_active = "#88C0D0"
+status_ok = "#A3BE8C"
+status_warn = "#EBCB8B"
+status_err = "#BF616A"
+
+[metrics]
+card_rounding = 8.0
+border_width = 1.0
+focused_border_width = 1.8
+ring_width = 1.0
+grid_spacing = 56.0
+glass_opacity = 0.96
+spring_stiffness = 14.0
+spring_damping = 0.88
+show_starfield = false
+show_grid = true
+monospace_hud = false
