@@ -1,0 +1,149 @@
+//! Carrying out commands from the palette, the keyboard, menus and the AI.
+use orbit_core::config::{Dock, Pin};
+use orbit_core::Command;
+
+use super::config::tuned;
+use super::{Host, Mode};
+use crate::data::ai;
+use crate::data::loader::Msg;
+use crate::sys::{keys, settings, shell};
+
+impl Host {
+    pub(super) fn apply_plan(&mut self, p: Result<ai::Plan, String>) {
+        match p {
+            Ok(plan) => {
+                for c in plan.commands {
+                    self.run(c);
+                }
+                self.say(plan.explanation);
+            }
+            Err(e) => self.say(e),
+        }
+    }
+
+    pub(super) fn run(&mut self, c: Command) {
+        let task = |s: &Self, f: fn() -> Result<String, String>| s.map.assets.loader.task(move || Msg::Done(f()));
+        match c {
+            Command::Theme { id } => self.change(|cfg| (cfg.theme, cfg.accent) = (id, None)),
+            Command::Accent { hex } => self.change(|cfg| cfg.accent = Some(hex)),
+            Command::View { view } => {
+                self.change(|cfg| cfg.view = view);
+                self.map.cam.fly_home();
+            }
+            Command::Pin { pin } => self.pin(pin),
+            Command::Group { name } => self.change(|cfg| {
+                if !cfg.groups.contains(&name) {
+                    cfg.groups.push(name);
+                }
+            }),
+            Command::AltTab { on } => {
+                self.change(|cfg| cfg.alt_tab = on);
+                self.say(if on { "Alt+Tab opens the map" } else { "Alt+Tab is back to Windows" });
+            }
+            Command::AltTabStyle { style } => {
+                self.change(|cfg| cfg.alt_tab_style = style);
+                self.say(format!("Alt+Tab animation: {}", style.label()));
+            }
+            Command::WheelMode { mode } => {
+                self.change(|cfg| cfg.wheel_mode = mode);
+                self.say(format!("Scrolling: {}", mode.label()));
+            }
+            Command::Screenshot => self.leave_for_screenshot(),
+            Command::HoldToStay { on } => {
+                self.change(|cfg| cfg.hold_to_stay = on);
+                self.say(if on { "Holding Alt+Tab keeps the map open" } else { "Releasing Alt always switches" });
+            }
+            Command::Motion { preset } => {
+                self.change(|cfg| (cfg.motion, cfg.motion_speed) = (preset, 1.0));
+                self.say(format!("Motion: {}", preset.label()));
+            }
+            Command::MotionSpeed { by } => {
+                let speed = tuned(self.map.cfg.motion_speed, by);
+                self.change(|cfg| cfg.motion_speed = speed);
+                self.say(format!("Motion speed {:.0}%", speed * 100.0));
+            }
+            Command::WheelZoom { by } => {
+                let zoom = tuned(self.map.cfg.wheel_zoom, by);
+                self.change(|cfg| cfg.wheel_zoom = zoom);
+                self.say(format!("Wheel zoom {:.0}%", zoom * 100.0));
+            }
+            Command::Dock { dock } => self.dock(dock),
+            Command::Undock { command } => {
+                self.change(|cfg| cfg.docks.retain(|d| d.command != command));
+                self.say("Removed. Ctrl+Z to undo");
+            }
+            Command::ResetBlocks => self.reset_blocks(),
+            Command::Wallpaper { path } => {
+                self.say(if path.is_some() { "Wallpaper set" } else { "Wallpaper removed" });
+                self.change(|cfg| cfg.wallpaper = path);
+            }
+            Command::WallpaperDim { by } => {
+                self.change(|cfg| cfg.wallpaper_dim = (cfg.wallpaper_dim + by).clamp(0.0, 0.9));
+            }
+            Command::AdminWindows { on } => {
+                self.map.assets.loader.task(move || Msg::AdminWindows(on, keys::set_up(on)));
+            }
+            Command::PowerPlan { plan } => {
+                self.map.assets.loader.task(move || Msg::Done(settings::power_plan(plan)));
+            }
+            Command::DarkMode { on } => self.map.assets.loader.task(move || Msg::Done(settings::dark_mode(on))),
+            Command::GameMode { on } => self.map.assets.loader.task(move || Msg::Done(settings::game_mode(on))),
+            Command::Undo => self.step_history(true),
+            Command::Redo => self.step_history(false),
+            Command::Rescan => {
+                self.map.rescan();
+                self.say("Rescanning apps and games");
+            }
+            Command::PowerToys => {
+                if let Err(e) = shell::powertoys() {
+                    self.say(e);
+                }
+            }
+            Command::Lock => task(self, settings::lock),
+            Command::Sleep => task(self, settings::sleep),
+            Command::Restart => task(self, || settings::shut_down(true)),
+            Command::ShutDown => task(self, || settings::shut_down(false)),
+            Command::Quit => self.quit = true,
+        }
+    }
+
+    fn pin(&mut self, pin: Pin) {
+        let mut cfg = self.map.cfg.clone();
+        let name = pin.title.clone();
+        let new = cfg.pin(pin);
+        self.edit(cfg);
+        self.say(if new { format!("Pinned {name}") } else { format!("{name} is already pinned") });
+    }
+
+    fn dock(&mut self, dock: Dock) {
+        let mut cfg = self.map.cfg.clone();
+        let text = format!("{} now lives on the {}", dock.title, dock.side.label());
+        match cfg.dock(dock) {
+            Ok(()) => {
+                self.edit(cfg);
+                self.map.cam.fly_home();
+                self.say(text);
+            }
+            Err(e) => self.say(e),
+        }
+    }
+
+    fn reset_blocks(&mut self) {
+        let mut cfg = self.map.cfg.clone();
+        if cfg.placed.remove(cfg.view.label()).is_none() {
+            return self.say("Nothing has been moved in this layout");
+        }
+        self.edit(cfg);
+        self.say("Blocks are back in place. Ctrl+Z to undo");
+    }
+
+    fn leave_for_screenshot(&mut self) {
+        // Give the map time to get out of the picture.
+        self.leave(self.came_from, true);
+        if self.mode == Mode::Shown {
+            self.mode = Mode::Leaving { to: None };
+            self.moving = true;
+        }
+        self.screenshot(450, false);
+    }
+}

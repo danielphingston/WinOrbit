@@ -1,0 +1,140 @@
+//! Hands each message to the code that handles it.
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
+
+use orbit_core::{Command, Config, R, V2};
+use windows::Win32::Foundation::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
+use windows::Win32::UI::Shell::HDROP;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use super::{Host, Mode};
+use crate::data::loader::{Msg, WM_DATA};
+use crate::sys::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
+use crate::sys::shellkeys;
+use crate::sys::tray::{Tray, WM_TRAY};
+use crate::ui::world::Thing;
+
+impl Host {
+    pub(super) fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) {
+        match m {
+            WM_DATA => self.data_arrived(),
+            WM_TOGGLE => self.toggle(),
+            WM_ALTTAB => self.alt_tab(w.0 as isize as i32),
+            WM_ALTTAB_END => self.alt_tab_end(w.0 == 1),
+            WM_HOTKEY => {
+                if let Some(what) = shellkeys::action(w.0) {
+                    self.shell_key(what);
+                }
+            }
+            WM_OVERVIEW => self.overview(),
+            WM_TRAY => match l.0 as u32 {
+                WM_LBUTTONUP => self.summon(None),
+                WM_RBUTTONUP => self.quit |= self.tray.as_ref().is_some_and(Tray::menu),
+                _ => {}
+            },
+            WM_ACTIVATE => self.activated(w.0 & 0xFFFF != 0),
+            WM_DISPLAYCHANGE => self.display_changed(),
+            WM_CLOSE => {
+                if !self.shell {
+                    self.quit = true;
+                }
+            }
+            WM_DROPFILES => self.dropped(HDROP(w.0 as _)),
+            _ if self.mode != Mode::Shown => {}
+            _ => self.input(m, w, l),
+        }
+    }
+
+    /// Mouse and keyboard, which only count while the map is shown.
+    fn input(&mut self, m: u32, w: WPARAM, l: LPARAM) {
+        let pos = || V2 { x: (l.0 & 0xFFFF) as i16 as f64, y: (l.0 >> 16 & 0xFFFF) as i16 as f64 };
+        match m {
+            WM_MOUSEMOVE => self.mouse_move(pos()),
+            WM_LBUTTONDOWN => self.mouse_down(pos()),
+            WM_LBUTTONUP => self.mouse_up(pos()),
+            WM_LBUTTONDBLCLK => self.double_click(),
+            WM_RBUTTONUP => self.right_click(pos()),
+            WM_MBUTTONUP => self.middle_click(pos()),
+            WM_MOUSEWHEEL => {
+                const SHIFT: usize = 4;
+                self.wheel((w.0 >> 16) as u16 as i16 as f64 / 120.0, w.0 & SHIFT != 0)
+            }
+            WM_KEYDOWN => self.key(VIRTUAL_KEY(w.0 as u16)),
+            WM_CHAR => self.char(w.0 as u16),
+            _ => {}
+        }
+    }
+
+    fn data_arrived(&mut self) {
+        while let Ok(m) = self.rx.try_recv() {
+            match self.map.accept(m) {
+                Ok(changed) => self.dirty |= changed,
+                Err(Msg::Plan(p)) => self.apply_plan(p),
+                Err(Msg::Done(Ok(s))) if s.is_empty() => {}
+                Err(Msg::Picture(Some(path))) => {
+                    self.run(Command::Wallpaper { path: Some(path) });
+                    if self.mode == Mode::Hidden {
+                        self.summon(None);
+                    }
+                }
+                Err(Msg::Done(r)) => self.say(r.unwrap_or_else(|e| e)),
+                Err(Msg::AdminWindows(on, r)) => {
+                    if r.is_ok() {
+                        let cfg = Config { admin_windows: on, ..self.map.cfg.clone() };
+                        self.edit(cfg);
+                    }
+                    self.say(r.unwrap_or_else(|e| e));
+                }
+                Err(_) => {}
+            }
+        }
+    }
+
+    fn toggle(&mut self) {
+        // The elevated listener and our own hook can both report the same key press.
+        if self.last_toggle.is_some_and(|t| t.elapsed().as_millis() < 60) {
+            return;
+        }
+        self.last_toggle = Some(Instant::now());
+        match self.mode {
+            Mode::Shown => self.leave(self.came_from, true),
+            _ => self.summon(None),
+        }
+    }
+
+    fn overview(&mut self) {
+        if self.mode == Mode::Shown {
+            self.leave(self.came_from, true);
+        } else {
+            self.summon(None);
+            self.map.fly_to(&Thing::Cluster("windows".into()));
+        }
+    }
+
+    fn activated(&mut self, active: bool) {
+        if !active {
+            if self.mode == Mode::Shown && self.map.selected.is_none() {
+                self.check_focus = Some(Instant::now() + std::time::Duration::from_millis(80));
+            }
+        } else if self.mode == Mode::Docked {
+            self.mode = Mode::Shown;
+            self.map.fake_thumbs = false;
+            self.visible.store(true, Relaxed);
+            self.sampler.unpark();
+            self.refresh_windows();
+            self.raise();
+            self.dirty = true;
+        }
+    }
+
+    fn display_changed(&mut self) {
+        self.mon = R::default();
+        if self.mode != Mode::Hidden {
+            self.cover_monitor(self.hwnd);
+            self.map.world.snap();
+            self.map.cam.fly_home();
+            self.moving = true;
+        }
+    }
+}

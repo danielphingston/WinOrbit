@@ -1,0 +1,98 @@
+//! Changing the configuration, with undo.
+use orbit_core::command::pin_for;
+use orbit_core::config::{MAX_TUNE, MIN_TUNE};
+use orbit_core::{Command, Config};
+use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
+
+use super::Host;
+use crate::store;
+use crate::sys::{from_wide, hook, keys};
+use crate::ui::world::{pin_thing, Thing};
+
+impl Host {
+    /// Replaces the config, remembering the old one for undo.
+    pub(super) fn edit(&mut self, next: Config) {
+        if next == self.map.cfg {
+            return;
+        }
+        let old = std::mem::replace(&mut self.map.cfg, next);
+        self.undo.push(old);
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.config_changed();
+        if self.map.menu.open && self.map.menu.options {
+            let now = self.map.options();
+            self.map.menu.refresh(now);
+        }
+    }
+
+    /// Edits a copy of the config and puts it in place.
+    pub(super) fn change(&mut self, f: impl FnOnce(&mut Config)) {
+        let mut cfg = self.map.cfg.clone();
+        f(&mut cfg);
+        self.edit(cfg);
+    }
+
+    fn config_changed(&mut self) {
+        self.map.apply_theme();
+        self.map.resync();
+        hook::set_alt_tab(self.map.cfg.alt_tab);
+        keys::publish(self.hwnd, self.map.cfg.alt_tab, self.shell);
+        if let Err(e) = store::save(&self.map.cfg) {
+            self.say(e);
+        }
+        self.moving = true;
+    }
+
+    /// Goes back one change, or forward again.
+    pub(super) fn step_history(&mut self, undo: bool) {
+        let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        match from.pop() {
+            Some(prev) => {
+                to.push(std::mem::replace(&mut self.map.cfg, prev));
+                self.config_changed();
+                self.say(if undo { "Undone" } else { "Redone" });
+            }
+            None => self.say(if undo { "Nothing to undo" } else { "Nothing to redo" }),
+        }
+    }
+
+    pub(super) fn dropped(&mut self, h: HDROP) {
+        let mut cfg = self.map.cfg.clone();
+        let mut n = 0;
+        unsafe {
+            for i in 0..DragQueryFileW(h, u32::MAX, None) {
+                let mut buf = [0u16; 1024];
+                DragQueryFileW(h, i, Some(&mut buf));
+                let path = from_wide(&buf);
+                n += cfg.pin(pin_for(&path, std::path::Path::new(&path).is_dir())) as usize;
+            }
+            DragFinish(h);
+        }
+        if n > 0 {
+            self.edit(cfg);
+            self.say(format!("Pinned {}", crate::ui::plural(n, "item")));
+        }
+    }
+
+    pub(super) fn unpin_hovered(&mut self) {
+        let Some(t) = self.map.hover.clone() else { return };
+        if let Thing::Dock(command) = t {
+            return self.run(Command::Undock { command: command.to_string() });
+        }
+        let mut cfg = self.map.cfg.clone();
+        cfg.pins.retain(|p| pin_thing(&p.target) != t);
+        if cfg.pins.len() < self.map.cfg.pins.len() {
+            self.edit(cfg);
+            self.say("Unpinned. Ctrl+Z to undo");
+        }
+    }
+}
+
+/// A multiplier after one more step, within its limits. Lands on exactly 1 on the way.
+pub(super) fn tuned(now: f64, by: f64) -> f64 {
+    let v = (now * by).clamp(MIN_TUNE, MAX_TUNE);
+    if (v - 1.0).abs() < 0.03 { 1.0 } else { v }
+}

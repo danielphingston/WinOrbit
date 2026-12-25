@@ -1,0 +1,233 @@
+//! Going from one mode to another: opening the map, covering the monitor and leaving again.
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
+
+use orbit_core::{smooth, AltTabStyle, R, V2};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use super::{Dive, Host, Mode};
+use crate::store;
+use crate::sys::hook;
+use crate::sys::windows as wins;
+use crate::ui::world::{preview_rect, Thing};
+
+impl Host {
+    pub(super) fn step_mode(&mut self, dt: f64) {
+        match self.mode {
+            Mode::Shown | Mode::Docked => {
+                if self.fade < 1.0 {
+                    self.fade = (self.fade + dt / 0.13).min(1.0);
+                    self.moving = true;
+                }
+            }
+            Mode::Leaving { to } => {
+                self.moving = true;
+                self.fade = if to.is_some() {
+                    1.0 - smooth(0.6, 1.0, self.map.cam.progress())
+                } else {
+                    (self.fade - dt / 0.14).max(0.0)
+                };
+                if self.fade <= 0.0 || (to.is_some() && !self.map.cam.in_flight()) {
+                    self.left();
+                }
+            }
+            Mode::Hidden => {}
+        }
+    }
+
+    /// Opens the map. `step` starts an Alt+Tab session.
+    ///
+    /// The first frame shows the current window's preview exactly where the window is, so
+    /// opening the map looks like the camera pulling back from the app itself.
+    pub(super) fn summon(&mut self, step: Option<i32>) {
+        let was = self.mode;
+        let front = unsafe { GetForegroundWindow() };
+        if was != Mode::Shown {
+            self.cover_monitor(front);
+            self.refresh_windows();
+            if was == Mode::Hidden {
+                self.map.world.snap();
+            }
+            let front = front.0 as isize;
+            self.came_from = self.map.world.window_preview(front).map(|_| front);
+            self.map.fake_thumbs = false;
+            self.map.hover = None;
+            let style = step.map(|_| self.map.cfg.alt_tab_style).filter(|s| *s != AltTabStyle::Fly);
+            let windows = Thing::Cluster("windows".into());
+            if let Some((c, lz)) = style.and_then(|_| Some(self.map.framing_of(&windows, self.map.world.rect_of(&windows)?))) {
+                // Appears in place. A fade settles forward by a few percent, nothing more.
+                let fade = style == Some(AltTabStyle::Fade);
+                self.soft = fade;
+                self.fade = if fade { 0.0 } else { 1.0 };
+                self.map.cam.jump((c, if fade { lz - 0.04 } else { lz }));
+            } else if !matches!(was, Mode::Leaving { .. }) {
+                self.soft = false;
+                match self.window_camera(front, step.is_none()) {
+                    Some((c, _)) => self.map.cam.jump(c),
+                    None => {
+                        self.map.cam.fly_home();
+                        while self.map.cam.step(0.1) {}
+                    }
+                }
+                self.fade = 0.0;
+            }
+            self.mode = Mode::Shown;
+            self.visible.store(true, Relaxed);
+            self.sampler.unpark();
+            self.map.refresh_recents();
+            self.map.tick_clock();
+            self.dirty = true;
+            self.last_frame = Instant::now();
+            self.frame(); // so the first visible frame is current
+            self.raise();
+        }
+        match step {
+            Some(d) => self.start_switching(d),
+            None => self.map.cam.fly_home(),
+        }
+        self.moving = true;
+    }
+
+    pub(super) fn raise(&self) {
+        let r = self.mon;
+        unsafe {
+            for h in [self.hwnd, self.hud] {
+                let _ = SetWindowPos(
+                    h,
+                    HWND_TOPMOST,
+                    r.x as i32,
+                    r.y as i32,
+                    r.w as i32,
+                    r.h as i32,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+            if !SetForegroundWindow(self.hwnd).as_bool() {
+                hook::nudge();
+                let _ = SetForegroundWindow(self.hwnd);
+            }
+        }
+    }
+
+    /// Sizes everything to the full bounds of the monitor the user is working on.
+    pub(super) fn cover_monitor(&mut self, front: HWND) {
+        unsafe {
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            let (r, _) = if front.is_invalid() || front == self.hwnd {
+                wins::monitor_at(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY))
+            } else {
+                wins::monitor_rects(front)
+            };
+            if r == self.mon || r.w < 1.0 {
+                return;
+            }
+            self.mon = r;
+            for h in [self.hwnd, self.hud] {
+                let _ = SetWindowPos(h, None, r.x as i32, r.y as i32, r.w as i32, r.h as i32, SWP_NOACTIVATE | SWP_NOZORDER);
+            }
+            let s = GetDpiForWindow(self.hwnd).max(96) as f64 / 96.0;
+            let (w, h) = (r.w as u32, r.h as u32);
+            let resized = self.g.resize(&mut self.main, w, h).and_then(|_| self.g.resize(&mut self.over, w, h));
+            if let Err(e) = resized {
+                store::log(&format!("resize: {e}"));
+                self.main.size = (w, h);
+                let _ = self.rebuild_gpu();
+            }
+            self.map.resize(w, h, s);
+        }
+    }
+
+    /// Camera for which a window's preview covers the window itself. With `dock`, the preview
+    /// beside home is used if the window has one.
+    fn window_camera(&self, hwnd: isize, dock: bool) -> Option<((V2, f64), Dive)> {
+        let world = &self.map.world;
+        let beside = world.dock_of(hwnd).filter(|_| dock).map(|(i, w)| (preview_rect(i.goal, w), w));
+        let dive = Dive { hwnd, dock: beside.is_some() };
+        let (world, win) = beside.or_else(|| world.window_preview(hwnd))?;
+        let r = win.rect;
+        let local = R::new(r.x - self.mon.x, r.y - self.mon.y, r.w, r.h);
+        (!win.minimized && local.intersects(&self.map.vp)).then(|| (self.map.cam.aligning(world, local), dive))
+    }
+
+    /// Closes the map by flying into a window. The window gets focus right away, so typing
+    /// goes to it while the camera is still landing.
+    pub(super) fn leave(&mut self, to: Option<isize>, activate: bool) {
+        self.leave_by(to, activate, AltTabStyle::Fly, true);
+    }
+
+    /// `style` is how to get there; `dock` prefers the window's preview beside home.
+    pub(super) fn leave_by(&mut self, to: Option<isize>, activate: bool, style: AltTabStyle, dock: bool) {
+        if self.mode != Mode::Shown {
+            return;
+        }
+        let to = to.filter(|h| self.map.world.window_preview(*h).is_some());
+        if to.is_none() && self.shell && activate {
+            self.map.cam.fly_home();
+            return; // nothing to go to; the map is the desktop
+        }
+        self.map.palette.close();
+        self.map.menu.open = false;
+        self.map.search();
+        self.map.selected = None;
+        self.end_switching();
+        let cam = to.filter(|_| style == AltTabStyle::Fly).and_then(|h| self.window_camera(h, dock));
+        self.mode = Mode::Leaving { to: cam.map(|c| c.1) };
+        if let Some((c, _)) = cam {
+            self.map.cam.fly_scaled(c, 1.45);
+        }
+        if let (Some(h), true) = (to, activate) {
+            wins::activate(h);
+        }
+        if style == AltTabStyle::Instant {
+            self.left();
+        }
+        self.moving = true;
+    }
+
+    fn left(&mut self) {
+        self.soft = false;
+        self.settle = None;
+        self.thumbs.sync(&[]);
+        self.map.hover = None;
+        self.press = None;
+        self.map.drop_block(false);
+        unsafe {
+            let _ = ShowWindow(self.hud, SW_HIDE);
+            if self.shell {
+                self.mode = Mode::Docked;
+                self.map.fake_thumbs = true;
+                self.map.cam.fly_home();
+                while self.map.cam.step(0.1) {}
+                let _ = SetWindowPos(self.hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                self.dirty = true;
+            } else {
+                self.mode = Mode::Hidden;
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+            }
+        }
+        self.visible.store(false, Relaxed);
+    }
+
+    /// Something else took the foreground, e.g. an app we launched or a dialog.
+    pub(super) fn focus_moved(&mut self) {
+        let front = unsafe { GetForegroundWindow() };
+        if self.mode != Mode::Shown || front.is_invalid() || front == self.hwnd {
+            return;
+        }
+        self.refresh_windows();
+        let topmost = unsafe { GetWindowLongW(front, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
+        let known = self.map.world.window_preview(front.0 as isize).is_some();
+        // Topmost popups (PowerToys, volume, IME) float above the map; leave it open for them.
+        if known || !topmost {
+            self.leave(known.then_some(front.0 as isize), false);
+            if self.mode == Mode::Shown {
+                self.mode = Mode::Leaving { to: None };
+            }
+            self.moving = true;
+        }
+    }
+}
