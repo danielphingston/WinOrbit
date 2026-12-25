@@ -10,7 +10,6 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{Dive, Host, Mode};
 use crate::store;
-use crate::sys::hook;
 use crate::sys::windows as wins;
 use crate::ui::world::{preview_rect, Thing};
 
@@ -105,11 +104,8 @@ impl Host {
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 );
             }
-            if !SetForegroundWindow(self.hwnd).as_bool() {
-                hook::nudge();
-                let _ = SetForegroundWindow(self.hwnd);
-            }
         }
+        wins::to_front(self.hwnd);
     }
 
     /// Sizes everything to the full bounds of the monitor the user is working on.

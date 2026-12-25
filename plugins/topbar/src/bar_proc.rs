@@ -98,7 +98,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
-        orbit::ASK => orbit::asked(hwnd, wp),
+        orbit::ASK => orbit::asked(hwnd, wp, lp),
         WIN_START => {
             // wp 1: the program chosen for Start did not start
             if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }

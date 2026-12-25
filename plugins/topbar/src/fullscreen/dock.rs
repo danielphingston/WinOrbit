@@ -119,6 +119,7 @@ fn a_pointer_rounded_to_the_far_edge_is_still_on_the_screen() {
 }
 
 pub(crate) unsafe fn fs_update(hwnd: HWND) {
+    crate::orbit::tick(hwnd); // here, not on the 250 ms timer: that one stops while nothing is fullscreen
     update_remote_fg(GetForegroundWindow());
     second::update(hwnd);
     let fs = hide_for_fullscreen(fs_settled(fullscreen_now(hwnd)), fly::is_open(fly::Kind::Start));

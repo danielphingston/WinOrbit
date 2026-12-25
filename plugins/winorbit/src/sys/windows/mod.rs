@@ -207,15 +207,42 @@ fn file_description(exe: &str) -> Option<String> {
     }
 }
 
-/// Brings a window to the front. Call [`super::hook::nudge`] first when we are not foreground.
+/// Brings a window to the front.
 pub fn activate(raw: isize) {
     unsafe {
         if IsIconic(h(raw)).as_bool() {
             let _ = ShowWindowAsync(h(raw), SW_RESTORE);
         }
-        if !SetForegroundWindow(h(raw)).as_bool() {
-            super::hook::nudge();
-            let _ = SetForegroundWindow(h(raw));
+    }
+    to_front(h(raw));
+}
+
+/// Gives a window the foreground. Windows refuses that to us while an administrator window has
+/// it; WinRust's bar has the rights to do it then.
+pub fn to_front(win: HWND) {
+    unsafe {
+        let before = GetForegroundWindow();
+        if before == win {
+            return;
+        }
+        // The answer alone is not enough: Windows can say yes and leave everything as it was.
+        let took = || SetForegroundWindow(win).as_bool() && GetForegroundWindow() != before;
+        if took() {
+            return;
+        }
+        super::hook::nudge();
+        if took() {
+            return;
+        }
+        let helped = super::winrust::bring(win);
+        crate::store::log(&format!("the foreground was refused; WinRust asked: {helped}"));
+        // Without the keyboard it can at least be seen: passing through "always on top" puts it
+        // above all normal windows, which needs no permission.
+        let on_top = GetWindowLongW(win, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        if !on_top {
+            for z in [HWND_TOPMOST, HWND_NOTOPMOST] {
+                let _ = SetWindowPos(win, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
         }
     }
 }

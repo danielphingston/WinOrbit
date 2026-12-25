@@ -1,7 +1,9 @@
-//! Keeps windows clear of docked bars such as the PowerToys Dock while Explorer is not running.
+//! Keeps windows clear of docked bars such as the PowerToys Dock.
 //!
-//! Normally Explorer reserves the space such a bar asks for. Here a slow poll looks for bars
-//! and sets each monitor's work area, which is what maximised windows and tiling respect.
+//! Normally Explorer reserves the space such a bar asks for. Without Explorer nobody does, and
+//! WinRust's bar sets the space for itself alone, so that others lose theirs. Here a slow poll
+//! looks for bars and sets each monitor's work area, which is what maximised windows and tiling
+//! respect.
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -14,12 +16,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::swap::explorer_running;
 use super::windows::{monitor_at, monitor_rects, outer_rect};
+use super::winrust;
 
 /// Starts watching. The thread lives as long as the program.
 pub fn watch() {
     std::thread::spawn(|| loop {
-        // Once Explorer is back, the work area is its business again.
-        if !explorer_running() {
+        // With Explorer alone the work area is its business, and that of WinRust's bar while
+        // that one is on the screen.
+        if !explorer_running() || (winrust::running() && !winrust::bar_shown()) {
             update();
         }
         sleep(Duration::from_millis(800));
@@ -29,6 +33,7 @@ pub fn watch() {
 fn update() {
     let all = top_windows();
     let bars: Vec<R> = all.iter().filter_map(|h| bar_rect(*h)).collect();
+    raise_dock(&all);
     for m in monitors() {
         let (screen, now) = monitor_at(m);
         let want = work_area(screen, &bars);
@@ -84,11 +89,40 @@ fn monitors() -> Vec<HMONITOR> {
     all
 }
 
+/// The PowerToys Dock steps back for full-screen programs and does not always return.
+fn is_dock(h: HWND) -> bool {
+    let mut name = [0u16; 16];
+    let n = unsafe { InternalGetWindowText(h, &mut name) };
+    String::from_utf16_lossy(&name[..n.max(0) as usize]) == "PowerDock"
+}
+
+fn on_top(h: HWND) -> bool {
+    unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+}
+
+/// Puts the Dock back above other windows, unless something fills its whole screen: a game, a
+/// video or the map.
+fn raise_dock(all: &[HWND]) {
+    let Some(&dock) = all.iter().find(|h| is_dock(**h) && !on_top(**h) && bar_rect(**h).is_some()) else { return };
+    let screen = monitor_rects(dock).0;
+    let fills = |h: HWND| unsafe {
+        IsWindowVisible(h).as_bool() && !IsZoomed(h).as_bool() && outer_rect(h).is_some_and(|r| r.w >= screen.w && r.h >= screen.h && r.intersects(&screen))
+    };
+    let front = unsafe { GetForegroundWindow() };
+    let ours = |h: HWND| {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) == 0 || pid == GetCurrentProcessId() }
+    };
+    if !fills(front) && !all.iter().any(|h| ours(*h) && fills(*h)) {
+        let _ = unsafe { SetWindowPos(dock, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+    }
+}
+
 /// The rect of a window that behaves like a docked bar.
 fn bar_rect(h: HWND) -> Option<R> {
     unsafe {
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
-        if !IsWindowVisible(h).as_bool() || !ex.contains(WS_EX_TOPMOST) || ex.contains(WS_EX_TRANSPARENT) {
+        if !IsWindowVisible(h).as_bool() || !(ex.contains(WS_EX_TOPMOST) || is_dock(h)) || ex.contains(WS_EX_TRANSPARENT) {
             return None;
         }
         let (mut pid, mut cloaked) = (0, 0u32);

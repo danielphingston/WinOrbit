@@ -45,7 +45,7 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     bar_anim(hwnd);
 }
 
-pub(crate) unsafe fn asked(hwnd: HWND, what: WPARAM) {
+pub(crate) unsafe fn asked(hwnd: HWND, what: WPARAM, win: LPARAM) {
     match what {
         0 => fly::toggle(fly::Kind::Quick),
         1 => fly::toggle(fly::Kind::Cal),
@@ -53,6 +53,9 @@ pub(crate) unsafe fn asked(hwnd: HWND, what: WPARAM) {
         3 => settings::bar_settings(),
         4 => { PostMessageW(hwnd, SNIP, 6, 0); }
         5 => { PostMessageW(hwnd, SNIP, 0, 0); }
+        // Windows does not let the map take the foreground from an administrator window: it stays behind, or the window
+        // picked on it does. We may.
+        6 => activate::bring(win as HWND),
         20 | 21 => {
             set_opt(Opt::BarWithOrbit, (what == 20) as u32);
             tick(hwnd);

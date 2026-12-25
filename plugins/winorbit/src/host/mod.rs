@@ -178,8 +178,8 @@ impl Host {
         }
         if shell_mode {
             settings::hide_minimized_stubs();
-            bars::watch();
         }
+        bars::watch();
         hangs::watch_for_hangs(shell_mode);
         Ok(Host {
             hwnd,
