@@ -90,10 +90,12 @@ impl Map {
         self.cam.max_lz = self.cam.framing(self.cam.to_world(r), fill).1.max(self.cam.home_lz() + 0.5);
     }
 
-    /// Flies to a thing already on screen (at any depth) or known to the world.
+    /// Flies to a thing already on screen (at any depth) or known to the world. If it is
+    /// highlighted, to the highlighted one: a file can be in several places.
     pub fn fly_to(&mut self, t: &Thing) -> bool {
         let on_screen = self.hits.iter().rev().find(|h| h.thing.as_ref() == Some(t)).map(|h| self.cam.to_world(h.rect));
-        let Some(r) = self.world.rect_of(t).or(on_screen) else { return false };
+        let focused = self.focused().filter(|f| f.0 == *t).map(|f| f.1);
+        let Some(r) = focused.or(self.world.rect_of(t)).or(on_screen) else { return false };
         self.fly_to_rect(t, r);
         true
     }

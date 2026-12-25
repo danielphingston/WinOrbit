@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 use orbit_core::layout::Grip;
-use orbit_core::{AltTabStyle, WheelMode, V2};
+use orbit_core::{AltTabStyle, WheelMode, R, V2};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -39,7 +39,7 @@ impl Host {
     }
 
     pub(super) fn mouse_move(&mut self, p: V2) {
-        // Windows also reports a mouse that rests. A controller in use then keeps the highlight.
+        // Windows also reports a mouse that rests. Keys or a controller in use then keep the highlight.
         if self.pad.driving && self.press.is_none() && p.dist(self.mouse) < 4.0 * self.map.s {
             return;
         }
@@ -74,11 +74,9 @@ impl Host {
             self.moving |= self.map.point_menu(p);
             return;
         }
-        let over = self.map.hit(p).and_then(|h| h.thing.clone());
-        if over != self.map.hover {
-            self.map.hover = over;
-            self.dirty = true;
-        }
+        let (over, r) = self.map.hit(p).map_or((None, R::default()), |h| (h.thing.clone(), h.rect));
+        self.dirty |= over != self.map.hover;
+        self.map.pick(over, self.map.cam.to_world(r));
     }
 
     pub(super) fn mouse_down(&mut self, at: V2) {

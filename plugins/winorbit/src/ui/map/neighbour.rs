@@ -37,8 +37,11 @@ impl Map {
     }
 
     /// Moves to the next or previous thing at the current depth: game to game, shelf to shelf,
-    /// cluster to cluster.
+    /// cluster to cluster, file to file in a folder.
     pub fn neighbour(&mut self, d: isize) {
+        if self.step_in_folder(d) {
+            return;
+        }
         let last = self.stepped.filter(|s| s.1 == self.cam.destination()).map(|s| s.0);
         let here = last.or_else(|| self.here());
         let turn = |k: usize, n: usize| (k as isize + d).rem_euclid(n.max(1) as isize) as usize;
@@ -56,6 +59,7 @@ impl Map {
             }
         };
         let Some((t, r)) = self.spot(to) else { return };
+        self.pick(matches!(to, Spot::Item(..)).then(|| t.clone()), r);
         self.fly_to_rect(&t, r);
         self.stepped = Some((to, self.cam.destination()));
     }

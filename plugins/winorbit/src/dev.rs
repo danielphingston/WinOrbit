@@ -103,6 +103,20 @@ pub fn shots(dir: &str) -> Result<(), String> {
         shot(&mut g, &mut map, name)?;
         report(name, ms);
     }
+    // The arrow keys, inside a folder and out of it again.
+    let outer = map.world.items().map(|i| i.spec.thing.clone()).find(|t| matches!(t, Thing::Folder(_)));
+    if let Some(t) = outer {
+        map.fly_to(&t);
+        settle(&mut g, &mut map, 1.5)?;
+        map.pick(Some(t), map.cam.to_world(map.vp));
+        for (key, dx, dy) in [("right", 1.0, 0.0); 5].into_iter().chain([("down", 0.0, 1.0); 5]) {
+            map.step_focus(dx, dy);
+            let at = map.focused().map(|f| map.cam.to_screen(f.1));
+            println!("{key:<6} {:?} at {:.0?}", map.hover.as_ref().map(|t| format!("{t:?}")), at.map(|r| (r.x, r.y, r.w)));
+        }
+        settle(&mut g, &mut map, 1.0)?;
+        shot(&mut g, &mut map, "09b-arrows")?;
+    }
     // One level further into a nested folder.
     if let Some(t) = map.hits.iter().filter_map(|h| h.thing.clone()).find(|t| matches!(t, Thing::File(_))) {
         map.fly_to(&t);

@@ -9,7 +9,7 @@ use crate::ui::world::Thing;
 
 #[derive(Default)]
 pub(super) struct Driver {
-    /// The controller was used last, so the resting mouse does not take the highlight back.
+    /// A controller or the arrow keys were used last, so the resting mouse does not take the highlight back.
     pub(super) driving: bool,
     /// The user has been told what the buttons do.
     told: bool,
@@ -40,7 +40,7 @@ impl Host {
             pad::DOWN => self.key(VK_DOWN),
             pad::LEFT => self.key(VK_LEFT),
             pad::RIGHT => self.key(VK_RIGHT),
-            pad::A if on_map && self.highlighted().is_none() => self.highlight_middle(),
+            pad::A if on_map && self.highlighted().is_none() => self.map.step_focus(0.0, 0.0),
             pad::A => self.key(VK_RETURN),
             pad::B => self.key(VK_ESCAPE),
             // At once, where A first goes closer.
@@ -58,10 +58,7 @@ impl Host {
                     }
                 }
             }
-            pad::LB | pad::RB if on_map => {
-                self.key(if button == pad::LB { VK_PRIOR } else { VK_NEXT });
-                self.map.hover = None;
-            }
+            pad::LB | pad::RB if on_map => self.key(if button == pad::LB { VK_PRIOR } else { VK_NEXT }),
             pad::MENU => {
                 self.map.toggle_options();
                 if self.map.menu.open {
@@ -73,20 +70,11 @@ impl Host {
         }
     }
 
-    /// The highlighted card and where it is, if it can be seen.
+    /// The highlighted card or block and where it is on the screen, if it can be seen.
     fn highlighted(&self) -> Option<(Thing, R)> {
-        let t = self.map.hover.as_ref()?;
-        let hit = self.map.hits.iter().rev().find(|h| h.thing.as_ref() == Some(t) && h.rect.intersects(&self.map.vp))?;
-        Some((t.clone(), hit.rect))
-    }
-
-    /// Starts with the card closest to the middle of the view.
-    fn highlight_middle(&mut self) {
-        let c = self.map.vp.center();
-        let card = |t: &Thing| !matches!(t, Thing::Cluster(_) | Thing::Shelf(_) | Thing::Hub);
-        let cards = self.map.hits.iter().filter_map(|h| Some((h.rect.center().dist(c), h.thing.as_ref().filter(|t| card(t))?)));
-        let nearest = cards.min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1.clone());
-        self.map.hover = nearest;
+        let (t, r) = self.map.focused()?;
+        let r = self.map.cam.to_screen(r);
+        r.intersects(&self.map.vp).then_some((t, r))
     }
 
     /// The right stick and the triggers, once per frame. True while they are in use.

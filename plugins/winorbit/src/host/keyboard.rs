@@ -1,5 +1,5 @@
 //! Keyboard input: shortcuts, moving the highlight, and typing into the search.
-use orbit_core::{typed, Command, View, R};
+use orbit_core::{typed, Command, View};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HGLOBAL;
 use windows::Win32::System::DataExchange::*;
@@ -149,7 +149,7 @@ impl Host {
             VK_RETURN => {
                 if let Some(t) = self.map.hover.clone() {
                     // Enter goes to it; Enter again, once there, opens it.
-                    let big = self.map.hits.iter().any(|h| h.thing.as_ref() == Some(&t) && h.rect.h > self.map.vp.h * 0.6);
+                    let big = self.map.focus_fills();
                     self.act(if big { Action::Open(t) } else { Action::Primary(t) });
                 }
             }
@@ -175,33 +175,10 @@ impl Host {
         }
     }
 
-    /// Moves the highlight to the nearest item in a direction.
+    /// Moves the highlight. The resting mouse does not take it back.
     fn step_focus(&mut self, dx: f64, dy: f64) {
-        let item = |t: &Thing| !matches!(t, Thing::Cluster(_) | Thing::Shelf(_) | Thing::Hub);
-        let cands: Vec<(R, &Thing)> = self
-            .map
-            .hits
-            .iter()
-            .filter_map(|h| Some((h.rect, h.thing.as_ref().filter(|t| item(t))?)))
-            .filter(|(r, _)| r.w > 24.0 && r.intersects(&self.map.vp))
-            .collect();
-        let from = self
-            .map
-            .hover
-            .as_ref()
-            .and_then(|t| cands.iter().find(|c| c.1 == t))
-            .map_or(self.map.vp.center(), |c| c.0.center());
-        let cost = |r: &R| {
-            let c = r.center();
-            let (x, y) = (c.x - from.x, c.y - from.y);
-            let along = x * dx + y * dy;
-            let across = (x * dy).abs() + (y * dx).abs();
-            (along > 2.0).then_some(along + across * 2.5)
-        };
-        let best = cands.iter().filter_map(|(r, t)| Some((cost(r)?, *t))).min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, t)) = best {
-            self.map.hover = Some(t.clone());
-        }
+        self.pad.driving = true;
+        self.map.step_focus(dx, dy);
     }
 
     pub(super) fn char(&mut self, c: u16) {

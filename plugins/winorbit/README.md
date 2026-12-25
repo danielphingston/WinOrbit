@@ -29,7 +29,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Right-click a card | Pin, group, show on the left or right, close, use a picture as wallpaper |
 | Right-click the background, Backspace, Esc | One level out (Esc at the top closes the map) |
 | Middle-click | Close a window |
-| Arrows, Enter | Move the highlight, go to it, open it |
+| Arrows, Enter | Move the highlight, go to it, open it. Arrows stay in the folder or block until nothing follows that way; from a file or folder that fills the view they go to the next one |
 | Just type, or `Ctrl+K` | Search windows, apps, games, files and commands |
 | `1` `2` `3` | Stellar, Matrix, Spectra layouts |
 | `Tab` | Next theme |

@@ -1,6 +1,7 @@
 //! Owns the world, camera and data, and turns them into frames.
 mod blocks;
 mod draw;
+mod focus;
 mod neighbour;
 mod reading;
 mod state;
@@ -36,6 +37,8 @@ pub struct Map {
     pub palette: Palette,
     pub menu: Menu,
     pub hover: Option<Thing>,
+    /// Which appearance of the highlighted thing is meant, by its middle in world units.
+    picked: Option<(Thing, V2)>,
     /// Window highlighted by the Alt+Tab switcher.
     pub selected: Option<isize>,
     /// Letting go of Alt now leaves the map open instead of switching.
@@ -81,6 +84,7 @@ impl Map {
             palette: Palette::default(),
             menu: Menu::default(),
             hover: None,
+            picked: None,
             selected: None,
             staying: false,
             stepped: None,

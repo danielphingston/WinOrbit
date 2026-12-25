@@ -4,11 +4,12 @@ use std::sync::Arc;
 use orbit_core::layout::grid;
 use orbit_core::R;
 
-use super::Painter;
+use super::{Hit, Painter};
 use crate::data::files::{self, Entry};
 use crate::data::loader::ImgSrc;
 use crate::data::text::BLOCK;
 use crate::sys::gfx::{Align, Font};
+use crate::ui::hud::Action;
 use crate::ui::world::{Body, Spec, Thing};
 use crate::ui::{ago, bytes, plural};
 
@@ -43,7 +44,13 @@ impl Painter<'_> {
         let before = self.alpha;
         self.alpha *= alpha * fade;
         for (e, r) in l.entries.iter().zip(cells) {
-            self.card(r, &entry_spec(e, self.unix));
+            let spec = entry_spec(e, self.unix);
+            if !r.intersects(&self.vp) {
+                // Out of sight, but the arrow keys can go there.
+                self.hits.push(Hit { rect: r, act: Action::Primary(spec.thing.clone()), thing: Some(spec.thing) });
+                continue;
+            }
+            self.card(r, &spec);
         }
         if more > 0 {
             let px = (body.w * 0.022).min(13.0 * self.s);
