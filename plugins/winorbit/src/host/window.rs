@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use super::CLASS;
 use crate::data::loader::WM_DATA;
 use crate::sys::hook::{WM_ALTTAB, WM_OVERVIEW};
+use crate::sys::pad::WM_PAD;
 use crate::sys::tray::WM_TRAY;
 
 const HUD_CLASS: PCWSTR = w!("WinOrbitHud");
@@ -38,7 +39,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_SYSCOMMAND if w.0 & 0xFFF0 == SC_KEYMENU as usize => return LRESULT(0),
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEWHEEL
         | WM_CAPTURECHANGED
-        | WM_KEYDOWN | WM_CHAR | WM_HOTKEY | WM_CLOSE | WM_DROPFILES | WM_ALTTAB..=WM_OVERVIEW | WM_DATA | WM_TRAY => {
+        | WM_KEYDOWN | WM_CHAR | WM_HOTKEY | WM_CLOSE | WM_DROPFILES | WM_ALTTAB..=WM_OVERVIEW | WM_DATA | WM_TRAY | WM_PAD => {
             queue();
             return LRESULT(0);
         }

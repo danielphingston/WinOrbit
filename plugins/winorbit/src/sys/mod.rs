@@ -4,6 +4,7 @@ pub mod gfx;
 pub mod hook;
 pub mod keys;
 pub mod menu;
+pub mod pad;
 pub mod panels;
 pub mod settings;
 pub mod shell;

@@ -125,7 +125,8 @@ impl Host {
         let dt = if self.moving { dt.min(0.05) } else { 1.0 / 120.0 };
         self.last_frame = Instant::now();
         self.dirty = false;
-        self.moving = self.map.step(dt);
+        let steered = self.pad_motion(dt);
+        self.moving = self.map.step(dt) | steered;
         self.step_mode(dt);
         if self.mode == Mode::Hidden {
             return;

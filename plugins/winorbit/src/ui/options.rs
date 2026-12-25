@@ -61,6 +61,8 @@ impl Map {
             Entry::Sub("Taskbar".into(), taskbar_rows(c)),
             run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
             run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
+            run("Game controller", c.controller, Command::Controller { on: !c.controller }),
+            run("Open at sign-in", c.open_at_sign_in, Command::OpenAtSignIn { on: !c.open_at_sign_in }),
             run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
             Entry::Line,
             item("Pin something…", Action::Type("pin ")),

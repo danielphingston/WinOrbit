@@ -11,12 +11,17 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use super::{hangs, Host, Mode};
 use crate::data::loader::{Msg, WM_DATA};
 use crate::sys::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
+use crate::sys::pad::WM_PAD;
 use crate::sys::shellkeys;
 use crate::sys::tray::WM_TRAY;
 use crate::ui::world::Thing;
 
 impl Host {
     pub(super) fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) {
+        // From here on the user decides what is in front.
+        if !matches!(m, WM_DATA | WM_ACTIVATE | WM_DISPLAYCHANGE | WM_MOUSEMOVE | WM_CAPTURECHANGED) {
+            self.arriving = None;
+        }
         match m {
             WM_DATA => self.data_arrived(),
             WM_TOGGLE => self.toggle(w.0 == 1),
@@ -69,6 +74,7 @@ impl Host {
             }
             WM_KEYDOWN => self.key(VIRTUAL_KEY(w.0 as u16)),
             WM_CHAR => self.char(w.0 as u16),
+            WM_PAD => self.pad_pressed(w.0 as u16),
             _ => {}
         }
     }
@@ -97,7 +103,7 @@ impl Host {
     }
 
     /// Opens or closes the map. With `home` it first goes back there from anywhere else on it.
-    fn toggle(&mut self, home: bool) {
+    pub(super) fn toggle(&mut self, home: bool) {
         // The elevated listener and our own hook can both report the same key press.
         if self.last_toggle.is_some_and(|t| t.elapsed().as_millis() < 60) {
             return;

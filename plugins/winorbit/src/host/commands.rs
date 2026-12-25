@@ -81,6 +81,14 @@ impl Host {
                 self.change(|cfg| cfg.win_key = on);
                 self.say(if on { "The Windows key opens home" } else { "The Windows key opens Start" });
             }
+            Command::OpenAtSignIn { on } => {
+                self.change(|cfg| cfg.open_at_sign_in = on);
+                self.say(if on { "The map opens when you sign in" } else { "After sign-in the map waits hidden" });
+            }
+            Command::Controller { on } => {
+                self.change(|cfg| cfg.controller = on);
+                self.say(if on { "Hold View and Menu together to open the map" } else { "Controllers are ignored" });
+            }
             Command::SmallInstant { on } => {
                 self.change(|cfg| cfg.small_instant = on);
                 self.say(if on { "Small windows switch instantly" } else { "Small windows are animated like the others" });

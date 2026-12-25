@@ -229,6 +229,9 @@ impl Host {
             return;
         }
         self.refresh_windows();
+        if self.arriving.is_some_and(|t| Instant::now() < t) {
+            return self.raise();
+        }
         let topmost = unsafe { GetWindowLongW(front, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
         let known = self.map.world.window_preview(front.0 as isize).is_some();
         // Topmost popups (PowerToys, volume, IME) float above the map; leave it open for them.

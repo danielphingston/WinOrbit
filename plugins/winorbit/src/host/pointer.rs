@@ -39,6 +39,11 @@ impl Host {
     }
 
     pub(super) fn mouse_move(&mut self, p: V2) {
+        // Windows also reports a mouse that rests. A controller in use then keeps the highlight.
+        if self.pad.driving && self.press.is_none() && p.dist(self.mouse) < 4.0 * self.map.s {
+            return;
+        }
+        self.pad.driving = false;
         self.mouse = p;
         if self.map.drag_bar(p) {
             self.dirty = true;
@@ -77,6 +82,7 @@ impl Host {
     }
 
     pub(super) fn mouse_down(&mut self, at: V2) {
+        self.pad.driving = false;
         if self.map.menu.open && !self.map.over_menu(at) {
             // A click elsewhere only closes it.
             self.map.menu.open = false;
@@ -207,7 +213,7 @@ impl Host {
         }
         let now = Instant::now();
         let inward = notches > 0.0;
-        if inward && self.fresh && self.open_filling() {
+        if inward && self.fresh && self.open_filling(self.mouse) {
             return;
         }
         let free = self.map.cfg.wheel_mode == WheelMode::Free;
@@ -241,13 +247,13 @@ impl Host {
         }
     }
 
-    /// Opens the app, game, place or file under the cursor if the view has already closed in on
+    /// Opens the app, game, place or file at this point if the view has already closed in on
     /// it. The wheel has to pause first, so that zooming in fast never launches anything.
-    fn open_filling(&mut self) -> bool {
-        if !self.map.cfg.scroll_opens || self.map.cam.in_flight() || self.map.over_hud(self.mouse) {
+    pub(super) fn open_filling(&mut self, p: V2) -> bool {
+        if !self.map.cfg.scroll_opens || self.map.cam.in_flight() || self.map.over_hud(p) {
             return false;
         }
-        let Some(t) = self.map.filling(self.mouse) else { return false };
+        let Some(t) = self.map.filling(p) else { return false };
         self.settle = None;
         self.wheel.0 = 0.0;
         // Primary goes to an app that is already running.
@@ -256,7 +262,7 @@ impl Host {
     }
 
     /// Enters the window whose preview is at this point if it covers this much of the view.
-    fn enter_window_at(&mut self, p: V2, cover: f64) {
+    pub(super) fn enter_window_at(&mut self, p: V2, cover: f64) {
         let Some(h) = self.map.hits.iter().rev().find(|h| h.rect.contains(p)) else { return };
         if let (Some(t), true) = (h.thing.clone(), h.rect.w > self.map.vp.w * cover) {
             if let Some(w) = self.window_of(&t) {

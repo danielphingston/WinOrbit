@@ -23,8 +23,9 @@ pub(crate) fn barless() -> bool {
     BARLESS.load(Relaxed)
 }
 
-/// Explorer runs next to the map: Windows' own Snipping Tool gets its keys (Win+Shift+S, Win+Shift+R, PrtSc).
-pub(crate) fn windows_snips() -> bool {
+/// Explorer runs next to the map: Windows' own Snipping Tool gets its keys (Win+Shift+S, Win+Shift+R, PrtSc), and
+/// Windows Terminal's drop-down window gets Win+`, which is our "Previous desktop" otherwise.
+pub(crate) fn windows_keys() -> bool {
     barless() && EXPLORER_UP.load(Relaxed)
 }
 

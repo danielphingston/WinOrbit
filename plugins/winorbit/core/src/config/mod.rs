@@ -80,6 +80,9 @@ pub struct Config {
     pub scroll_opens: bool,
     /// Windows that take up little of the screen come and go without the camera flying.
     pub small_instant: bool,
+    /// A game controller steers the map.
+    pub controller: bool,
+    pub open_at_sign_in: bool,
     /// Explorer's taskbar is off the screen while the map runs.
     pub hide_taskbar: bool,
     /// Holding Alt until the map has settled, without picking a window, keeps the map open.
@@ -116,6 +119,8 @@ impl Default for Config {
             win_key: true,
             scroll_opens: true,
             small_instant: true,
+            controller: true,
+            open_at_sign_in: true,
             hide_taskbar: false,
             hold_to_stay: true,
             motion: Motion::default(),

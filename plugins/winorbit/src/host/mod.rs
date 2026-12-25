@@ -8,6 +8,7 @@ mod keyboard;
 mod main_loop;
 mod message;
 mod modes;
+mod pad;
 mod pictures;
 mod pointer;
 mod shell_keys;
@@ -18,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::thread::Thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use orbit_core::{Config, R, V2};
 use windows::core::{w, PCWSTR};
@@ -37,6 +38,7 @@ use crate::sys::windows::{Awake, Thumbs, WindowList};
 use crate::sys::{bars, keys, settings, shellkeys, taskbar};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
+use pad::Driver;
 use pointer::Press;
 use switching::Switching;
 
@@ -108,6 +110,7 @@ struct Host {
     /// What the HUD surface currently shows, see [`Map::hud_state`].
     hud_shown: Option<u64>,
     press: Option<Press>,
+    pad: Driver,
     /// First half of a typed character that comes in two.
     high_half: Option<u16>,
     mouse: V2,
@@ -123,16 +126,29 @@ struct Host {
     last_poll: Instant,
     /// Set after losing focus: when to look at who has it now.
     check_focus: Option<Instant>,
+    /// Until when the map stays in front although other windows open. The first input ends it.
+    arriving: Option<Instant>,
 }
 
-/// `background`: wait for the Win key or Alt+Tab instead of opening the map at once (the start at sign-in).
-pub fn run(shell_mode: bool, background: bool) -> Result<(), String> {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Start {
+    Open,
+    /// Waits for the Win key or Alt+Tab.
+    Hidden,
+    /// Opens if the options say so.
+    SignIn,
+}
+
+/// While other programs start after sign-in, their windows do not take the map away.
+const ARRIVAL: Duration = Duration::from_secs(60);
+
+pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
     let err = |e: windows::core::Error| e.message();
     unsafe {
         // A second launch just opens the running map.
         if let Ok(h) = FindWindowW(CLASS, None) {
             if !h.is_invalid() {
-                if background {
+                if start != Start::Open {
                     return Ok(());
                 }
                 hook::nudge();
@@ -143,9 +159,10 @@ pub fn run(shell_mode: bool, background: bool) -> Result<(), String> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let mut host = Host::new(shell_mode).map_err(err)?;
-    if background {
+    if start == Start::Hidden || (start == Start::SignIn && !host.map.cfg.open_at_sign_in) {
         host.visible.store(false, Relaxed); // nothing to measure for until it opens
     } else {
+        host.arriving = (start == Start::SignIn).then(|| Instant::now() + ARRIVAL);
         host.summon(None);
     }
     host.main_loop();
@@ -181,6 +198,8 @@ impl Host {
         }
         taskbar::hide(map.cfg.hide_taskbar && !shell_mode);
         bars::watch();
+        crate::sys::pad::enable(map.cfg.controller);
+        crate::sys::pad::watch(hwnd, visible.clone());
         hangs::watch_for_hangs(shell_mode);
         Ok(Host {
             hwnd,
@@ -215,6 +234,7 @@ impl Host {
             fade: 0.0,
             hud_shown: None,
             press: None,
+            pad: Driver::default(),
             high_half: None,
             mouse: V2::default(),
             last_click: None,
@@ -227,6 +247,7 @@ impl Host {
             last_frame: Instant::now(),
             last_poll: Instant::now(),
             check_focus: None,
+            arriving: None,
         })
     }
 }

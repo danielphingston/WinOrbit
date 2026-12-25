@@ -51,7 +51,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         return true;
     }
     // Win+Shift+R: record the screen, or end the recording
-    let no_snip = opt(Opt::NoSnip) != 0 || crate::orbit::windows_snips();
+    let no_snip = opt(Opt::NoSnip) != 0 || crate::orbit::windows_keys();
     if !no_snip {
         for (action, command) in [(Action::BarPinClipboard, 6), (Action::BarPinsVisible, 7), (Action::BarPinsPass, 8)] {
             if is(action) {
@@ -120,7 +120,10 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         .into_iter()
         .enumerate()
         .find_map(|(i, a)| is(a).then_some(i))
-        .or_else(|| is(Action::DesktopPrev).then_some(usize::MAX));
+        .or_else(|| {
+            let lent = sc::cached(Action::DesktopPrev) == Action::DesktopPrev.default() && crate::orbit::windows_keys();
+            (is(Action::DesktopPrev) && !lent).then_some(usize::MAX)
+        });
     if let Some(id) = desktop_id {
         if !sc::is_modifier_vk(k.vkCode) {
             if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
