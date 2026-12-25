@@ -62,9 +62,19 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+[lints]
+workspace = true
+
 # A project of its own, like rust-search: it is built for speed, the root profile for size.
 [workspace]
 members = ["core"]
+
+[workspace.lints.clippy]
+# As in the root Cargo.toml; if-let chains need a newer Rust than the 1.85 WinRust builds with.
+collapsible_if = "allow"
+collapsible_match = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
 
 [profile.release]
 opt-level = 3
