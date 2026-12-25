@@ -7,6 +7,7 @@ use crate::data::files::Recent;
 use crate::data::loader::{App, ImgSrc};
 use crate::data::steam::{Game, Library};
 use crate::sys::windows::Win;
+use super::Fill;
 
 /// Identity of anything that can be pointed at.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -71,6 +72,8 @@ pub struct Cluster {
     pub id: Arc<str>,
     pub title: String,
     pub note: String,
+    pub hint: &'static str,
+    pub fill: Fill,
     pub place: SpringRect,
     pub goal: R,
     pub shelves: Vec<Shelf>,

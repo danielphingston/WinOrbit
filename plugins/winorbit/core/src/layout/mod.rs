@@ -1,7 +1,7 @@
 //! Where the hub and the clusters go.
 mod drag;
 
-use crate::config::View;
+use crate::config::{Side, View};
 use crate::geom::*;
 pub use drag::{place, Grip, Placed};
 
@@ -11,22 +11,46 @@ pub const TITLE_H: f64 = 26.0;
 
 pub struct Arrangement {
     pub hub: R,
-    /// Same order as the `ids` passed to [`arrange`].
+    /// Same order as the blocks passed to [`arrange`].
     pub clusters: Vec<R>,
     pub world: R,
 }
 
+/// Where a block belongs. Every view has a place for each seat, and most take several blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seat {
+    /// The middle of the map. For one block only.
+    Middle,
+    /// Small, beside the hub. For one block each.
+    LeftCorner,
+    RightCorner,
+    /// Above the others on the left.
+    LeftTop,
+    Left,
+    Right,
+    /// At the outer edge.
+    Dock(Side),
+}
+
+/// What a block asks for.
+#[derive(Debug, Clone, Copy)]
+pub struct Ask {
+    pub seat: Seat,
+    /// Its share of the space next to others.
+    pub weight: f64,
+}
+
 /// Places the hub and every cluster for a view. Views differ only in these rects, which is
 /// what lets one morph into another.
-pub fn arrange(view: View, aspect: f64, ids: &[(&str, usize)]) -> Arrangement {
+pub fn arrange(view: View, aspect: f64, asks: &[Ask]) -> Arrangement {
     let aspect = aspect.clamp(0.5, 3.8);
     let view = if aspect < 1.2 && view == View::Stellar { View::Matrix } else { view };
     let world = R::centered(v2(0.0, 0.0), WORLD_H * aspect, WORLD_H);
     let area = usable(world);
     let (hub, clusters) = match view {
-        View::Stellar => stellar(area, ids),
-        View::Matrix => matrix(area, ids),
-        View::Spectra => spectra(area, ids),
+        View::Stellar => stellar(area, asks),
+        View::Matrix => matrix(area, asks),
+        View::Spectra => spectra(area, asks),
     };
     Arrangement { hub, clusters, world }
 }
@@ -36,18 +60,6 @@ const GAP: f64 = 20.0;
 /// The part of the world that blocks may cover. The bottom margin leaves room for the HUD strip.
 fn usable(world: R) -> R {
     R::new(world.x + 28.0, world.y + 26.0, world.w - 56.0, world.h - 74.0)
-}
-
-/// Share of a column a cluster asks for.
-fn weight((id, n): (&str, usize)) -> f64 {
-    match id {
-        "apps" => 1.1,
-        "games" => 1.9,
-        "settings" => 0.75,
-        _ if id.starts_with("dock:") => 1.0,
-        _ if n > 6 => 0.95,
-        _ => 0.8,
-    }
 }
 
 fn stack(area: R, items: &[(usize, f64)], out: &mut [R]) {
@@ -124,8 +136,8 @@ pub fn shelf_body(r: R) -> R {
 
 /// A large hub over the windows, with places and recent files in its upper corners. Installed
 /// apps head the left column, docked ones are at the foot of either.
-fn stellar(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
-    let mut out = vec![R::default(); ids.len()];
+fn stellar(a: R, asks: &[Ask]) -> (R, Vec<R>) {
+    let mut out = vec![R::default(); asks.len()];
     let mid = (a.w * 0.46).clamp(420.0, 860.0);
     let side = (a.w - mid - 2.0 * GAP) / 2.0;
     let left = R::new(a.x, a.y, side, a.h);
@@ -136,20 +148,18 @@ fn stellar(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
     // The clock is round, so its corners leave these more room than the gap says.
     let wing = (mid - d) / 2.0 - GAP / 2.0;
     let (mut l, mut r) = (vec![], vec![]);
-    for (i, id) in ids.iter().enumerate() {
-        let w = weight(*id);
-        match id.0 {
-            "windows" => out[i] = R::new(centre.x, hub.bottom() + GAP, mid, a.bottom() - hub.bottom() - GAP),
-            "places" => out[i] = R::new(centre.x, a.y, wing, a.h * 0.12),
-            "recent" => out[i] = R::new(centre.right() - wing, a.y, wing, a.h * 0.165),
-            "games" | "settings" => r.push((i, w)),
-            id if id.starts_with("dock:right") => r.push((i, w)),
-            _ => l.push((i, w)),
+    for (i, &Ask { seat, weight }) in asks.iter().enumerate() {
+        match seat {
+            Seat::Middle => out[i] = R::new(centre.x, hub.bottom() + GAP, mid, a.bottom() - hub.bottom() - GAP),
+            Seat::LeftCorner => out[i] = R::new(centre.x, a.y, wing, a.h * 0.12),
+            Seat::RightCorner => out[i] = R::new(centre.right() - wing, a.y, wing, a.h * 0.165),
+            Seat::Right | Seat::Dock(Side::Right) => r.push((i, weight)),
+            Seat::LeftTop | Seat::Left | Seat::Dock(Side::Left) => l.push((i, weight)),
         }
     }
-    let rank = |&(i, _): &(usize, f64)| match ids[i].0 {
-        "apps" => 0,
-        id if id.starts_with("dock:") => 2,
+    let rank = |&(i, _): &(usize, f64)| match asks[i].seat {
+        Seat::LeftTop => 0,
+        Seat::Dock(_) => 2,
         _ => 1,
     };
     l.sort_by_key(rank);
@@ -159,8 +169,8 @@ fn stellar(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
     (hub, out)
 }
 
-fn matrix(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
-    let cells = grid(ids.len() + 1, a, a.w / a.h, GAP, f64::MAX);
+fn matrix(a: R, asks: &[Ask]) -> (R, Vec<R>) {
+    let cells = grid(asks.len() + 1, a, a.w / a.h, GAP, f64::MAX);
     // `grid` keeps an aspect; stretch the cells so the whole area is used.
     let cols = cells.iter().filter(|c| c.y == cells[0].y).count().max(1);
     let rows = cells.len().div_ceil(cols);
@@ -174,15 +184,15 @@ fn matrix(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
         let i = (0..free.len()).min_by(|x, y| free[*x].center().dist(to).total_cmp(&free[*y].center().dist(to)));
         free.remove(i.expect("one cell per cluster"))
     };
-    let mut out = vec![R::default(); ids.len()];
+    let mut out = vec![R::default(); asks.len()];
     let c = a.center();
     // The ones with a fixed place choose first, the rest fill up from the top left.
-    for (i, (id, _)) in ids.iter().enumerate() {
-        match *id {
-            "windows" => out[i] = nearest(c),
-            "recent" => out[i] = nearest(v2(c.x, c.y + h)),
-            _ if id.starts_with("dock:left") => out[i] = nearest(v2(a.x, c.y)),
-            _ if id.starts_with("dock:right") => out[i] = nearest(v2(a.right(), c.y)),
+    for (i, ask) in asks.iter().enumerate() {
+        match ask.seat {
+            Seat::Middle => out[i] = nearest(c),
+            Seat::RightCorner => out[i] = nearest(v2(c.x, c.y + h)),
+            Seat::Dock(Side::Left) => out[i] = nearest(v2(a.x, c.y)),
+            Seat::Dock(Side::Right) => out[i] = nearest(v2(a.right(), c.y)),
             _ => {}
         }
     }
@@ -193,29 +203,28 @@ fn matrix(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
     (hub, out)
 }
 
-fn spectra(a: R, ids: &[(&str, usize)]) -> (R, Vec<R>) {
-    let mut out = vec![R::default(); ids.len()];
+fn spectra(a: R, asks: &[Ask]) -> (R, Vec<R>) {
+    let mut out = vec![R::default(); asks.len()];
     let top = a.h * 0.42;
     let dock_w = a.w * 0.15;
-    let docks = |side: &str| ids.iter().filter(|i| i.0.starts_with(side)).count() as f64;
-    let (nl, nr) = (docks("dock:left"), docks("dock:right"));
-    let x0 = a.x + nl.min(1.0) * (dock_w + GAP);
-    let x1 = a.right() - nr.min(1.0) * (dock_w + GAP);
+    let edge = |side| if asks.iter().any(|a| a.seat == Seat::Dock(side)) { dock_w + GAP } else { 0.0 };
+    let x0 = a.x + edge(Side::Left);
+    let x1 = a.right() - edge(Side::Right);
     let wing = top.min((x1 - x0) * 0.22);
     let hub = R::centered(v2(x0 + wing / 2.0, a.y + top / 2.0), wing, wing);
     let (mut bands, mut l, mut r) = (vec![], vec![], vec![]);
-    for (i, id) in ids.iter().enumerate() {
-        match id.0 {
-            "windows" => out[i] = R::new(x0 + wing + GAP, a.y, x1 - x0 - 2.0 * (wing + GAP), top),
-            "recent" => out[i] = R::new(x1 - wing, a.y, wing, top),
-            id if id.starts_with("dock:left") => l.push((i, 1.0)),
-            id if id.starts_with("dock:right") => r.push((i, 1.0)),
+    for (i, &Ask { seat, weight }) in asks.iter().enumerate() {
+        match seat {
+            Seat::Middle => out[i] = R::new(x0 + wing + GAP, a.y, x1 - x0 - 2.0 * (wing + GAP), top),
+            Seat::RightCorner => out[i] = R::new(x1 - wing, a.y, wing, top),
+            Seat::Dock(Side::Left) => l.push((i, weight)),
+            Seat::Dock(Side::Right) => r.push((i, weight)),
             _ => bands.push(i),
         }
     }
     stack(R::new(a.x, a.y, dock_w, top), &l, &mut out);
     stack(R::new(a.right() - dock_w, a.y, dock_w, top), &r, &mut out);
-    let weights: Vec<f64> = bands.iter().map(|i| weight(ids[*i])).collect();
+    let weights: Vec<f64> = bands.iter().map(|i| asks[*i].weight).collect();
     let rows = if bands.len() > 3 { 2 } else { 1 };
     let rest = flow(&weights, R::new(a.x, a.y + top + GAP, a.w, a.h - top - GAP), GAP, rows);
     for (i, r) in bands.into_iter().zip(rest) {
@@ -283,25 +292,29 @@ pub fn tiered(n: usize, area: R, gap: f64) -> Vec<R> {
 mod tests {
     use super::*;
 
-    const IDS: [(&str, usize); 11] = [
-        ("windows", 9),
-        ("dock:left:zen", 1),
-        ("dock:right:chat", 1),
-        ("dock:right:music", 1),
-        ("places", 12),
-        ("pinned", 5),
-        ("apps", 150),
-        ("games", 130),
-        ("settings", 20),
-        ("recent", 12),
-        ("group:dev", 3),
+    const fn ask(seat: Seat, weight: f64) -> Ask {
+        Ask { seat, weight }
+    }
+
+    const ASKS: [Ask; 11] = [
+        ask(Seat::Middle, 0.95),
+        ask(Seat::Dock(Side::Left), 1.0),
+        ask(Seat::Dock(Side::Right), 1.0),
+        ask(Seat::Dock(Side::Right), 1.0),
+        ask(Seat::LeftCorner, 0.95),
+        ask(Seat::Left, 0.8),
+        ask(Seat::LeftTop, 1.1),
+        ask(Seat::Right, 1.9),
+        ask(Seat::Right, 0.75),
+        ask(Seat::RightCorner, 0.95),
+        ask(Seat::Left, 0.8),
     ];
 
     #[test]
     fn clusters_never_overlap_in_any_view() {
         for view in View::ALL {
             for (aspect, n) in [0.6, 1.33, 1.6, 1.78, 2.39, 3.56].into_iter().flat_map(|a| [(a, 11), (a, 7), (a, 1)]) {
-                let a = arrange(view, aspect, &IDS[..n]);
+                let a = arrange(view, aspect, &ASKS[..n]);
                 let mut all = a.clusters.clone();
                 all.push(a.hub);
                 for (i, x) in all.iter().enumerate() {
@@ -319,13 +332,13 @@ mod tests {
     #[test]
     fn windows_are_in_the_middle() {
         for view in View::ALL {
-            for ids in [&IDS[..], &IDS[4..]].map(|x| [&[IDS[0]], x].concat()) {
-                let a = arrange(view, 1.78, &ids);
+            for asks in [&ASKS[..], &ASKS[4..]].map(|x| [&[ASKS[0]], x].concat()) {
+                let a = arrange(view, 1.78, &asks);
                 let off = (a.clusters[0].center().x - a.world.center().x).abs();
                 assert!(off < a.world.w * 0.17, "{view:?} {off}");
             }
         }
-        let off = arrange(View::Stellar, 1.78, &IDS).clusters[0].center().x.abs();
+        let off = arrange(View::Stellar, 1.78, &ASKS).clusters[0].center().x.abs();
         assert!(off < 1.0, "{off}");
     }
 

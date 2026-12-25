@@ -2,7 +2,7 @@
 use std::time::Instant;
 
 use super::{Host, Mode};
-use crate::ui::world::Thing;
+use crate::ui::world::{Thing, WINDOWS};
 
 /// An Alt+Tab in progress.
 pub(super) struct Switching {
@@ -33,7 +33,7 @@ impl Host {
             self.map.selected = Some(order[(start + d).rem_euclid(order.len() as i32) as usize]);
             self.map.staying = false;
             self.switching = Some(Switching { since: Instant::now(), picked: false });
-            self.map.fly_to(&Thing::Cluster("windows".into()));
+            self.map.fly_to(&Thing::Cluster(WINDOWS.into()));
         }
     }
 

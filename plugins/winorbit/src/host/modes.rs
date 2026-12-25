@@ -12,7 +12,7 @@ use super::{Dive, Host, Mode};
 use crate::store;
 use crate::sys::settings;
 use crate::sys::windows as wins;
-use crate::ui::world::{preview_rect, Thing};
+use crate::ui::world::{preview_rect, Thing, WINDOWS};
 
 /// Apps and games are looked for again when the map opens, but not more often than this.
 const SCAN_AGAIN: Duration = Duration::from_secs(600);
@@ -60,7 +60,7 @@ impl Host {
             self.map.hover = None;
             let small = self.goes_instantly(front);
             let style = step.map(|_| if small { AltTabStyle::Instant } else { self.map.cfg.alt_tab_style }).filter(|s| *s != AltTabStyle::Fly);
-            let windows = Thing::Cluster("windows".into());
+            let windows = Thing::Cluster(WINDOWS.into());
             if let Some((c, lz)) = style.and_then(|_| Some(self.map.framing_of(&windows, self.map.world.rect_of(&windows)?))) {
                 // Appears in place. A fade settles forward by a few percent, nothing more.
                 let fade = style == Some(AltTabStyle::Fade);

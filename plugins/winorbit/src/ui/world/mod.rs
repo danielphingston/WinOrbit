@@ -1,4 +1,5 @@
 //! What is on the map and where, with springs on everything that can move.
+mod blocks;
 mod cluster;
 mod specs;
 mod sync;
@@ -8,6 +9,7 @@ use std::sync::Arc;
 
 use orbit_core::{Spring, SpringRect, R};
 
+pub use blocks::{Fill, WINDOWS};
 pub use specs::{command_for, dock_window, pin_thing};
 pub use types::{Body, Cluster, Item, Shelf, Sources, Spec, Thing};
 use crate::sys::windows::Win;

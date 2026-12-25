@@ -1,24 +1,19 @@
 //! Placing the items and shelves inside one cluster.
 use orbit_core::layout::{self, TITLE_H};
-use orbit_core::{Spring, SpringRect, View, R};
+use orbit_core::{Spring, SpringRect, R};
 
-use super::{Cluster, Item, Shelf, Spec};
+use super::{Cluster, Fill, Item, Shelf, Spec};
 
 impl Cluster {
-    pub(super) fn sync_items(&mut self, specs: Vec<Spec>, view: View) {
+    pub(super) fn sync_items(&mut self, specs: Vec<Spec>) {
         let g = self.goal;
         let area = R::new(g.x + 12.0, g.y + TITLE_H + 4.0, g.w - 24.0, g.h - TITLE_H - 16.0);
         let n = specs.len();
-        let cells = match &*self.id {
-            "windows" => layout::wide_grid(n, area, 1.6, 12.0, 520.0, 1.35),
-            "apps" if view != View::Spectra => layout::tiered(n, area, 7.0),
-            "apps" => layout::grid(n, area, 0.95, 7.0, 90.0),
-            "games" => self.arrange_shelves(&specs, area),
-            "places" => layout::wide_grid(n, area, 1.0, 5.0, 90.0, 1.4),
-            "settings" => layout::wide_grid(n, area, 1.25, 6.0, 90.0, 1.3),
-            _ if self.is_dock() => vec![g.inset(8.0)],
-            "recent" => layout::wide_grid(n, area, 3.4, 6.0, area.w, 1.8),
-            _ => layout::wide_grid(n, area, 1.5, 10.0, 300.0, 1.3),
+        let cells = match self.fill {
+            Fill::Grid { aspect, gap, max_w, stretch } => layout::wide_grid(n, area, aspect, gap, max_w, stretch),
+            Fill::Tiered { gap } => layout::tiered(n, area, gap),
+            Fill::Shelves => self.arrange_shelves(&specs, area),
+            Fill::Single => vec![g.inset(8.0)],
         };
         for i in &mut self.items {
             i.leaving = true;
@@ -49,7 +44,7 @@ impl Cluster {
     }
 
     pub fn is_dock(&self) -> bool {
-        self.id.starts_with("dock:")
+        self.fill == Fill::Single
     }
 
     /// Lays out the shelves and returns a cell for every item. Items come sorted by shelf.

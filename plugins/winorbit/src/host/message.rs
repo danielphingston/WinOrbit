@@ -14,7 +14,7 @@ use crate::sys::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
 use crate::sys::pad::WM_PAD;
 use crate::sys::shellkeys;
 use crate::sys::tray::{WM_TASKBAR, WM_TRAY};
-use crate::ui::world::Thing;
+use crate::ui::world::{Thing, WINDOWS};
 
 impl Host {
     pub(super) fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) {
@@ -134,7 +134,7 @@ impl Host {
             self.leave(self.came_from, true);
         } else {
             self.summon(None);
-            self.map.fly_to(&Thing::Cluster("windows".into()));
+            self.map.fly_to(&Thing::Cluster(WINDOWS.into()));
         }
     }
 

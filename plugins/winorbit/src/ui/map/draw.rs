@@ -96,8 +96,7 @@ impl Map {
             p.g.text(&c.note, Font::Body, px * 0.88, sr.right() - 14.0 * z, y + px * 0.1, room, Align::Right, t.muted);
             if c.items.is_empty() {
                 let px = px * 0.95;
-                let hint = if &*c.id == "windows" { "Windows you open appear here" } else { "Right-click anything to pin it, or drop files here" };
-                p.g.text(hint, Font::Body, px, sr.center().x, sr.center().y, sr.w * 0.9, Align::Center, t.muted);
+                p.g.text(c.hint, Font::Body, px, sr.center().x, sr.center().y, sr.w * 0.9, Align::Center, t.muted);
             }
             for s in &c.shelves {
                 let r = self.cam.to_screen(s.place.get());
