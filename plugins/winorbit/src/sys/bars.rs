@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::swap::explorer_running;
-use super::windows::{monitor_at, monitor_rects, outer_rect};
+use super::windows::{maximised, monitor_at, monitor_rects, outer_rect};
 use super::{from_wide, taskbar, winrust};
 
 /// Starts watching. The thread lives as long as the program.
@@ -53,7 +53,7 @@ fn update() {
 fn refit(all: &[HWND], m: HMONITOR, work: R) {
     for &h in all {
         unsafe {
-            if !IsWindowVisible(h).as_bool() || !IsZoomed(h).as_bool() || MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != m {
+            if !IsWindowVisible(h).as_bool() || !maximised(h) || MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != m {
                 continue;
             }
             // A maximised window hides its resize border just outside the work area.
@@ -106,7 +106,7 @@ fn raise_dock(all: &[HWND]) {
     let Some(&dock) = all.iter().find(|h| is_dock(**h) && !on_top(**h) && bar_rect(**h).is_some()) else { return };
     let screen = monitor_rects(dock).0;
     let fills = |h: HWND| unsafe {
-        IsWindowVisible(h).as_bool() && !IsZoomed(h).as_bool() && outer_rect(h).is_some_and(|r| r.w >= screen.w && r.h >= screen.h && r.intersects(&screen))
+        IsWindowVisible(h).as_bool() && !maximised(h) && outer_rect(h).is_some_and(|r| r.w >= screen.w && r.h >= screen.h && r.intersects(&screen))
     };
     let front = unsafe { GetForegroundWindow() };
     let ours = |h: HWND| {

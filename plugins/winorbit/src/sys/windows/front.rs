@@ -40,8 +40,7 @@ pub fn full_screen_in_front() -> bool {
     unsafe {
         let h = GetForegroundWindow();
         let mut r = RECT::default();
-        // A maximised window can cover everything too when no bar takes up space.
-        if h.is_invalid() || IsZoomed(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
+        if h.is_invalid() || maximised(h) || GetWindowRect(h, &mut r).is_err() {
             return false;
         }
         let mut name = [0u16; 32];
@@ -50,6 +49,16 @@ pub fn full_screen_in_front() -> bool {
         let screen = super::monitor_rects(h).0;
         !desktop && covers(&super::to_r(r), &screen)
     }
+}
+
+/// Maximised as programs are, which can cover everything too when no bar takes up space. Some
+/// games (Call of Duty) also count as maximised for Windows, but without any frame.
+pub fn maximised(h: HWND) -> bool {
+    unsafe { IsZoomed(h).as_bool() && framed(GetWindowLongW(h, GWL_STYLE) as u32) }
+}
+
+fn framed(style: u32) -> bool {
+    style & (WS_CAPTION | WS_THICKFRAME).0 != 0
 }
 
 fn covers(win: &R, screen: &R) -> bool {
@@ -72,5 +81,17 @@ pub fn to_front(win: HWND) {
                 let _ = SetWindowPos(win, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_maximised_game_has_no_frame() {
+        assert!(!framed(0x1500_0000)); // Call of Duty
+        assert!(framed(0x15C7_0000) && framed(0x17CF_0000)); // Claude, a browser
+        assert!(framed(0x9504_0000)); // draws its own title bar
     }
 }
