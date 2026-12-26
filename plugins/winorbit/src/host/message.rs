@@ -73,6 +73,9 @@ impl Host {
                 let notches = (w.0 >> 16) as u16 as i16 as f64 / 120.0;
                 self.fresh = self.reading.0.elapsed().as_millis() > 300;
                 self.reading.0 = Instant::now();
+                if self.wheel_sounds(notches) {
+                    return;
+                }
                 if w.0 & (SHIFT | CTRL) != 0 || !self.wheel_reads(notches) {
                     self.wheel(notches, w.0 & SHIFT != 0);
                 }
@@ -99,6 +102,11 @@ impl Host {
                 }
                 Err(Msg::Pictures(frame, seen)) => self.pictures_seen(frame, seen),
                 Err(Msg::Done(r)) => self.say(r.unwrap_or_else(|e| e)),
+                Err(Msg::Sound(r)) => self.sound_changed(r),
+                Err(Msg::SoundMenu(now, outputs)) => {
+                    self.map.sound_menu(now, outputs);
+                    self.moving = true;
+                }
                 Err(Msg::AdminWindows(r)) => {
                     self.refresh_options();
                     self.say(r.unwrap_or_else(|e| e));

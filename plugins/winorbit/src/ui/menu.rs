@@ -18,11 +18,11 @@ pub struct Menu {
     pub open: bool,
     /// Shows the options, which are read again after every change.
     pub options: bool,
-    entries: Vec<Entry<Action>>,
+    pub(super) entries: Vec<Entry<Action>>,
     /// The row whose submenu is open, for every level that has one.
     path: Vec<usize>,
     /// The highlighted row: level and number.
-    sel: Option<(usize, usize)>,
+    pub(super) sel: Option<(usize, usize)>,
     /// The level the arrow keys move in.
     level: usize,
     /// Seconds until the submenus follow the pointer.
@@ -80,10 +80,11 @@ impl Menu {
                 self.unfold(level, i);
                 return None;
             }
+            Entry::Level(..) => Action::Mute,
             Entry::Line => return None,
         };
         // Settings and sizes invite trying several values.
-        let tune = self.options && level > 0 && matches!(act, Action::Run(_)) || matches!(act, Action::Scale(..));
+        let tune = self.options && level > 0 && matches!(act, Action::Run(_)) || matches!(act, Action::Scale(..) | Action::Mute);
         self.open = tune;
         Some(act)
     }
@@ -213,11 +214,12 @@ impl Map {
         let rows = m.rows(level);
         let label = |e: &Entry<Action>| match e {
             Entry::Item(l, ..) | Entry::Sub(l, _) => l.clone(),
-            Entry::Line => String::new(),
+            Entry::Level(..) | Entry::Line => String::new(),
         };
         let widest = rows.iter().map(|e| g.text_width(&label(e), Font::Body, px)).fold(0.0, f64::max);
         let high: f64 = rows.iter().map(|e| if matches!(e, Entry::Line) { LINE } else { ROW }).sum();
-        let size = V2 { x: (widest + 84.0 * s).clamp(230.0 * s, 460.0 * s), y: (high + 2.0 * PAD) * s };
+        let least = if level == 0 && m.has_level() { 330.0 } else { 230.0 };
+        let size = V2 { x: (widest + 84.0 * s).clamp(least * s, 460.0 * s), y: (high + 2.0 * PAD) * s };
         let mut r = spot(size, m.at, parent, &self.vp, s);
         if level == 0 {
             r.y += 8.0 * s * (1.0 - k);
@@ -248,6 +250,11 @@ impl Map {
             if open || m.sel == Some((level, i)) {
                 g.fill(&rr, 8.0 * s, a(t.accent, 0.16 * k));
             }
+            if let &Entry::Level(now, muted) = e {
+                self.draw_volume(g, &rr, now, muted, k, hits);
+                y += ROW * s;
+                continue;
+            }
             let on = matches!(e, Entry::Item(_, true, _));
             if on {
                 glyph(g, "\u{E73E}", rr.x + 17.0 * s, &rr, a(t.accent, k));
@@ -275,7 +282,7 @@ impl Map {
     }
 
     pub fn over_menu(&self, p: V2) -> bool {
-        matches!(self.hit(p).map(|h| &h.act), Some(Action::MenuRow(..)))
+        matches!(self.hit(p).map(|h| &h.act), Some(Action::MenuRow(..) | Action::Level | Action::Mute))
     }
 }
 

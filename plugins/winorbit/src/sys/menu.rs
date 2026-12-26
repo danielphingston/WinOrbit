@@ -9,6 +9,8 @@ pub enum Entry<T> {
     /// Label, whether it is ticked, and what it stands for.
     Item(String, bool, T),
     Sub(String, Vec<Entry<T>>),
+    /// A slider for the volume: 0 to 100, and whether it is muted. Only the map's own menus have it.
+    Level(u8, bool),
     Line,
 }
 
@@ -31,6 +33,7 @@ unsafe fn build<T>(entries: Vec<Entry<T>>, values: &mut Vec<T>) -> windows::core
                 let sub = build(inner, values)?;
                 AppendMenuW(m, MF_POPUP, sub.0 as usize, wide(&label.replace('&', "&&")).p())
             }
+            Entry::Level(..) => Ok(()),
             Entry::Line => AppendMenuW(m, MF_SEPARATOR, 0, w!("")),
         };
     }

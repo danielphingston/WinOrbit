@@ -5,9 +5,6 @@
 use windows::core::{w, Interface, PCSTR, PCWSTR};
 use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as MediaSessions;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -128,25 +125,6 @@ pub fn run_dialog() {
             f(HWND::default(), HICON::default(), PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 0);
         }
     }
-}
-
-/// Needs COM. Returns the new state for display.
-pub fn volume(step: i32) -> Result<String, String> {
-    let go = || unsafe {
-        let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let v: IAudioEndpointVolume = all.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)?;
-        match step {
-            0 => v.SetMute(!v.GetMute()?.as_bool(), std::ptr::null())?,
-            1.. => {
-                v.SetMute(false, std::ptr::null())?;
-                v.VolumeStepUp(std::ptr::null())?
-            }
-            _ => v.VolumeStepDown(std::ptr::null())?,
-        }
-        let level = v.GetMasterVolumeLevelScalar()? * 100.0;
-        Ok(if v.GetMute()?.as_bool() { "Muted".into() } else { format!("Volume {level:.0}%") })
-    };
-    go().map_err(|e: windows::core::Error| format!("Could not change the volume: {}", e.message()))
 }
 
 pub fn media(what: Media) {

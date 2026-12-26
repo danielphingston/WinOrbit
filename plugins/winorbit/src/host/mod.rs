@@ -13,11 +13,12 @@ mod pad;
 mod pictures;
 mod pointer;
 mod shell_keys;
+mod sound;
 mod switching;
 mod window;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -30,6 +31,7 @@ use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::data::loader::{Loader, Msg};
+use crate::data::sound::{self as speaker, Ask};
 use crate::data::telemetry;
 use crate::store;
 use crate::sys::gfx::{Gfx, Surface};
@@ -88,6 +90,7 @@ struct Host {
     shell: bool,
     visible: Arc<AtomicBool>,
     sampler: Thread,
+    speaker: Sender<Ask>,
     tray: Option<Tray>,
     /// Monitor being covered, in virtual-screen pixels.
     mon: R,
@@ -202,6 +205,7 @@ impl Host {
         let visible = Arc::new(AtomicBool::new(true));
         let out = loader.out.clone();
         let sampler = telemetry::spawn(visible.clone(), move |t| out.send(Msg::Telemetry(t)));
+        let speaker = speaker::spawn(loader.out.clone());
         let (cfg, note) = store::load();
         let wanted = config::wanted(&cfg, shell_mode);
         keys::publish(hwnd, wanted);
@@ -241,6 +245,7 @@ impl Host {
             shell: shell_mode,
             visible,
             sampler,
+            speaker,
             tray: (!shell_mode).then(|| Tray::new(hwnd)),
             mon: R::default(),
             came_from: None,

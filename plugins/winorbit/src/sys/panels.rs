@@ -10,6 +10,7 @@ pub fn open(panel: Panel, tray: Option<(i32, i32)>) -> Result<(), String> {
         Panel::Snip if swap::explorer_running() => shell::open("ms-screenclip:", &[]),
         Panel::Record if swap::explorer_running() => keys(b'R', true),
         Panel::Snip if !winrust::running() => snip::launch(0, false),
+        Panel::Sound => shell::open("ms-settings:sound", &[]),
         _ if winrust::running() => winrust::open(panel, tray),
         Panel::QuickSettings => keys(b'A', false),
         Panel::Notifications => keys(b'N', false),

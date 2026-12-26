@@ -86,6 +86,8 @@ pub struct Config {
     pub controller_explained: bool,
     /// The buttons at the bottom right are unfolded.
     pub buttons_open: bool,
+    /// While there is no taskbar the map shows the network, sound, battery and notifications.
+    pub status_icons: bool,
     /// Off: started at sign-in, it ends again at once.
     pub start_with_windows: bool,
     pub open_at_sign_in: bool,
@@ -131,6 +133,7 @@ impl Default for Config {
             controller: true,
             controller_explained: false,
             buttons_open: false,
+            status_icons: true,
             start_with_windows: true,
             open_at_sign_in: true,
             hide_taskbar: false,

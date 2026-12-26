@@ -25,6 +25,7 @@ pub fn open(panel: Panel, tray: Option<(i32, i32)>) -> Result<(), String> {
         Panel::QuickSettings => 0,
         Panel::Notifications => 1,
         Panel::Tray => 2,
+        Panel::Sound => return Err("The map has its own menu for the sound".into()),
         Panel::BarSettings => 3,
         Panel::Record => 4,
         Panel::Snip => 5,

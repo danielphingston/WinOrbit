@@ -6,7 +6,9 @@ use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+use super::sound::STEP;
 use super::Host;
+use crate::data::sound::Ask;
 use crate::ui::hud::Action;
 use crate::ui::world::Thing;
 use crate::ui::{palette, places};
@@ -60,6 +62,9 @@ impl Host {
     fn menu_key(&mut self, k: VIRTUAL_KEY) {
         self.moving = true;
         let menu = &mut self.map.menu;
+        if menu.on_level() && matches!(k, VK_LEFT | VK_RIGHT) {
+            return self.sound(Ask::Change(if k == VK_RIGHT { STEP } else { -STEP }));
+        }
         match k {
             VK_UP => menu.step(-1),
             VK_DOWN | VK_TAB => menu.step(1),

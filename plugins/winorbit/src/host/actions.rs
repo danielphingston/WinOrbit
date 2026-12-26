@@ -7,6 +7,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use super::{Host, Mode};
 use crate::data::ai;
 use crate::data::loader::Msg;
+use crate::data::sound::Ask;
 use crate::data::steam::launch_url;
 use crate::sys::windows as wins;
 use crate::sys::{settings, shell};
@@ -69,6 +70,9 @@ impl Host {
             Action::WindowsWallpaper(p) => {
                 self.map.assets.loader.task(move || Msg::Done(settings::set_windows_wallpaper(&p)))
             }
+            Action::Level => {} // only dragged, see mouse_down
+            Action::Mute => self.sound(Ask::Mute),
+            Action::Output(id) => self.sound(Ask::Use(id.to_string())),
             Action::Unpin => self.unpin_hovered(),
             Action::Type(text) => {
                 self.map.palette.open_with(text);

@@ -10,7 +10,9 @@ use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
-use crate::sys::windows as wins;
+use crate::sys::audio::{self, Sound};
+use crate::sys::link::{self, Link};
+use crate::sys::{shell, windows as wins};
 
 pub const HISTORY: usize = 120;
 
@@ -25,6 +27,8 @@ pub struct Telemetry {
     pub disks: Vec<Disk>,
     /// Percent charged and whether mains is connected; None on desktops.
     pub battery: Option<(u8, bool)>,
+    pub sound: Option<Sound>,
+    pub link: Link,
     pub uptime: u64,
     /// Grouped by executable, busiest first.
     pub procs: Vec<Proc>,
@@ -77,6 +81,7 @@ impl Telemetry {
 /// never enumerates processes. While a full-screen program is in front as well it rests.
 pub fn spawn(visible: Arc<AtomicBool>, send: impl Fn(Arc<Telemetry>) + Send + 'static) -> std::thread::Thread {
     let run = move || {
+        shell::init_com();
         let mut sys = System::new();
         let mut nets = Networks::new_with_refreshed_list();
         let mut disks = Disks::new_with_refreshed_list();
@@ -109,6 +114,9 @@ pub fn spawn(visible: Arc<AtomicBool>, send: impl Fn(Arc<Telemetry>) + Send + 's
             t.net = (down as f64 / dt, up as f64 / dt);
             t.gpu = nvml.as_ref().and_then(Nvml::read);
             t.battery = battery();
+            if shown {
+                t.sound = audio::state().ok();
+            }
             t.uptime = System::uptime();
             push(&mut t.hist.cpu, t.cpu / 100.0);
             if let Some(g) = &t.gpu {
@@ -127,6 +135,7 @@ pub fn spawn(visible: Arc<AtomicBool>, send: impl Fn(Arc<Telemetry>) + Send + 's
                     ProcessRefreshKind::nothing().with_cpu().with_memory(),
                 );
                 t.procs = processes(&sys);
+                t.link = link::now();
                 last_procs = Some(Instant::now());
             } else if !shown && !t.procs.is_empty() {
                 t.procs.clear();

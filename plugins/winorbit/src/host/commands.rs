@@ -7,6 +7,7 @@ use super::config::tuned;
 use super::{Host, Mode};
 use crate::data::ai;
 use crate::data::loader::Msg;
+use crate::data::sound::Ask;
 use crate::sys::{keys, panels, settings, shell, winrust};
 
 impl Host {
@@ -96,6 +97,7 @@ impl Host {
                 self.change(|cfg| cfg.controller = on);
                 self.say(if on { "Hold View and Menu together to open the map" } else { "Controllers are ignored" });
             }
+            Command::StatusIcons { on } => self.change(|cfg| cfg.status_icons = on),
             Command::Buttons { on } => self.change(|cfg| cfg.buttons_open = on),
             Command::SmallInstant { on } => {
                 self.change(|cfg| cfg.small_instant = on);
@@ -119,6 +121,7 @@ impl Host {
                 });
             }
             Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
+            Command::Panel { panel: Panel::Sound } => self.sound(Ask::Menu),
             Command::Panel { panel } => {
                 if let Err(e) = panels::open(panel, self.on_screen(self.map.tray_button())) {
                     self.say(e);

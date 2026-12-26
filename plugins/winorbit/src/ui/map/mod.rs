@@ -22,6 +22,7 @@ use super::palette::Palette;
 use super::world::{Sources, Thing, World};
 use crate::data::loader::{ImgSrc, Job, Loader};
 use crate::data::telemetry::Telemetry;
+use crate::sys::audio::Sound;
 use crate::sys::settings::animations_on;
 
 pub struct Map {
@@ -71,6 +72,10 @@ pub struct Map {
     pub barless: bool,
     /// The tray icons are not on the screen, but WinRust's bar can show them.
     pub tray: bool,
+    /// The volume, once it is known.
+    pub sound: Option<Sound>,
+    /// The volume slider while it is held.
+    pub slide: Option<R>,
     /// How far the buttons at the bottom right are unfolded.
     pub(super) unfold: Spring,
     /// Whether a minimised window still has a picture, once that is known.
@@ -117,6 +122,8 @@ impl Map {
             reorder: true,
             barless: false,
             tray: false,
+            sound: None,
+            slide: None,
             unfold: Spring::at(cfg.buttons_open as u8 as f64),
             pictures: HashMap::new(),
             stats: None,

@@ -2,8 +2,10 @@
 use orbit_core::Target;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
+use super::sound::STEP;
 use super::{Host, Mode};
 use crate::data::loader::Msg;
+use crate::data::sound::Ask;
 use crate::sys::shellkeys::{self, Do};
 use crate::sys::snip;
 use crate::ui::hud::Action;
@@ -47,7 +49,8 @@ impl Host {
                 })
             }
             Do::Tile(_) => {}
-            Do::Volume(step) => self.map.assets.loader.task(move || Msg::Done(shellkeys::volume(step))),
+            Do::Volume(0) => self.sound(Ask::Mute),
+            Do::Volume(step) => self.sound(Ask::Change(step as f64 * STEP)),
             Do::Media(m) => self.map.assets.loader.task(move || {
                 shellkeys::media(m);
                 silent()

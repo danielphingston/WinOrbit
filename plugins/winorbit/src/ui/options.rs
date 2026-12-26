@@ -48,6 +48,7 @@ impl Map {
         }
         let mut views: Vec<_> = View::ALL.iter().map(|&v| run(v.label(), c.view == v, Command::View { view: v })).collect();
         views.push(Entry::Line);
+        views.push(run("Show sound, network and more", c.status_icons, Command::StatusIcons { on: !c.status_icons }));
         views.push(run("Show all bottom buttons", c.buttons_open, Command::Buttons { on: !c.buttons_open }));
         views.push(run("Reset block positions", false, Command::ResetBlocks));
         let edge = |label: &str, ms| run(label, c.bottom_home_ms == ms, Command::BottomHome { ms });
@@ -99,6 +100,7 @@ fn taskbar_rows(c: &Config) -> Vec<Entry<Action>> {
     let mut rows = vec![
         open("Quick settings", Panel::QuickSettings),
         open("Notifications and calendar", Panel::Notifications),
+        open("Sound", Panel::Sound),
         open("Record the screen", Panel::Record),
         Entry::Line,
     ];

@@ -1,11 +1,12 @@
-//! The buttons at the bottom right. All but the one for the tray icons fold away behind the last
-//! one. Where space is tight the less important ones shrink to their icon.
+//! The buttons at the bottom right. All but what a taskbar shows there (status.rs) fold away
+//! behind the last one. Where space is tight the less important ones shrink to their icon.
 use orbit_core::command::Panel;
 use orbit_core::{Command, View, V2};
 
 use super::hud::Action;
 use super::map::Map;
 use super::places;
+use super::Col;
 use super::world::Thing;
 
 pub struct Pill {
@@ -15,8 +16,19 @@ pub struct Pill {
     pub act: Action,
     /// Shows only the icon.
     pub small: bool,
+    pub place: Place,
+    /// Instead of the usual colour.
+    pub ink: Option<Col>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Place {
     /// Folds away.
-    pub folds: bool,
+    Row,
+    /// Stays, side by side on one background.
+    Status,
+    /// Stays, in the corner.
+    Corner,
 }
 
 /// The order in which they shrink. The layouts have no icons and stay.
@@ -26,27 +38,25 @@ const SHRINK: [&str; 7] =
 impl Map {
     /// From right to left.
     pub fn pills(&self) -> Vec<Pill> {
-        let pill = |label, glyph, act| Pill { label, glyph: Some(glyph), on: false, act, small: false, folds: true };
+        let pill = |label, glyph, act| Pill { label, glyph: Some(glyph), on: false, act, small: false, place: Place::Row, ink: None };
         let place = |label, glyph, target| pill(label, glyph, Action::Open(Thing::Link(target)));
         let view = |v: View| {
             let act = Action::Run(Command::View { view: v });
-            Pill { label: v.label(), glyph: None, on: self.cfg.view == v, act, small: false, folds: true }
+            Pill { label: v.label(), glyph: None, on: self.cfg.view == v, act, small: false, place: Place::Row, ink: None }
         };
         let panel = |label, glyph, panel| pill(label, glyph, Action::Run(Command::Panel { panel }));
-        let fixed = |p: Pill| Pill { small: true, folds: false, ..p };
         let open = self.cfg.buttons_open;
         let (label, glyph) = if open { ("Fewer buttons", '\u{E76C}') } else { ("More buttons", '\u{E712}') };
-        let mut out = vec![fixed(pill(label, glyph, Action::Run(Command::Buttons { on: !open })))];
-        if self.tray {
-            out.push(fixed(panel("Tray icons", '\u{E70E}', Panel::Tray)));
-        }
+        let more = pill(label, glyph, Action::Run(Command::Buttons { on: !open }));
+        let mut out = vec![Pill { small: true, place: Place::Corner, ..more }];
+        out.extend(self.status());
         out.extend(View::ALL.into_iter().rev().map(view));
         out.push(Pill { on: self.menu.open && self.menu.options, ..pill("Options", '\u{E700}', Action::Options) });
         out.push(pill("Type to search", '\u{E721}', Action::Search));
         out.push(place("Settings", '\u{E713}', places::settings()));
         out.push(place("File Explorer", '\u{EC50}', places::file_explorer()));
         out.push(place("Task Manager", '\u{E9D9}', places::task_manager()));
-        if self.barless {
+        if self.barless && !self.cfg.status_icons {
             // What the bar had at its right end.
             out.push(panel("Notifications", '\u{EA8F}', Panel::Notifications));
             out.push(panel("Quick settings", '\u{E9E9}', Panel::QuickSettings));
@@ -81,7 +91,7 @@ mod tests {
 
     #[test]
     fn only_as_many_shrink_as_needed() {
-        let pill = |label, glyph| Pill { label, glyph, on: false, act: Action::Home, small: false, folds: true };
+        let pill = |label, glyph| Pill { label, glyph, on: false, act: Action::Home, small: false, place: Place::Row, ink: None };
         let small = |room: f64| {
             let mut p = [pill("Stellar", None), pill("Options", Some('a')), pill("Settings", Some('b'))];
             fit(&mut p, &[80.0, 80.0, 80.0], 30.0, 5.0, room);

@@ -7,7 +7,7 @@ use orbit_core::{Command, R};
 use super::cards::Hit;
 use super::map::Map;
 use super::world::Thing;
-use super::pills::{fit, Pill};
+use super::pills::{fit, Pill, Place};
 use super::{a, palette};
 use crate::data::loader::ImgSrc;
 use crate::sys::gfx::{Align, Font, Gfx};
@@ -31,6 +31,11 @@ pub enum Action {
     Power,
     /// A row of the open menu: its level and number.
     MenuRow(usize, usize),
+    /// The volume slider, which is dragged.
+    Level,
+    Mute,
+    /// Plays sound on this output from now on.
+    Output(Arc<str>),
     Unpin,
     PickWallpaper,
     /// Makes a block larger or smaller by a factor.
@@ -79,26 +84,37 @@ impl Map {
         let widths: Vec<f64> = pills.iter().map(width).collect();
         fit(&mut pills, &widths, icon, gap, x - bar.right() - 10.0 * s);
         let unfold = self.unfold.x.clamp(0.0, 1.0);
-        let mut placed = vec![];
+        let mut placed: Vec<(Pill, R, f64)> = vec![];
         for (p, w) in pills.into_iter().zip(widths) {
             let w = if p.small { icon } else { w };
+            if p.place == Place::Status && placed.last().is_some_and(|l| l.0.place == Place::Status) {
+                x += gap; // side by side
+            }
             x -= w;
             // They slide out from behind the ones that stay, which are drawn last.
-            let k = if p.folds { unfold } else { 1.0 };
+            let k = if p.place == Place::Row { unfold } else { 1.0 };
             placed.push((p, R::new(x + (1.0 - k) * 40.0 * s, y, w, strip_h), k));
             x -= gap;
         }
+        let mut status = placed.iter().filter(|p| p.0.place == Place::Status).map(|p| p.1);
+        let mut group = status.next().map(|right| {
+            let left = status.next_back().unwrap_or(right);
+            R { w: right.right() - left.x, ..left }
+        });
         for (p, r, k) in placed.into_iter().rev().filter(|p| p.2 > 0.01) {
-            g.fill(&r, 9.0 * s, if p.on { a(t.accent, 0.95 * k) } else { a(t.card, 0.92 * k) });
-            if !p.on {
-                g.stroke(&r, 9.0 * s, s, a(t.border, 0.6 * k));
+            let back = if p.place == Place::Status { group.take() } else { Some(r) };
+            if let Some(b) = back {
+                g.fill(&b, 9.0 * s, if p.on { a(t.accent, 0.95 * k) } else { a(t.card, 0.92 * k) });
+                if !p.on {
+                    g.stroke(&b, 9.0 * s, s, a(t.border, 0.6 * k));
+                }
             }
-            let ink = a(if p.on { t.bg } else { t.text2 }, k);
+            let ink = a(p.ink.unwrap_or(if p.on { t.bg } else { t.text2 }), k);
             match p.glyph.filter(|_| p.small) {
                 Some(c) => g.text(c.encode_utf8(&mut [0; 4]), Font::Icon, 15.0 * s, r.center().x, r.center().y - 7.5 * s, r.w, Align::Center, ink),
                 None => g.text(p.label, Font::Body, px, r.center().x, ty, r.w, Align::Center, ink),
             };
-            if !p.folds || self.cfg.buttons_open {
+            if p.place != Place::Row || self.cfg.buttons_open {
                 self.hud_hits.push(Hit { rect: r, act: p.act, thing: None });
             }
         }

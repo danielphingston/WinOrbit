@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::window::POINTER;
 use super::Host;
+use crate::data::sound::Ask;
 use crate::ui::hud::Action;
 use crate::ui::world::Thing;
 
@@ -45,6 +46,9 @@ impl Host {
         }
         self.pad.driving = false;
         self.mouse = p;
+        if self.slide(p) {
+            return;
+        }
         if self.map.drag_bar(p) {
             self.dirty = true;
             return;
@@ -89,6 +93,10 @@ impl Host {
         }
         unsafe { SetCapture(self.hwnd) };
         self.settle = None;
+        if self.map.grab_level(at) {
+            self.slide(at);
+            return;
+        }
         if self.map.grab_bar(at) {
             self.dirty = true;
             return;
@@ -101,6 +109,7 @@ impl Host {
         unsafe {
             let _ = ReleaseCapture();
         }
+        self.map.slide = None;
         self.map.bar = None;
         let Some(pr) = self.press.take() else { return };
         if self.map.holding() {
@@ -136,7 +145,7 @@ impl Host {
         if unsafe { GetCapture() } == self.hwnd {
             return;
         }
-        self.map.bar = None;
+        (self.map.bar, self.map.slide) = (None, None);
         let Some(pr) = self.press.take() else { return };
         if self.map.holding() {
             self.map.drop_block(false); // put back, as Esc does
@@ -170,6 +179,9 @@ impl Host {
     }
 
     pub(super) fn middle_click(&mut self, p: V2) {
+        if self.map.over_sound(p) {
+            return self.sound(Ask::Mute);
+        }
         if let Some(Thing::Window(h)) = self.map.hit(p).and_then(|h| h.thing.clone()) {
             self.act(Action::Close(h));
         }

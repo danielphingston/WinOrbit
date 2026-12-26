@@ -1,5 +1,7 @@
 //! `winorbit --shots <dir>`: renders real data at several zooms to PNG without opening a
 //! window, and reports CPU time per frame while flying between them.
+mod bottom;
+
 use std::path::Path;
 use std::time::Instant;
 
@@ -247,14 +249,7 @@ pub fn shots(dir: &str) -> Result<(), String> {
     shot(&mut g, &mut map, "15-add")?;
     map.palette.close();
     map.search();
-    (map.barless, map.tray) = (true, true);
-    settle(&mut g, &mut map, 0.6)?;
-    shot(&mut g, &mut map, "15a-folded")?;
-    map.cfg.buttons_open = true;
-    settle(&mut g, &mut map, 0.1)?;
-    shot(&mut g, &mut map, "15a-unfolding")?;
-    settle(&mut g, &mut map, 0.6)?;
-    shot(&mut g, &mut map, "15a-unfolded")?;
+    bottom::shots(&mut g, &mut map, &settle, &shot)?;
     map.toggle_options();
     map.menu.step(1);
     map.menu.step(1);

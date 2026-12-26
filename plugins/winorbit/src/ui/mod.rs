@@ -12,6 +12,7 @@ mod pills;
 pub mod power;
 pub mod places;
 pub mod reader;
+mod status;
 pub mod world;
 
 use orbit_core::Col;

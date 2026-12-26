@@ -72,6 +72,7 @@ impl Map {
         }
         let title = self.selected.and_then(|s| self.world.windows().find(|w| w.1.hwnd == s)).map(|w| &w.1.title);
         (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.tray, self.cfg.buttons_open, self.vp.w as u32, self.vp.h as u32).hash(&mut h);
+        (self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
         Some(h.finish())
     }
 
@@ -114,6 +115,10 @@ impl Map {
             Some(Msg::Recents(v)) => self.src.recents = v,
             Some(Msg::Telemetry(t)) => {
                 self.tele = t;
+                match self.tele.sound {
+                    Some(s) => self.heard(s),
+                    None => self.sound = None,
+                }
                 self.insights = crate::ui::hub::insights(&self.tele);
                 self.tick_clock();
                 return Ok(true);

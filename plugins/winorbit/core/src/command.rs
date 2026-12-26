@@ -18,6 +18,8 @@ pub enum Panel {
     Notifications,
     /// The icons of programs running in the background.
     Tray,
+    /// The volume and where sound comes out.
+    Sound,
     BarSettings,
     Record,
     Snip,
@@ -54,6 +56,8 @@ pub enum Command {
     ScrollOpens { on: bool },
     SmallInstant { on: bool },
     Controller { on: bool },
+    /// Shows what a taskbar has at its right end, while there is none.
+    StatusIcons { on: bool },
     /// Unfolds the buttons at the bottom right.
     Buttons { on: bool },
     OpenAtSignIn { on: bool },
@@ -150,6 +154,9 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Quick settings: Wi-Fi, Bluetooth, volume", Panel { panel: self::Panel::QuickSettings }, false);
     add("Notifications and calendar", Panel { panel: self::Panel::Notifications }, false);
     add("Tray icons", Panel { panel: self::Panel::Tray }, false);
+    add("Sound: volume and output device", Panel { panel: self::Panel::Sound }, false);
+    add("Sound, network and battery icons: on", StatusIcons { on: true }, false);
+    add("Sound, network and battery icons: off", StatusIcons { on: false }, false);
     add("Bottom buttons: show", Buttons { on: true }, false);
     add("Bottom buttons: fold away", Buttons { on: false }, false);
     add("Record the screen", Panel { panel: self::Panel::Record }, false);
