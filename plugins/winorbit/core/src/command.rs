@@ -62,6 +62,9 @@ pub enum Command {
     Buttons { on: bool },
     OpenAtSignIn { on: bool },
     StartWithWindows { on: bool },
+    /// Starts or ends orbit-wm. Not for a model: it moves every window.
+    #[serde(skip)]
+    Tiling { on: bool },
     HideTaskbar { on: bool },
     /// Holding the pointer at the bottom centre opens home after `ms` (0 = off, none = only
     /// while there is no taskbar).
@@ -144,6 +147,8 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Small windows switch instantly: on", SmallInstant { on: true }, false);
     add("Small windows switch instantly: off", SmallInstant { on: false }, false);
     add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
+    add("Tiling window manager: on", Tiling { on: true }, false);
+    add("Tiling window manager: off", Tiling { on: false }, false);
     add("Windows taskbar: hide", HideTaskbar { on: true }, false);
     add("Windows taskbar: show", HideTaskbar { on: false }, false);
     add("Bottom edge opens home: only without a taskbar", BottomHome { ms: None }, false);

@@ -6,7 +6,8 @@ use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 
 use super::Host;
 use crate::store;
-use crate::sys::{from_wide, hook, keys, taskbar};
+use crate::data::loader::Msg;
+use crate::sys::{from_wide, hook, keys, taskbar, tiling};
 use crate::ui::world::{pin_thing, Thing};
 
 impl Host {
@@ -53,12 +54,21 @@ impl Host {
         self.moving = true;
     }
 
+    pub(super) fn tile(&mut self, on: bool) {
+        self.map.assets.loader.task(move || Msg::Setting(tiling::set(on)));
+    }
+
     /// Goes back one change, or forward again.
     pub(super) fn step_history(&mut self, undo: bool) {
         let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
         match from.pop() {
             Some(prev) => {
-                to.push(std::mem::replace(&mut self.map.cfg, prev));
+                let tiled = prev.tiling;
+                let old = std::mem::replace(&mut self.map.cfg, prev);
+                if old.tiling != tiled {
+                    self.map.assets.loader.task(move || Msg::Setting(tiling::set(tiled)));
+                }
+                to.push(old);
                 self.config_changed();
                 self.say(if undo { "Undone" } else { "Redone" });
             }

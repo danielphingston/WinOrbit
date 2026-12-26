@@ -219,6 +219,9 @@ impl Host {
         if keys::installed() {
             map.assets.loader.task(|| Msg::Done(keys::start().map(|_| String::new())));
         }
+        if map.cfg.tiling {
+            map.assets.loader.task(|| Msg::Done(crate::sys::tiling::set(true).map(|_| String::new())));
+        }
         if shell_mode {
             settings::hide_minimized_stubs();
         }

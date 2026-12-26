@@ -1,11 +1,14 @@
 //! The Options menu.
 use orbit_core::command::{Panel, TUNE};
+use orbit_core::config::Target;
 use orbit_core::{AltTabStyle, Command, Config, Motion, View, WheelMode};
 
 use super::hud::Action;
 use super::map::Map;
 use crate::sys::menu::{item, Entry};
-use crate::sys::{keys, settings, winrust};
+use crate::sys::{keys, settings, tiling, winrust};
+
+use super::world::Thing;
 
 impl Map {
     /// Everything in the Options menu, with the current choices ticked.
@@ -80,6 +83,7 @@ impl Map {
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
             Entry::Sub("Taskbar".into(), taskbar_rows(c)),
+            Entry::Sub("Tiling".into(), tiling_rows()),
             Entry::Sub("Behaviour".into(), behaviour),
             Entry::Line,
             item("Pin something…", Action::Type("pin ")),
@@ -92,6 +96,18 @@ impl Map {
             run("Quit WinOrbit", false, Command::Quit),
         ]
     }
+}
+
+/// orbit-wm. Ticked while it runs, however it was started.
+fn tiling_rows() -> Vec<Entry<Action>> {
+    let on = tiling::running();
+    let mut rows = vec![Entry::Item("Tile windows".into(), on, Action::Run(Command::Tiling { on: !on }))];
+    if let Some(p) = tiling::config() {
+        // Windows knows no program for .conf files
+        let notepad = Target::Open { command: "notepad.exe".into(), args: vec![p.to_string_lossy().into()] };
+        rows.push(item("Shortcuts, gaps and borders…", Action::Open(Thing::Link(notepad))));
+    }
+    rows
 }
 
 /// The options about the taskbar, and what it would open.

@@ -107,6 +107,10 @@ impl Host {
                 self.change(|cfg| cfg.scroll_opens = on);
                 self.say(if on { "One more scroll opens what fills the view" } else { "Scrolling no longer opens things" });
             }
+            Command::Tiling { on } => {
+                self.change(|cfg| cfg.tiling = on);
+                self.tile(on); // also without a change: it may have been ended with its own shortcut
+            }
             Command::HideTaskbar { on } => {
                 self.change(|cfg| cfg.hide_taskbar = on);
                 self.refresh_windows();
@@ -140,7 +144,7 @@ impl Host {
                 self.change(|cfg| cfg.wallpaper_dim = (cfg.wallpaper_dim + by).clamp(0.0, 0.9));
             }
             Command::AdminWindows { on } => {
-                self.map.assets.loader.task(move || Msg::AdminWindows(keys::set_up(on)));
+                self.map.assets.loader.task(move || Msg::Setting(keys::set_up(on)));
             }
             Command::PowerPlan { plan } => {
                 self.map.assets.loader.task(move || Msg::Done(settings::power_plan(plan)));

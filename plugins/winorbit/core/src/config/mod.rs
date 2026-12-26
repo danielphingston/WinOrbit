@@ -91,6 +91,8 @@ pub struct Config {
     /// Off: started at sign-in, it ends again at once.
     pub start_with_windows: bool,
     pub open_at_sign_in: bool,
+    /// orbit-wm, the tiling window manager, runs along with the map.
+    pub tiling: bool,
     /// Explorer's taskbar is off the screen while the map runs.
     pub hide_taskbar: bool,
     /// Holding the pointer at the bottom centre opens home after this many ms; 0 = off. Not set:
@@ -136,6 +138,7 @@ impl Default for Config {
             status_icons: true,
             start_with_windows: true,
             open_at_sign_in: true,
+            tiling: false,
             hide_taskbar: false,
             bottom_home_ms: None,
             hold_to_stay: true,

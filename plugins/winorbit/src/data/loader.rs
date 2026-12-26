@@ -69,7 +69,8 @@ pub enum Msg {
     Sound(Result<Sound, String>),
     SoundMenu(Sound, Vec<Output>),
     /// Support for administrator windows was switched on or off, or failed to.
-    AdminWindows(Result<String, String>),
+    /// Something the options show has changed.
+    Setting(Result<String, String>),
 }
 
 /// Sends results to the UI thread and wakes it.

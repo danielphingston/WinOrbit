@@ -17,5 +17,7 @@ An i3-style tiling window manager that goes along with WinOrbit. English only. W
 - The bar (`plugins/topbar/src/orbit_wm.rs`) and WinOrbit (`sys/windows/mod.rs`) find out through window properties:
   `OrbitWm.<mods>.<key>` on our window for each shortcut, `OrbitWmSpace` on each managed window.
 - `cargo test -p orbit-wm live_ -- --ignored` tries hiding, moving and focus on two windows it opens itself.
+- WinOrbit starts and ends it (`plugins/winorbit/src/sys/tiling.rs`) and installs it into its own folder (`src/install/tools/apps.rs`).
+  End it with `--stop` or WM_CLOSE. Killing every orbit-wm.exe kills the guard too, and windows stay hidden until the next start.
 - Do not start `orbit-wm.exe` to try a change unless asked: it moves every window of the user. Check with
   `scripts\check.ps1 -p orbit-wm`.

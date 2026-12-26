@@ -107,7 +107,7 @@ impl Host {
                     self.map.sound_menu(now, outputs);
                     self.moving = true;
                 }
-                Err(Msg::AdminWindows(r)) => {
+                Err(Msg::Setting(r)) => {
                     self.refresh_options();
                     self.say(r.unwrap_or_else(|e| e));
                 }

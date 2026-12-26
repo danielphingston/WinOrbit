@@ -64,6 +64,8 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 
 **Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then shows the network, sound and notifications. The tray icons are only on the taskbar, unless WinRust's bar runs. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
 
+**Options > Tiling > Tile windows** turns [orbit-wm](../orbit-wm/README.md) on and off, a tiling window manager like i3. It is off at first. Once on, it starts together with WinOrbit. Its workspaces are on `Win+1`..`0`, and the map shows the windows of all of them. `Tiling` in the search box does the same.
+
 **Take a screenshot**, `Win+Shift+S` and `Win+Shift+R` use Windows' own Snipping Tool as long as Explorer runs.
 
 Steam games are grouped into shelves by your Steam collections and favourites. Collections that Steam fills by a rule keep no list on disk, so they are not shown.

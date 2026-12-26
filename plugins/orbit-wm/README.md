@@ -2,10 +2,8 @@
 
 Tiles the windows of the desktop as [i3](https://i3wm.org) does, next to WinOrbit. Written in Rust, with i3's own config format.
 
-```powershell
-cargo build --release -p orbit-wm
-.\target\release\orbit-wm.exe
-```
+It is installed with WinOrbit: **Options > Tiling > Tile windows** on the map turns it on and off. Once on, it starts with WinOrbit.
+On its own, built with `cargo build --release -p orbit-wm`, it is `target\release\orbit-wm.exe`.
 
 | Keys | Does |
 |---|---|
@@ -25,7 +23,7 @@ cargo build --release -p orbit-wm
 | `Win+Enter`, `Win+Shift+Q` | Terminal, close the window |
 | `Win+F5` | Reads the config file again |
 | `Win+Shift+P` | Pauses: all windows go back where they were. Again: tiles them |
-| `Win+Shift+E` | Ends it, windows go back too |
+| `Win+Shift+E` | Ends it, windows go back too. It is there again after the next sign-in, unless turned off on the map |
 
 Tiles can be dragged with the mouse: onto another one to trade places, by an edge to resize.
 

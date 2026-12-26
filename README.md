@@ -38,7 +38,7 @@ To remove it, uninstall **WinOrbit** in the same installer. Your settings stay i
 
 ### What installing WinOrbit changes
 
-- The program in `Program Files\WinOrbit` and a Start menu shortcut.
+- The program in `Program Files\WinOrbit` and a Start menu shortcut. Next to it lies `orbit-wm.exe`, which tiles windows and does nothing until you turn it on under Options > Tiling.
 - A scheduled task that starts it as soon as you sign in, ahead of other programs and with your normal rights. Options > Behaviour > Start with Windows turns that off.
 - A small helper with administrator rights, also a scheduled task. Windows hides keys typed into administrator windows from normal programs, so it passes on Alt+Tab and the like from there. Options > Alt+Tab > Work over administrator windows removes it.
 
@@ -63,7 +63,7 @@ All of them, the options, the commands and the limits: **[plugins/winorbit/READM
 | Path | What |
 |---|---|
 | `plugins/winorbit/` | WinOrbit, a Cargo project of its own |
-| `plugins/orbit-wm/` | A tiling window manager like i3 that goes along with it. Not in the installer yet |
+| `plugins/orbit-wm/` | A tiling window manager like i3 that is installed with it. Options > Tiling turns it on |
 | `src/`, `common/` | WinRust's installer and shared code |
 | `plugins/` | WinRust's programs |
 

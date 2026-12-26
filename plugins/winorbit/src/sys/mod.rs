@@ -16,6 +16,7 @@ pub mod snip;
 pub mod stack;
 pub mod swap;
 pub mod taskbar;
+pub mod tiling;
 pub mod tray;
 pub mod windows;
 pub mod winrust;

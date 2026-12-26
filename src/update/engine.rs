@@ -35,6 +35,7 @@ pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> Result<bool, Stri
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(match name {
             "oxid-settings.exe" | "rusty-lyrics.exe" => t.parent().is_some_and(|d| d.join("topbar.exe").is_file()),
             "rs-wallpaper.exe" => t.parent().is_some_and(|d| d.join("rust-settings.exe").is_file()),
+            "orbit-wm.exe" => t.parent().is_some_and(|d| d.join("winorbit.exe").is_file()),
             _ => false,
         }),
         Err(e) => Err(format!("{}: {e}", t.display())),

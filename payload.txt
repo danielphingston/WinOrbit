@@ -20,3 +20,4 @@ wintools.exe = target/release/wintools.exe
 debloat.exe = target/release/debloat.exe
 purge.exe = target/release/purge.exe
 winorbit.exe = plugins/winorbit/target/release/winorbit.exe
+orbit-wm.exe = target/release/orbit-wm.exe

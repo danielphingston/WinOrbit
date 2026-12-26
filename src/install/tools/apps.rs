@@ -50,13 +50,33 @@ pub(crate) fn wo_install() -> Result<(), String> {
     let exe = wo_dir().join("winorbit.exe");
     // Alt+Tab over administrator windows: on from the start, and an update leaves it off when the user turned it off
     let keys = !exe.is_file() || wo_dir().join("winorbit-keys.exe").is_file();
+    wo_stop_tiling();
     tool_install("winorbit.exe", &wo_dir(), Some("WinOrbit"))?;
+    // the map starts it, if it is turned on there
+    tool_install("orbit-wm.exe", &wo_dir(), None)?;
     if keys {
+        i18n::proc::kill_exe(&wo_dir().join("winorbit-keys.exe")); // or its file is still in use
         soft("WinOrbit: Alt+Tab over administrator windows is off", run(&exe.to_string_lossy(), &["--install-keys", &task_sid()]));
     }
     wo_autostart(&exe)?;
     let _ = winrust_common::launch::executable_args(&exe, &["--background"]);
     Ok(())
+}
+
+/// The tiling window manager puts all windows back before it ends. Killed, it would leave those of other workspaces hidden, as
+/// its guard is the same exe and would be killed with it.
+fn wo_stop_tiling() {
+    let exe = wo_dir().join("orbit-wm.exe");
+    if !exe.is_file() {
+        return;
+    }
+    let _ = run(&exe.to_string_lossy(), &["--stop"]);
+    for _ in 0..30 {
+        if !i18n::proc::pids("orbit-wm.exe").iter().any(|&p| i18n::proc::exe_path(p).is_some_and(|e| e.eq_ignore_ascii_case(&exe.to_string_lossy()))) {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 /// A task starts right at sign-in; Windows holds back what is in the Run key. With high priority the map is ahead of what
@@ -93,6 +113,8 @@ pub(crate) fn wo_uninstall() -> Result<(), String> {
     // it may have hidden the Windows taskbar, and its own guard ends with it here
     let exe = wo_dir().join("winorbit.exe");
     i18n::proc::kill_exe(&exe);
+    wo_stop_tiling();
+    i18n::proc::kill_exe(&wo_dir().join("orbit-wm.exe"));
     let _ = run(&exe.to_string_lossy(), &["--show-taskbar"]);
     tool_remove("winorbit.exe", &wo_dir(), Some("WinOrbit"));
     Ok(())
