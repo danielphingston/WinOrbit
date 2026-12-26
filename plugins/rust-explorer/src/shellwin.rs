@@ -5,7 +5,7 @@
 //! Only a window that already exists when the app calls is found: when there is none, Windows starts the folder's handler and
 //! waits 20 s for a window of its own that never comes. So the always-running desktop process also registers stand-ins for
 //! the common folders (Downloads...); their `SelectItem` opens a real window on the file.
-use std::{cell::RefCell, ffi::c_void, os::windows::{ffi::OsStrExt, process::CommandExt}, path::{Path, PathBuf}, sync::Mutex};
+use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, sync::Mutex};
 use windows::{
     core::*,
     Win32::{
@@ -60,7 +60,7 @@ fn pidl_variant(dir: &Path, desktop_pidl: bool) -> Option<VARIANT> {
     }
 }
 
-fn add(hwnd: isize, dir: &Path, resident: bool, desktop_pidl: bool) -> Result<()> {
+pub(super) fn add(hwnd: isize, dir: &Path, resident: bool, desktop_pidl: bool) -> Result<()> {
     unsafe {
         let location = pidl_variant(dir, desktop_pidl).ok_or(E_INVALIDARG)?;
         let sw: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
@@ -75,8 +75,8 @@ fn add(hwnd: isize, dir: &Path, resident: bool, desktop_pidl: bool) -> Result<()
     Ok(())
 }
 
-/// Registers the window (call once, after the folder is shown, on the UI thread).
-pub fn register(hwnd: isize) {
+/// Registers the window with the folder it shows, on the UI thread.
+fn register(hwnd: isize) {
     let dir = DIR.lock().unwrap().clone();
     // Keep the canonical ID for other shell callers, and the desktop-parsed ID for Chromium.
     for desktop_pidl in [false, true] {
@@ -98,8 +98,9 @@ pub fn register_resident(dirs: &[PathBuf]) {
 }
 
 /// The window now shows `dir`: the shell matches later requests against it.
-pub fn navigated(dir: &Path) {
+pub fn navigated(hwnd: isize, dir: &Path) {
     *DIR.lock().unwrap() = dir.to_string_lossy().into_owned();
+    if !crate::desk() && hwnd != 0 && REG.with_borrow(|rs| rs.is_empty()) { return register(hwnd); } // its first folder
     REG.with_borrow(|rs| {
         for r in rs.iter().filter(|r| r.live) {
             if let Some(location) = pidl_variant(dir, r.desktop_pidl) {
@@ -109,7 +110,7 @@ pub fn navigated(dir: &Path) {
     });
 }
 
-pub fn revoke() {
+pub(super) fn revoke() {
     for r in REG.take() { unsafe { let _ = r.sw.Revoke(r.cookie); } }
 }
 
@@ -191,12 +192,8 @@ impl IShellView_Impl for View_Impl {
     fn SaveViewState(&self) -> Result<()> { Ok(()) }
     fn SelectItem(&self, pidl: *const ITEMIDLIST, _flags: u32) -> Result<()> {
         let path = item_path(pidl, &cur(&self.dir)).ok_or(E_FAIL)?;
-        if self.resident {
-            let exe = std::env::current_exe().map_err(|_| E_FAIL)?;
-            std::process::Command::new(exe).raw_arg(format!("/select,\"{}\"", path.display())).spawn().map_err(|_| E_FAIL)?;
-        } else {
-            crate::wm::SHELL_SELECT.post(self.hwnd, path).map_err(|_| E_FAIL)?;
-        }
+        if self.resident { crate::startup::on_resident_select(&path, &cur(&self.dir))?; }
+        else { crate::wm::SHELL_SELECT.post(self.hwnd, path).map_err(|_| E_FAIL)?; }
         Ok(())
     }
     fn GetItemObject(&self, _: &_SVGIO, _: *const GUID, _: *mut *mut c_void) -> Result<()> { nope() }

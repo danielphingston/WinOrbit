@@ -14,12 +14,16 @@ use emoji_data::EMOJIS;
 mod emoji_tw;
 use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 
+mod font;
 mod input;
+mod keys;
+mod recent;
 mod state;
 mod symbols;
 use state::*;
 use symbols::SYMBOLS;
-pub use state::show;
+pub use keys::{forward_key, is_open, wants_key};
+pub use state::{close_picker as close, show};
 
 fn labels_tw(sym_mode: bool) -> &'static [(&'static str, &'static str, &'static str)] {
     if sym_mode { SYMBOLS_TW } else { EMOJIS_TW }
@@ -125,9 +129,9 @@ unsafe fn paint(hw: HWND) {
             let icon_r = RECT { left: r.left + sc(14), top: r.top, right: r.left + sc(34), bottom: r.bottom - sc(2) };
             let txt_r = RECT { left: r.left + sc(36), top: r.top, right: r.right - sc(8), bottom: r.bottom - sc(2) };
             color_draws.push(("😊", icon_r, true, col));
-            text(mem, t!("Emoji", "Emoji", zh: "表情", es: "Emoji", tw: "表情符號", uk: "Емодзі"), txt_r, col, DT_LEFT);
+            text(mem, t!("Эмодзи", "Emoji", ar: "رموز تعبيرية", zh: "表情", es: "Emoji", tw: "表情符號", uk: "Емодзі"), txt_r, col, DT_LEFT);
         } else {
-            text(mem, t!("Ω  Symbols", "Ω  Symbols", zh: "Ω  符号", es: "Ω  Símbolos", tw: "Ω  符號", uk: "Ω  Символи"), r, col, DT_CENTER);
+            text(mem, t!("Ω  Символы", "Ω  Symbols", ar: "Ω  الرموز", zh: "Ω  符号", es: "Ω  Símbolos", tw: "Ω  符號", uk: "Ω  Символи", fr: "Ω  Symboles", de: "Ω  Symbole", tr: "Ω  Simgeler"), r, col, DT_CENTER);
         }
         if active {
             let pill = RECT { left: (r.left + r.right) / 2 - sc(10), top: r.bottom - sc(3), right: (r.left + r.right) / 2 + sc(10), bottom: r.bottom };
@@ -149,7 +153,7 @@ unsafe fn paint(hw: HWND) {
         let caret_top = sr.top + sc(6);
         let caret_bot = sr.bottom - sc(7);
         if q.is_empty() {
-            let ph = if sym_mode { t!("Search symbols", "Search symbols", zh: "搜索符号", es: "Buscar símbolos", tw: "搜尋符號", uk: "Пошук символів") } else { t!("Search emoji", "Search emoji", zh: "搜索表情", es: "Buscar emoji", tw: "搜尋表情符號", uk: "Пошук емодзі") };
+            let ph = if sym_mode { t!("Поиск символов", "Search symbols", ar: "البحث في الرموز", zh: "搜索符号", es: "Buscar símbolos", tw: "搜尋符號", uk: "Пошук символів", fr: "Rechercher un symbole", de: "Symbole suchen", tr: "Simge ara") } else { t!("Поиск эмодзи", "Search emoji", ar: "البحث في الرموز التعبيرية", zh: "搜索表情", es: "Buscar emoji", tw: "搜尋表情符號", uk: "Пошук емодзі", fr: "Rechercher un emoji", de: "Emoji suchen", tr: "Emoji ara") };
             text(mem, ph, txt_r, p.dim, DT_LEFT);
             fill(mem, RECT { left: txt_r.left, top: caret_top, right: txt_r.left + sc(1).max(1), bottom: caret_bot }, p.text, 0);
         } else {
@@ -178,7 +182,7 @@ unsafe fn paint(hw: HWND) {
 
     if !sym_mode && query_empty && cat != 0 {
         SelectObject(mem, f_sec as _);
-        text(mem, t!("Most recently used", "Most recently used", zh: "最近使用", es: "Usados recientemente", tw: "最近使用", uk: "Нещодавно використані"), RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
+        text(mem, t!("Недавно использованные", "Most recently used", ar: "الأحدث استخدامًا", zh: "最近使用", es: "Usados recientemente", tw: "最近使用", uk: "Нещодавно використані", fr: "Utilisés récemment", de: "Zuletzt verwendet", tr: "Son kullanılanlar"), RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
         y += sc(20);
         MRU.with_borrow(|mru| {
             for (i, ch) in mru.iter().take(COLS).enumerate() {
@@ -195,9 +199,9 @@ unsafe fn paint(hw: HWND) {
     }
 
     let sec_title = if !query_empty {
-        t!("Search results", "Search results", zh: "搜索结果", es: "Resultados de la búsqueda", tw: "搜尋結果", uk: "Результати пошуку")
+        t!("Результаты поиска", "Search results", ar: "نتائج البحث", zh: "搜索结果", es: "Resultados de la búsqueda", tw: "搜尋結果", uk: "Результати пошуку", fr: "Résultats de la recherche", de: "Suchergebnisse", tr: "Arama sonuçları")
     } else if sym_mode {
-        t!("General punctuation & symbols", "General punctuation & symbols", zh: "常用标点与符号", es: "Puntuación y símbolos generales", tw: "常用標點與符號", uk: "Загальна пунктуація та символи")
+        t!("Общая пунктуация и символы", "General punctuation & symbols", ar: "علامات الترقيم والرموز العامة", zh: "常用标点与符号", es: "Puntuación y símbolos generales", tw: "常用標點與符號", uk: "Загальна пунктуація та символи", fr: "Ponctuation générale et symboles", de: "Allgemeine Satzzeichen und Symbole", tr: "Genel noktalama ve simgeler")
     } else {
         let category = CATS[cat as usize].1;
         winrust_common::tables::extra(category, category)
@@ -213,7 +217,7 @@ unsafe fn paint(hw: HWND) {
     SelectObject(mem, if sym_mode { f_sym } else { f_emoji } as _);
     if items.is_empty() {
         SelectObject(mem, f_ui as _);
-        text(mem, t!("No results", "No results", zh: "未找到匹配项", es: "Sin resultados", tw: "找不到符合的項目", uk: "Немає результатів"), RECT { left: pad_x, top: y + sc(16), right: w - pad_x, bottom: y + sc(44) }, p.dim, DT_CENTER);
+        text(mem, t!("Ничего не найдено", "No results", ar: "لا توجد نتائج", zh: "未找到匹配项", es: "Sin resultados", tw: "找不到符合的項目", uk: "Немає результатів", fr: "Aucun résultat", de: "Keine Ergebnisse", tr: "Sonuç yok"), RECT { left: pad_x, top: y + sc(16), right: w - pad_x, bottom: y + sc(44) }, p.dim, DT_CENTER);
     } else {
         for (slot, ch) in items.iter().skip(start_idx).take(max_rows * COLS).enumerate() {
             let idx = start_idx + slot;
@@ -298,6 +302,15 @@ mod tests {
         assert_eq!(r, vec!["🦀"]);
         assert_eq!(filter_items(false, 0, "", &mru), vec!["🔥", "👍"]);
         assert!(filter_items(true, 0, "arrow", &mru).contains(&"→"));
+    }
+
+    #[test]
+    fn the_words_of_a_search_match_in_any_order() {
+        for q in ["red heart", "heart red", "  Red   HEART "] {
+            assert_eq!(filter_items(false, 1, q, &[]), vec!["❤\u{FE0F}"], "{q}");
+        }
+        assert!(filter_items(false, 1, "heart eyes", &[]).contains(&"😍"));
+        assert!(filter_items(false, 1, "heart pizza", &[]).is_empty());
     }
 
     #[test]

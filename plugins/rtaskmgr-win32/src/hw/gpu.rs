@@ -1,6 +1,8 @@
 use std::ptr::null_mut;
-use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
+use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryExW};
 use super::wide;
+
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
 
 // ======================= GPU: реестр и NVML =======================
 #[derive(Clone, Default, Debug)]
@@ -21,7 +23,8 @@ pub fn gpu_registry(name: &str, npu: bool) -> GpuReg {
         let rc = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, s.as_ptr(), v.as_ptr(), 0x2, null_mut(), buf.as_mut_ptr() as *mut _, &mut size) };
         (rc == 0).then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
     };
-    for i in 0..8 {
+    // every adapter the PC has had keeps its number: the one in use can be far from 0000
+    for i in 0..64 {
         let sub = format!(r"{class}\{i:04}");
         if get_str(&sub, "DriverDesc").as_deref() == Some(name) {
             let (s, v) = (wide(&sub), wide("HardwareInformation.qwMemorySize"));
@@ -64,9 +67,10 @@ struct NvmlMemory {
 impl Nvml {
     pub fn new() -> Option<Nvml> {
         unsafe {
-            let mut lib = LoadLibraryW(wide("nvml.dll").as_ptr());
+            // System32 only: we run elevated, and without an NVIDIA driver a bare name is looked for in every folder of the user's PATH
+            let mut lib = LoadLibraryExW(wide("nvml.dll").as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
             if lib.is_null() {
-                lib = LoadLibraryW(wide(r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll").as_ptr());
+                lib = LoadLibraryExW(wide(r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll").as_ptr(), null_mut(), 0);
             }
             if lib.is_null() {
                 return None;

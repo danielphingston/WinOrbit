@@ -18,7 +18,8 @@ use windows_sys::Win32::{
 pub(super) const MAX: usize = 25;
 pub(super) const CF_DIB: u32 = 8;
 pub(super) const CF_UNICODETEXT: u32 = 13;
-pub(super) const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
+pub(super) const MAX_RAW_IMAGE_BYTES: usize = 128 * 1024 * 1024; // as copied: a 4K screen is 32 MB, two are 64
+pub(super) const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TOTAL_IMAGE_BYTES: usize = 32 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer copy is left out of history, not cut
 
@@ -123,15 +124,16 @@ pub unsafe fn forward_key(vk: u16) -> bool {
 
 pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
     if snip.is_none() {
-        winrust_common::t!("Скопируйте текст или сделайте скриншот, чтобы сохранить изображение", "Copy text or take a screenshot to save an image", ja: "テキストのコピーやスクリーンショットで画像を保存できます", pt: "Copie texto ou faça uma captura de tela para salvar uma imagem", zh: "复制文本或截图以保存图片", es: "Copia texto o haz una captura de pantalla para guardar una imagen", de: "Text kopieren oder einen Screenshot für ein Bild machen", fr: "Copiez du texte ou faites une capture d’écran pour une image", tr: "Metin kopyala veya görsel kaydetmek için ekran görüntüsü al", tw: "複製文字或擷取螢幕畫面以儲存圖片", uk: "Скопіюйте текст або зробіть знімок екрана, щоб зберегти зображення").into()
+        winrust_common::t!("Скопируйте текст или сделайте скриншот, чтобы сохранить изображение", "Copy text or take a screenshot to save an image", ar: "انسخ نصًا أو التقط لقطة شاشة لحفظ صورة", ja: "テキストのコピーやスクリーンショットで画像を保存できます", pt: "Copie texto ou faça uma captura de tela para salvar uma imagem", zh: "复制文本或截图以保存图片", es: "Copia texto o haz una captura de pantalla para guardar una imagen", de: "Text kopieren oder einen Screenshot für ein Bild machen", fr: "Copiez du texte ou faites une capture d’écran pour une image", tr: "Metin kopyala veya görsel kaydetmek için ekran görüntüsü al", tw: "複製文字或擷取螢幕畫面以儲存圖片", uk: "Скопіюйте текст або зробіть знімок екрана, щоб зберегти зображення").into()
     } else {
-        winrust_common::tf!("Скопируйте текст или сделайте скриншот ({})", "Copy text or press {} to save an image", ja: "テキストのコピーや {} で画像を保存できます", pt: "Copie texto ou use {} para salvar uma imagem", zh: "复制文本或按 {} 截取图片", es: "Copia texto o pulsa {} para guardar una imagen", de: "Text kopieren oder {} für ein Bild drücken", fr: "Copiez du texte ou utilisez {} pour une image", tr: "Metin kopyala veya {} ile görsel yakala", tw: "複製文字或按 {} 擷取圖片", uk: "Скопіюйте текст або зробіть знімок екрана ({})", snip.format())
+        winrust_common::tf!("Скопируйте текст или сделайте скриншот ({})", "Copy text or press {} to save an image", ar: "انسخ نصًا أو اضغط {} لحفظ صورة", ja: "テキストのコピーや {} で画像を保存できます", pt: "Copie texto ou use {} para salvar uma imagem", zh: "复制文本或按 {} 截取图片", es: "Copia texto o pulsa {} para guardar una imagen", de: "Text kopieren oder {} für ein Bild drücken", fr: "Copiez du texte ou utilisez {} pour une image", tr: "Metin kopyala veya {} ile görsel yakala", tw: "複製文字或按 {} 擷取圖片", uk: "Скопіюйте текст або зробіть знімок екрана ({})", snip.format())
     }
 }
 
 mod clipboard;
 mod draw;
 mod layout;
+pub(crate) use layout::clamp_to_work;
 mod pack;
 mod panel;
 mod store;
@@ -140,7 +142,7 @@ mod wnd;
 mod hist_tests;
 
 pub use clipboard::{KEY, READ, on_update, read_done};
-pub(crate) use clipboard::{get_text_capped, set_text};
+pub(crate) use clipboard::{get_text_capped, open as open_clipboard, set_text};
 use clipboard::PANEL_HW;
 use pack::Packed;
 pub use panel::show;

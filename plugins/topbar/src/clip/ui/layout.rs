@@ -93,7 +93,7 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
 /// Only includes `Undo` when `has_undo` is true (at least one annotation stroke exists).
-/// With `video` it offers only what a recording needs: sound on or off, and Record.
+/// With `video` it offers only what a recording needs: sound and microphone on or off, and Record.
 pub(crate) fn selection_layout(
     sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
 ) -> SelBarLayout {
@@ -101,15 +101,19 @@ pub(crate) fn selection_layout(
     let gap = px(4, scale);
     let sep = px(13, scale);
     let btn_h = px(32, scale);
-    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(10);
+    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(14);
     if video {
-        specs.push((SelAction::Sound, px(122, scale), true));
+        specs.push((SelAction::Sound, px(122, scale), false));
+        specs.push((SelAction::Mic, px(136, scale), true));
         specs.push((SelAction::Record, px(112, scale), true));
     } else {
         specs.push((SelAction::Tool(Tool::Pen), px(64, scale), false));
         specs.push((SelAction::Tool(Tool::Rect), px(64, scale), false));
+        specs.push((SelAction::Tool(Tool::Ellipse), px(80, scale), false));
         specs.push((SelAction::Tool(Tool::Arrow), px(80, scale), false));
-        specs.push((SelAction::Tool(Tool::Blur), px(68, scale), !has_undo));
+        specs.push((SelAction::Tool(Tool::Text), px(64, scale), false));
+        specs.push((SelAction::Tool(Tool::Blur), px(68, scale), false));
+        specs.push((SelAction::Tool(Tool::Redact), px(117, scale), !has_undo));
         if has_undo {
             specs.push((SelAction::Undo, px(32, scale), true));
         }
@@ -117,7 +121,7 @@ pub(crate) fn selection_layout(
         specs.push((SelAction::Pin, px(62, scale), false));
         specs.push((SelAction::Edit, px(64, scale), false));
         specs.push((SelAction::Save, px(70, scale), false));
-        specs.push((SelAction::Text, px(64, scale), false));
+        specs.push((SelAction::Ocr, px(64, scale), false));
         specs.push((SelAction::Copy, px(76, scale), true));
     }
     specs.push((SelAction::Clear, px(32, scale), false));

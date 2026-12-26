@@ -49,30 +49,39 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.push((r(w - 54, h - 50, w - 14, h - 10), Act::Settings("ms-settings:")));
             v
         }
+        Kind::Volume => draw::volume_rects(w, h),
         Kind::Cal => {
-            let mut v = vec![(rm(CAL_W - 84, 10, CAL_W - 52, 42), Act::CalPrev), (rm(CAL_W - 48, 10, CAL_W - 16, 42), Act::CalNext), (rm(16, 10, CAL_W - 100, 42), Act::CalToday)];
+            let cm = cal_metrics();
+            let cy = cm.clock_h;
+            let mut v = vec![
+                (rm(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
+                (rm(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
+                (rm(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
+            ];
             let (y, m) = CAL.get();
             let (first, dim) = cal_grid(y, m);
             v.extend((1..=dim).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
-                (rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row), Act::CalDay(d))
+                (rm(18 + 42 * col, cy + 84 + 40 * row, 60 + 42 * col, cy + 120 + 40 * row), Act::CalDay(d))
             }));
-            if CAL_MINI.get() {
-                return v; // the month alone: no reminders, no notifications under it
-            }
-            v.push((rem_add(w), Act::RemAdd));
+            if !cm.show_rem && !cm.show_notifs { return v; }
             let page = calendar_page();
-            v.extend((0..page.reminders.len().min(REM_ROWS)).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
-            if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
-                v.push((r(w - 110, NOTE_Y + 6, w - 16, NOTE_Y + 34), Act::NoteClear));
-                v.extend(note_cards(list, w).flat_map(|(n, rect, x)| {
-                    [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]
-                }));
+            if cm.show_rem {
+                if !REM_PAST.get() { v.push((rem_every(w), Act::RemEvery)); }
+                v.push((rem_add(w), Act::RemAdd));
+                v.extend((0..page.reminders.0.len()).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
+            }
+            if cm.show_notifs {
+                if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
+                    v.push((r(w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
+                    v.extend(note_cards(list, w).flat_map(|(n, rect, x)| [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]));
+                }
             }
             v
         }
         Kind::Wifi => {
-            let rows = wifi_rows().0;
+            // the password box covers the list: no row under it takes a click
+            let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             NETS.with_borrow(|n| {
                 for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {
@@ -80,7 +89,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
             });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
-            if NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0 {
+            if wifi_on() {
                 v.push((r(w - 96, 14, w - 64, 46), Act::WifiScan));
             }
             v.push((r(12, h - 44, w - 84, h - 8), Act::Settings("ms-settings:network-wifi")));
@@ -123,7 +132,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
-            let mut v = if style() == i18n::style::Style::Win7 {
+            let mut v = if crate::start_win7() {
                 // Win7 two-column Start: left column rows, search box, right column links, shut-down split button.
                 let sy = SCROLL_Y.get();
                 let mut nodes_v = Vec::new();
@@ -192,27 +201,10 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     })
                     .collect()
             } else {
-                let layout = start_layout(w);
-                let sy = SCROLL_Y.get();
-                let mut nodes_v = Vec::new();
-                for node in &layout.nodes {
-                    match *node {
-                        StartNode::PinTile { idx, left, top, right, bottom } => {
-                            if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
-                                nodes_v.push((rc, Act::PinItem(idx)));
-                            }
-                        }
-                        StartNode::AppRow { idx, left, top, right, bottom, .. } => {
-                            if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
-                                nodes_v.push((rc, Act::App(idx)));
-                            }
-                        }
-                        StartNode::SectionHeader { .. } | StartNode::LetterHeader { .. } => {}
-                    }
-                }
-                nodes_v
+                start_content_rects(w)
             };
-            if style() != i18n::style::Style::Win7 {
+            v.extend(start_bar::strip().map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
+            if !crate::start_win7() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }
@@ -248,7 +240,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
-            if style() == i18n::style::Style::Win7 && QUERY.with_borrow(|q| q.is_empty()) {
+            if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {
                 if let Some((og, _, members)) = open_group_snapshot() {
                     let vis_rows = group_visible_rows(h, members.len());
                     let card = group_card_rect(w, h, members.len());

@@ -2,7 +2,7 @@
 //! версия DirectX через D3D12 и физическое расположение через SetupAPI.
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
-use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
+use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryExW};
 
 mod npu;
 pub use npu::npus;
@@ -74,7 +74,7 @@ unsafe fn release(obj: *mut c_void) {
 /// Наивысший поддерживаемый уровень возможностей Direct3D для адаптера.
 fn directx_level(adapter: *mut c_void) -> String {
     unsafe {
-        let lib = LoadLibraryW(wide("d3d12.dll").as_ptr());
+        let lib = LoadLibraryExW(wide("d3d12.dll").as_ptr(), null_mut(), 0x800 /* System32 only */);
         if lib.is_null() {
             return "DirectX 11".into();
         }
@@ -149,10 +149,10 @@ fn devices(class: winapi::shared::guiddef::GUID) -> Vec<Device> {
             };
             let mut desc = [0u8; 512];
             let (mut bus, mut addr) = ([0u8; 4], [0u8; 4]);
-            if prop(0 /*SPDRP_DEVICEDESC*/, &mut desc) && prop(0x10 /*SPDRP_BUSNUMBER*/, &mut bus) && prop(0x1C /*SPDRP_ADDRESS*/, &mut addr) {
+            if prop(SPDRP_DEVICEDESC, &mut desc) && prop(SPDRP_BUSNUMBER, &mut bus) && prop(SPDRP_ADDRESS, &mut addr) {
                 let w: Vec<u16> = desc.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                 let (b, a) = (u32::from_le_bytes(bus), u32::from_le_bytes(addr));
-                out.push((String::from_utf16_lossy(&w), (b, (a >> 16) & 0xFFFF, a & 0xFFFF), tf!("PCI-шина {b}, устройство {}, функция {}", "PCI bus {b}, device {}, function {}", ja: "PCI バス {b}、デバイス {}、機能 {}", pt: "Barramento PCI {b}, dispositivo {}, função {}", zh: "PCI 总线 {b}，设备 {}，功能 {}", es: "Bus PCI {b}, dispositivo {}, función {}", de: "PCI-Bus {b}, Gerät {}, Funktion {}", fr: "Bus PCI {b}, périphérique {}, fonction {}", tr: "PCI veri yolu {b}, aygıt {}, işlev {}", tw: "PCI 匯流排 {b}、裝置 {}、函式 {}", uk: "PCI-шина {b}, пристрій {}, функція {}", (a >> 16) & 0xFFFF, a & 0xFFFF)));
+                out.push((String::from_utf16_lossy(&w), (b, (a >> 16) & 0xFFFF, a & 0xFFFF), tf!("PCI-шина {b}, устройство {}, функция {}", "PCI bus {b}, device {}, function {}", ar: "ناقل PCI {b}، الجهاز {}، الوظيفة {}", ja: "PCI バス {b}、デバイス {}、機能 {}", pt: "Barramento PCI {b}, dispositivo {}, função {}", zh: "PCI 总线 {b}，设备 {}，功能 {}", es: "Bus PCI {b}, dispositivo {}, función {}", de: "PCI-Bus {b}, Gerät {}, Funktion {}", fr: "Bus PCI {b}, périphérique {}, fonction {}", tr: "PCI veri yolu {b}, aygıt {}, işlev {}", tw: "PCI 匯流排 {b}、裝置 {}、函式 {}", uk: "PCI-шина {b}, пристрій {}, функція {}", (a >> 16) & 0xFFFF, a & 0xFFFF)));
             }
         }
         SetupDiDestroyDeviceInfoList(set);

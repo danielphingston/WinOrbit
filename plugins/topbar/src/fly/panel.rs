@@ -13,8 +13,15 @@ pub fn init(hi: HINSTANCE) {
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
+    close_with(crate::mac(), winrust_common::motion::enabled());
+}
+
+pub(super) fn close_with(glass: bool, motion_enabled: bool) {
+    unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
+    reset_start_wheel();
     unsafe {
+        close_start_letters();
         close_pin_group(h, true);
         cancel_pin_drag(true);
     }
@@ -24,29 +31,45 @@ pub fn close() {
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}
     }
-    START_HW.store(0, Relaxed);
+    START_HW.store(0, Release);
     READ_TARGET.store(0, Relaxed);
+    let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {
+        if !fade {
+            unsafe { kill_ghost() };
+        }
         return;
     }
     unsafe {
-        // closed mid-drag (it lost the focus with the button held): the release never comes here, so the slider
+        if let Some(bar) = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)) {
+            crate::second::keep_bar_awake(bar);
+        } else {
+            crate::fullscreen::keep_bar_awake();
+        }
+        // closed mid-drag (it lost the focus with the button held): the release never comes here, so the slider (or the scrollbar)
         // would stay grabbed and the next click in a later flyout would end it (with the volume sound)
-        if DRAG.replace(0) != 0 && GetCapture() == h {
+        let bar_held = start_bar::forget();
+        if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h {
             ReleaseCapture();
         }
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
-        if winrust_common::motion::enabled() {
+        if fade {
             GHOST.set((h, now_ms(), FIN.get()));
             KillTimer(h, 1);
             KillTimer(h, 2);
-            SetTimer(h, 3, 15, None);
+            winrust_common::frames::next(h, 3);
         } else {
             crate::liquid::forget(h);
-            DestroyWindow(h); // with Windows' animation effects off there is no fade-out
+            DestroyWindow(h); // glass (Oxid) and reduced-motion flyouts have no fade-out
         }
     }
+}
+
+/// Glass (Oxid) flyouts never fade in or out, so closing destroys them immediately instead of
+/// keeping a ghost window alive until a `DwmFlush`-paced timer arrives.
+pub(super) fn should_fade_out(glass: bool, motion_enabled: bool) -> bool {
+    !glass && motion_enabled
 }
 
 /// Closes without the fade (another flyout replaces it, or a fullscreen app needs the screen).
@@ -75,7 +98,8 @@ pub(super) fn opening_opacity(now: u64) -> f32 {
 pub(super) unsafe fn anim_step(hw: HWND) {
     let now = now_ms();
     let (g, gt0, gpos) = GHOST.get();
-    if crate::mac() {
+    let glass = (hw == FH.get() && FLY.get().is_some_and(fly_glass)) || (GetWindowLongPtrW(hw, GWL_EXSTYLE) & WS_EX_LAYERED as isize) == 0;
+    if glass {
         if hw == g {
             kill_ghost();
         } else {
@@ -127,13 +151,28 @@ pub(super) unsafe fn anim_step(hw: HWND) {
     }
 }
 
+pub(super) fn should_suppress_toggle_click(
+    open_kind: Option<Kind>,
+    open_alive: bool,
+    deact: (Option<Kind>, u64),
+    target: Kind,
+    island_month: bool,
+    now: u64,
+) -> bool {
+    if open_kind == Some(target) && open_alive {
+        return false; // clicking the button of a live open panel must always close it
+    }
+    deact.0 == Some(target) && !island_month && now.saturating_sub(deact.1) < 400
+}
+
 /// toggle() for a click on the panel's own bar button. The click can deactivate the panel first (closing it), and a
 /// plain toggle then opened it again with its animation (#140): a panel of this kind closed that way just now stays closed.
 pub fn toggle_click(k: Kind) {
-    let (dk, t) = DEACT.replace((None, 0));
+    let deact = DEACT.replace((None, 0));
     // the island's month closed by this click is not this button's panel: the bar's clock opens the whole calendar
     let island_month = k == Kind::Cal && CAL_MINI.get();
-    if dk == Some(k) && !island_month && unsafe { now_ms() }.saturating_sub(t) < 400 {
+    let open_alive = !FH.get().is_null() && unsafe { IsWindow(FH.get()) } != 0;
+    if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) {
         return;
     }
     toggle(k);
@@ -152,7 +191,7 @@ pub(crate) fn move_over_pill(x: i32) {
             let x = x.min(mon[2] - sc(size(Kind::Start).0) - sc(8)).max(mon[0] + sc(8));
             let y = FIN.get().1;
             FIN.set((x, y));
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if fly_glass(Kind::Start) || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         });
     }
@@ -161,6 +200,7 @@ pub(crate) fn move_over_pill(x: i32) {
 // Re-evaluate visibility after the flyout transition, even if the fullscreen poll is asleep.
 /// `--preview start` with OXID_PREVIEW_TYPE: Start as it is with `q` typed.
 pub(crate) unsafe fn preview_type(q: &str) {
+    close_start_letters();
     QUERY.set(q.to_string());
     ime::reset_query_caret();
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
@@ -220,7 +260,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
 /// parallel with that scan, but always finish loading before its first paint.
 pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
     if catalog.is_none() { load_apps(); }
-    if crate::mac() {
+    if crate::start_mac() {
         // Glass sizes the window by its favorites, which need the catalog.
         if let Some(job) = catalog.take() { job.join().unwrap(); }
     }

@@ -23,10 +23,7 @@ pub(crate) fn toggle_windows_theme() -> bool {
         set(0, apps);
         return false;
     }
-    crate::shared::spawn(|| unsafe {
-        let change = crate::wide("ImmersiveColorSet");
-        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, change.as_ptr() as isize, SMTO_ABORTIFHUNG, 200, std::ptr::null_mut());
-    });
+    crate::shared::spawn(crate::system_theme::broadcast_theme_change);
     true
 }
 
@@ -36,12 +33,14 @@ mod system;
 mod night_light;
 mod media;
 mod vpn;
+mod hdr;
 
-pub use radios::{refresh, take_radio_denied, bluetooth, airplane, has_wifi, has_bluetooth, has_airplane, has_hotspot, set, set_wifi};
+pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, has_wifi, has_bluetooth, has_airplane, has_hotspot, set, set_wifi};
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
 pub use night_light::{NIGHT_STEPS, night_strengths, night_kelvin, set_night_kelvin, night_light, set_night_light};
 pub use media::{Media, wall_ms, MEDIA, media, seek};
 pub(crate) use media::{preferred_session, read_media, media_matches_app};
+pub(crate) use hdr::{hdr_key, hdr_notice};
 pub use vpn::{vpn_app, vpn_left_open, quit_vpn, vpn, has_vpn, vpn_connecting, toggle_vpn};
 #[cfg(test)]
 use night_light::{night_light_of, night_light_blob};

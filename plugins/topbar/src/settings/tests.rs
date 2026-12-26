@@ -40,6 +40,19 @@ fn a_look_stays_on_over_another_base_theme() {
 }
 
 #[test]
+fn a_sections_reset_covers_the_options_its_rows_set() {
+    let reset = include_str!("reset.rs");
+    // one section's arm of `reset_section`: from its number to the next one's
+    let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
+    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "WheelVolIcon"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs")]
+        .into_iter()
+        .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
+        .map(|(_, o)| o)
+        .collect();
+    assert!(missed.is_empty(), "left as they were by their section's reset: {missed:?}");
+}
+
+#[test]
 fn keys_skip_captions_and_stop_at_the_ends() {
     let live = [false, true, true, false, true];
     assert_eq!(step(&live, None, true), Some(1)); // the caption on top is skipped
@@ -172,4 +185,80 @@ fn screenshot_shortcut_rejects_conflicts() {
     assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarScreenshot.default(), &t, false), Ok(()));
     assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'P' as u32), &t, false), Ok(()));
     assert!(shot_conflict_msg(Action::BarSnip).contains(Action::BarSnip.label()));
+}
+
+#[test]
+fn the_wheel_glides_to_its_place_and_stops_there() {
+    assert_eq!(glide_step(0, 0, 16), 0);
+    let first = glide_step(0, 100, 16);
+    assert!(first > 0 && first < 100); // on the way, not there at once
+    assert!(glide_step(0, 100, 32) > first); // a slower machine takes bigger steps, not more time
+    for (from, to) in [(0, 100), (900, 13), (5, 6)] {
+        let (mut at, mut frames) = (from, 0);
+        while at != to {
+            let next = glide_step(at, to, 16);
+            assert!((to - next).abs() < (to - at).abs() && (to - next).signum() * (to - at).signum() >= 0);
+            at = next;
+            frames += 1;
+        }
+        assert!(frames < 40);
+    }
+}
+
+#[test]
+fn system_icon_choices_are_in_persisted_order() {
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Системные значки").unwrap();
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected system icon themes") };
+    assert_eq!(values, &["Classic", "Lucide", "Fluent", "Rounded", "ItsHover", "Compact"]);
+    assert_eq!(crate::OPTS[Opt::SystemIcons as usize].1, "topbar-system-icons.txt");
+}
+
+#[test]
+fn start_power_visibility_toggles_appear_in_buttons_section() {
+    let page = unsafe { rows(3) };
+    assert!(page.iter().any(|r| r.label == "Кнопки питания в меню Пуск" && matches!(r.kind, Kind::Head)));
+    for &id in crate::fly::base_power_order() {
+        let (_, label) = crate::fly::power_face(id);
+        let row = page.iter().find(|r| r.label == label && matches!(r.kind, Kind::Toggle(_)));
+        assert!(row.is_some(), "missing Start power toggle for id {id} ({label})");
+    }
+    assert_eq!(crate::OPTS[Opt::HideStartPower as usize].1, "topbar-hide-start-power.txt");
+}
+
+#[test]
+fn hide_slide_row_offers_normal_fast_and_off() {
+    let row = rows_bar::hide_slide_row();
+    assert_eq!(row.label, "Анимация выдвижения");
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected slide speed choices") };
+    assert_eq!(values, &["Обычная", "Быстрая", "Выкл."]);
+    assert_eq!(crate::OPTS[Opt::HideSlide as usize].1, "topbar-hide-slide.txt");
+}
+
+#[test]
+fn start_logo_option_and_choices_stay_consistent() {
+    assert_eq!(crate::OPTS[Opt::StartLogo as usize].1, "topbar-start-icon.txt");
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Логотип кнопки «Пуск»").expect("start logo picker");
+    let Kind::Choice(values, selected) = &row.kind else { panic!("expected start logo choices") };
+    assert_eq!(values, &["Как в теме", "Windows 10", "Windows 11"]);
+    assert!(selected.is_some());
+}
+
+#[test]
+fn classic_flyout_and_calendar_options_have_stable_filenames_and_settings_rows() {
+    assert_eq!(crate::OPTS[Opt::ClassicFlyouts as usize].1, "topbar-classic-flyouts.txt");
+    assert_eq!(crate::OPTS[Opt::CalClock as usize].1, "topbar-cal-clock.txt");
+    assert_eq!(crate::OPTS[Opt::CalNoReminders as usize].1, "topbar-cal-no-reminders.txt");
+    assert_eq!(crate::OPTS[Opt::CalNoNotifs as usize].1, "topbar-cal-no-notifs.txt");
+    let tray_page = unsafe { rows(3) };
+    assert!(tray_page.iter().any(|r| r.label == "Отдельные всплывающие панели звука и сети (Windows 10)" && matches!(r.kind, Kind::Toggle(_))));
+    let clock_page = unsafe { rows(10) };
+    for label in [
+        "Крупные часы с секундами в календаре",
+        "Скрыть напоминания в календаре",
+        "Скрыть уведомления в календаре",
+    ] {
+        assert!(clock_page.iter().any(|r| r.label == label && matches!(r.kind, Kind::Toggle(_))), "missing clock row: {label}");
+    }
 }

@@ -3,6 +3,11 @@
 // volume, battery and date/time on the right. `--restore` brings the normal taskbar back (used by uninstall).
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
+// Heap profiling with dhat, gated behind the `dhat` feature so normal builds keep the system allocator.
+// Enables `bench_background_allocs` (see main_tests.rs); run it with `--features dhat`.
+#[cfg(feature = "dhat")]
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
 use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
@@ -23,6 +28,7 @@ mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
+mod system_theme;
 mod widgets; // the mods' widgets on the bar
 mod emoji;
 mod hist;
@@ -64,9 +70,11 @@ mod days; // days off, moved working days and day names of the calendar, from th
 mod lunar; // Chinese lunar dates of the calendar, pure so they can be tested on the host
 mod week; // the week number of a date: pure, testable on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
+mod soda_music; // the floating taskbar player beside Search
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
 mod arrange; // the Windows 10 arrangements of the menu: cascade, stacked, side by side, and their undo
+mod agent; // Claude Code's hooks, shown in the island
 mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
 mod fit;
@@ -79,6 +87,7 @@ mod options;
 mod popups;
 mod outside_click;
 mod switcher;
+mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
 mod placement;
 mod desk_icons;
@@ -93,17 +102,22 @@ mod fullscreen;
 mod activate;
 mod attention;
 mod paint;
+mod progress; // an app's progress on its button
 mod events;
 mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod tiler; // automatic tiling while it is switched on
 mod snap_group;
+mod unsnap; // a snapped window gets its size back when pulled away
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
 mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
-mod touchpad; // the touchpad's contacts through Raw Input, for those swipes
+mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
+mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
+mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar_state;
 mod layout_state;
 mod bar_click;
@@ -205,6 +219,10 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
 const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
 
 fn main() {
+    winrust_common::launch::trust_env();
     winrust_common::crash::log_panics("topbar");
+    if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
+        return; // the bar of an account without admin rights, from its logon task
+    }
     startup::run();
 }

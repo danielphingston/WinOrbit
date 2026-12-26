@@ -72,7 +72,63 @@ pub(crate) fn rows() -> impl Iterator<Item = usize> {
 
 /// What the button would do now: (to remove, to install).
 pub(crate) fn diff() -> (Vec<usize>, Vec<usize>) {
-    plan(&rows().collect::<Vec<_>>(), |i| INSTALLED[i].load(Relaxed), |i| SELECTED[i].load(Relaxed))
+    let list: Vec<usize> = rows().collect();
+    let (rm, mut add) = plan(&list, |i| INSTALLED[i].load(Relaxed), |i| SELECTED[i].load(Relaxed));
+    if wt_action() == WtAction::Reconfigure {
+        if let Some(wt) = wt_index() {
+            if !add.contains(&wt) && !rm.contains(&wt) {
+                add.push(wt);
+            }
+        }
+    }
+    (rm, add)
+}
+
+/// Per-app selection state for the `wintools` bundle, shared with the background install thread.
+static WT_UI: Mutex<WtUiState> = Mutex::new(WtUiState::empty());
+
+pub(crate) fn wt_index() -> Option<usize> {
+    PLUGINS.iter().position(|p| p.name == "wintools")
+}
+
+pub(crate) fn wt_selected() -> winrust_common::wintools::WtSelection {
+    WT_UI.lock().unwrap().selected
+}
+
+pub(crate) fn wt_action() -> WtAction {
+    WT_UI.lock().unwrap().action()
+}
+
+pub(crate) fn wt_sync_installed_from_disk() {
+    let installed = wt_index().is_some_and(|i| INSTALLED[i].load(Relaxed));
+    let saved = wt_installed_selection();
+    WT_UI.lock().unwrap().refresh_installed(installed, saved);
+}
+
+pub(crate) fn wt_toggle_bundle() -> bool {
+    let on = WT_UI.lock().unwrap().toggle_bundle();
+    if let Some(wt) = wt_index() {
+        SELECTED[wt].store(on, Relaxed);
+    }
+    on
+}
+
+pub(crate) fn wt_toggle_tool(tool: winrust_common::wintools::WtTool) -> bool {
+    let on = WT_UI.lock().unwrap().toggle_tool(tool);
+    if let Some(wt) = wt_index() {
+        SELECTED[wt].store(on, Relaxed);
+    }
+    on
+}
+
+pub(crate) fn wt_toggle_all() -> bool {
+    let mut g = WT_UI.lock().unwrap();
+    let on = if g.selected.is_all() { g.clear_all() } else { g.select_all() };
+    drop(g);
+    if let Some(wt) = wt_index() {
+        SELECTED[wt].store(on, Relaxed);
+    }
+    on
 }
 
 /// The desktop starts as the system is, so a click there is a change the user makes. Only on a system without WinRust the
@@ -84,6 +140,12 @@ pub(crate) fn reset_selection() {
     let fresh = !rows().any(|i| INSTALLED[i].load(Relaxed));
     for i in rows() {
         SELECTED[i].store(preselected(PLUGINS[i].name, INSTALLED[i].load(Relaxed), fresh), Relaxed);
+    }
+    if let Some(wt) = wt_index() {
+        let on_disk = INSTALLED[wt].load(Relaxed);
+        let st = WtUiState::init(on_disk, wt_installed_selection());
+        SELECTED[wt].store(st.bundle_checked(), Relaxed);
+        *WT_UI.lock().unwrap() = st;
     }
 }
 

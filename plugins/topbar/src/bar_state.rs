@@ -1,8 +1,6 @@
 //! topbar: core bar constants, option table, and shared thread-local/atomic state.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use super::*;
-
 pub(crate) const GOOD: u32 = winrust_common::style::GOOD;
 pub(crate) const BAD: u32 = winrust_common::style::BAD;
 pub(crate) const WARN: u32 = winrust_common::style::WARN;
@@ -24,8 +22,14 @@ pub(crate) const TAPP: i32 = -1000;
 pub(crate) const SHOWDESK: i32 = -13; // the thin strip right of the clock: show desktop (#87)
 pub(crate) const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
 pub(crate) const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task View, Recycle Bin and the gear
-pub(crate) fn winrust_settings() -> Option<PathBuf> {
-    std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rust-settings\rust-settings.exe")).filter(|p| p.is_file())
+/// Registers shell and Settings IPC messages on the main bar window and allows them through UIPI.
+pub(crate) unsafe fn register_bar_msgs(hwnd: HWND) {
+    TB_MSG.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
+    OPEN_BAR_SETTINGS_MSG.set(RegisterWindowMessageW(wide("WinRustOpenBarSettings").as_ptr()));
+    RELOAD_OPTS_MSG.set(RegisterWindowMessageW(wide("WinRustReloadBarOpts").as_ptr()));
+    ChangeWindowMessageFilterEx(hwnd, TB_MSG.get(), MSGFLT_ALLOW, null_mut());
+    ChangeWindowMessageFilterEx(hwnd, OPEN_BAR_SETTINGS_MSG.get(), MSGFLT_ALLOW, null_mut());
+    ChangeWindowMessageFilterEx(hwnd, RELOAD_OPTS_MSG.get(), MSGFLT_ALLOW, null_mut());
 }
 pub(crate) const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (sc() is applied where used)
 pub(crate) const POW_R: i32 = -15; // Restart button next to the clock (#173)
@@ -51,9 +55,10 @@ pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + 
 pub(crate) const START_CHANGED: u32 = WM_APP + 22;
 pub(crate) const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 pub(crate) const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
-pub(crate) const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
+pub(crate) const WIN_TAB: u32 = WM_APP + 90; pub(crate) const BAR_TOGGLE: u32 = WM_APP + 91; // hook: Win+Tab (#1424) / toggle bar (#2950)
 pub(crate) const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 pub(crate) static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
+pub(crate) static HOT_TASKVIEW: AtomicBool = AtomicBool::new(false); // pointer is on the bar's Task View button (outside-click hook reads it)
 pub(crate) static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub(crate) static DESK_HIDE: AtomicBool = AtomicBool::new(false); // the desktop in front and the pointer away from the bar for 2 s
 pub(crate) static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for the hook thread
@@ -64,6 +69,7 @@ pub(crate) const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
 pub(crate) const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notifications wait in notif::FRESH
 pub(crate) const VOLUME_READ: u32 = WM_APP + 29; // posted by poll_volume's thread: a new volume or output device
+pub(crate) const BRIGHTNESS_READ: u32 = WM_APP + 30; // posted by poll_brightness_osd's thread: panel brightness and AC state
 pub(crate) const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space (wp 1 = Shift held: previous layout)
 pub(crate) const FLASH_TIMER: usize = 47; // the blink of a window asking for attention
 pub(crate) const DIM_TIMER: usize = 49; // idle taskbar dimming fade and hover poll
@@ -71,6 +77,8 @@ pub(crate) const DIM_CHANGED: u32 = WM_APP + 28; // dim settings updated
 pub(crate) const LANG_TIMER: usize = 10; // 9 is the charging animation
 pub(crate) const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
 pub(crate) const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
+pub(crate) const TILER: u32 = WM_APP + 77; // posted by the keyboard hook: a tiler shortcut (wp = tiler::Command)
+pub(crate) const HDR_DONE: u32 = WM_APP + 45; // posted by quick::hdr_key: how switching HDR went (wp, see hdr_text)
 pub(crate) const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
 pub(crate) const WIN_PANEL: u32 = WM_APP + 39; // Win+A / N / P without Explorer
 pub(crate) const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)
@@ -80,14 +88,13 @@ pub(crate) const WIN_EMOJI: u32 = WM_APP + 23; // not 22: that is START_CHANGED 
 pub(crate) const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: the process of explorer's taskbar ended
 pub(crate) const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
 pub(crate) const HOST_TIMER: usize = 48; // tray host gone with explorer: is the new explorer the shell yet (host_back)
+pub(crate) const EJECT_TIMER: usize = 60; // USB removal: deferred Safely Remove leftover prune (not FLASH_TIMER=47)
 pub(crate) const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
 pub(crate) static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
-
 /// Windows' own Win+Space switcher lives in Explorer (#400: seen as the shell with no taskbar but ours).
 pub(crate) fn system_switcher() -> bool {
     EXPLORER_UP.load(Relaxed) || SHELL_EXPLORER.load(Relaxed)
 }
-
 pub(crate) struct Pin {
     pub(crate) lnk: Vec<u16>,
     pub(crate) target: String, // lower-case exe path, "" if unknown
@@ -104,7 +111,6 @@ pub(crate) struct Btn {
     pub(crate) mon: isize, // the other monitor whose bar alone shows it; 0 = the main bar
     pub(crate) title: String,
 }
-
 /// One notification-area icon, as an app registered it through Shell_NotifyIcon (we own the "Shell_TrayWnd" they talk to).
 pub(crate) struct TIcon {
     pub(crate) hwnd: HWND, // the app's callback window
@@ -126,11 +132,10 @@ pub(crate) struct Cds {
     pub(crate) cb: u32,
     pub(crate) p: *const u8,
 }
-
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, BarWithOrbit }
-pub(crate) const OPTS: [(Opt, &str); 87] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, BarWithOrbit }
+pub(crate) const OPTS: [(Opt, &str); 109] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -155,12 +160,13 @@ pub(crate) const OPTS: [(Opt, &str); 87] = [
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
     (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
     (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
-    (Opt::NetWidget, "topbar-widget-network.txt"), // download and upload speed (#507)
+    (Opt::NetWidget, "topbar-widget-network.txt"), // download and upload speed (#507): 0 off, 1 auto, 2 MB/s, 3 Mb/s
     (Opt::NoSnip, "topbar-no-snip.txt"), // 1: Win+Shift+S / PrtSc reach Windows and other capture tools
     (Opt::FitContent, "topbar-fit-content.txt"),
     (Opt::IslandKeepOpen, "topbar-island-keep-open.txt"),
     (Opt::IndicatorStyle, "topbar-indicator-style.txt"), // the running-app mark: 0 pill, 1 dot, 2 wide line, 3 none
     (Opt::StartGrid, "topbar-start-grid.txt"), // 1: Start shows its apps as a grid of tiles
+    (Opt::StartWin7, "topbar-start-win7.txt"), // 1: Start uses the two-column Windows 7 layout in any style
     (Opt::NoDiscordCount, "topbar-no-discord-count.txt"), // 1: no unread count on Discord's button
     (Opt::IslandRest, "topbar-island-rest.txt"), // what is left of the island at rest: 0 a tiny line, 1 nothing, 2 a pill with the clock
     (Opt::IslandQuiet, "topbar-island-quiet.txt"), // 0 follows the island as before, 1 off, 2 on even without the resting pill
@@ -198,6 +204,7 @@ pub(crate) const OPTS: [(Opt, &str); 87] = [
     (Opt::SecondNoPins, "topbar-second-no-pins.txt"), // 1: the second screens' bars show no pinned apps that are not running
     (Opt::SecondNoTray, "topbar-second-no-tray.txt"), // 1: the second screens' bars have no tray icons or overflow button
     (Opt::SecondNoClock, "topbar-second-no-clock.txt"), // 1: the second screens' bars have no clock
+    (Opt::SecondNoWidgets, "topbar-second-no-widgets.txt"), // 1: the second screens' bars have no widgets (processor, memory, the mods')
     (Opt::HideTrayIcons, "topbar-hide-tray-icons.txt"), // the tray icons to hide, one exe name or GUID per line (not a number like the others)
     (Opt::Attention, "topbar-attention.txt"),
     (Opt::NoStartSearch, "topbar-no-start-search.txt"),
@@ -205,10 +212,10 @@ pub(crate) const OPTS: [(Opt, &str); 87] = [
     (Opt::ColorRgb, "topbar-shot-color-rgb.txt"),
     (Opt::ShotHint, "topbar-shot-hint.txt"),
     (Opt::IslandAlertSize, "topbar-island-alert-size.txt"),
-    (Opt::DimIdle, "topbar-dim-idle.txt"),
-    (Opt::DimStrength, "topbar-dim-strength.txt"),
-    (Opt::DimDelay, "topbar-dim-delay.txt"),
+    (Opt::DimIdle, "topbar-dim-idle.txt"), (Opt::DimStrength, "topbar-dim-strength.txt"), (Opt::DimDelay, "topbar-dim-delay.txt"),
     (Opt::NoNet, "topbar-no-network.txt"), // 1: no network icon in the system group; the volume icon opens the same panel
+    (Opt::NoSound, "topbar-no-sound.txt"), // 1: no sound/volume icon in the system group
+    (Opt::NoClock, "topbar-no-clock.txt"), // 1: no clock on the primary bar
     (Opt::WheelWindow, "topbar-wheel-window.txt"), // 1: the wheel over an app's button minimizes, restores and maximizes its window (#1927)
     (Opt::NoChargeAnim, "topbar-no-charge-animation.txt"), // 1: the battery stands still while charging, its level with a bolt (#1508)
     (Opt::StartProgram, "topbar-start-program.txt"), // the program Start opens instead of ours, a command line (not a number like the others)
@@ -217,9 +224,26 @@ pub(crate) const OPTS: [(Opt, &str); 87] = [
     (Opt::DockSpace, "topbar-dock-space.txt"), // 1: windows stop above the floating dock instead of reaching under it (#1604)
     (Opt::SideTitles, "topbar-side-titles.txt"), // 1: a bar on the left or right is wide, one row with the title per window (#1500)
     (Opt::NoLowBattery, "topbar-no-low-battery.txt"),
+    (Opt::RecMic, "topbar-record-mic.txt"), // 1: screen recordings have the microphone too
+    (Opt::IslandAllScreens, "topbar-island-all-screens.txt"),
+    (Opt::AltTabPointer, "topbar-alttab-pointer.txt"), // 1: per-monitor Alt+Tab takes the mouse pointer's monitor, not the active window's
+    (Opt::NoEmoji, "topbar-no-emoji.txt"), // 1: Win+. / Win+; reach Windows' own emoji picker instead of ours (#2775)
+    (Opt::FlatBar, "topbar-flat.txt"), // 1: a plain bar, no edge line or glow (the frosted look off)
+    (Opt::SystemIcons, "topbar-system-icons.txt"),
+    (Opt::HideStartPower, "topbar-hide-start-power.txt"), // bitmask (1 << id) of hidden Start menu power/session buttons
+    (Opt::NoDeviceBattery, "topbar-no-device-battery.txt"), // 1: hide Bluetooth and wireless device battery icons from the taskbar
+    (Opt::NoVolKeys, "topbar-no-volume-keys.txt"), // 1: the volume keys reach Volume2 and the like first (#3235)
+    (Opt::WheelVolIcon, "topbar-wheel-volume-icon.txt"), // 1: the wheel changes the volume only over the sound icon (#3244)
+    (Opt::HideSlide, "topbar-hide-slide.txt"), // auto-hide slide animation: 0 normal, 1 fast, 2 off
+    (Opt::NoPowerConfirm, "topbar-no-power-confirm.txt"), // 1: skip confirmation before power actions (#2905)
+    (Opt::StartLogo, "topbar-start-icon.txt"),
+    (Opt::ClassicFlyouts, "topbar-classic-flyouts.txt"), // 1: separate Windows 10-style volume and network flyouts (#2709)
+    (Opt::CalClock, "topbar-cal-clock.txt"), // 1: large live digital clock with seconds in Calendar flyout (#2709)
+    (Opt::CalNoReminders, "topbar-cal-no-reminders.txt"), // 1: hide Reminders section in Calendar flyout (#2709)
+    (Opt::CalNoNotifs, "topbar-cal-no-notifs.txt"), // 1: hide Notifications section in Calendar flyout (#2709)
+    (Opt::ShotAutoCopy, "topbar-shot-autocopy.txt"), // 1: auto-copy captures and show an edit notice
     (Opt::BarWithOrbit, "topbar-bar-with-orbit.txt"), // 1: the bar stays on the screen while WinOrbit runs (orbit.rs)
 ];
-
 thread_local! {
     pub(crate) static HOST: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(crate) static SKIP: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows their app took off the taskbar (ITaskbarList::DeleteTab)
@@ -231,6 +255,9 @@ thread_local! {
     pub(crate) static TRAYFLY: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(crate) static HOT: Cell<i32> = const { Cell::new(NONE) };
     pub(crate) static ORDER: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // unpinned windows in the order their buttons were added
+    // the per-pixel compositing snapshot of the bar's background, kept across paints so the screen-sized copy is
+    // not reallocated every frame. The main bar and each secondary bar share it; their paints never interleave.
+    pub(crate) static BG_SNAP: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     pub(crate) static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // hover fade per element: (0..1, last update ms)
     pub(crate) static BUSY: Cell<bool> = const { Cell::new(false) }; // a fade is still running: the painter asks for another frame
     pub(crate) static BAR_P: Cell<f32> = const { Cell::new(0.0) }; // bar slide: 0 = off screen, 1 = in place
@@ -242,16 +269,15 @@ thread_local! {
     pub(crate) static WIFI: Cell<i32> = const { Cell::new(-1) }; // signal quality 0..100, -1 = not on wifi
     pub(crate) static INET: Cell<bool> = const { Cell::new(true) }; // Windows sees a way to the internet (any adapter)
     pub(crate) static TB_MSG: Cell<u32> = const { Cell::new(0) }; // "TaskbarCreated"
+    pub(crate) static OPEN_BAR_SETTINGS_MSG: Cell<u32> = const { Cell::new(0) }; // "WinRustOpenBarSettings"
+    pub(crate) static RELOAD_OPTS_MSG: Cell<u32> = const { Cell::new(0) }; // "WinRustReloadBarOpts"
     pub(crate) static EXP_TRAY: Cell<HWND> = const { Cell::new(null_mut()) }; // explorer's taskbar we registered with
     pub(crate) static OVERLAYS: RefCell<Vec<(HWND, HICON)>> = const { RefCell::new(Vec::new()) };
     pub(crate) static FLASH: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows asking for attention (FlashWindowEx) until activated (#129)
     pub(crate) static FLASH_ON: Cell<bool> = const { Cell::new(true) }; // blink phase of the flashing buttons/tray icons, toggled by FLASH_TIMER
 }
-
 pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
-
 // ---------- taskbar / appbar ----------
-
 pub(crate) const FCELL: i32 = 38;
 
 /// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
@@ -260,8 +286,6 @@ fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
     let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
         .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
     assert!(used.contains(&45));
-    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER];
-    for (i, t) in named.iter().enumerate() {
-        assert!(!used.contains(t) && !named[..i].contains(t), "{t}");
-    }
+    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER, EJECT_TIMER];
+    for (i, t) in named.iter().enumerate() { assert!(!used.contains(t) && !named[..i].contains(t), "{t}"); }
 }

@@ -48,15 +48,16 @@ impl Surface {
 
 #[derive(Hash, PartialEq, Eq, Clone)]
 struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
-struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, _buf: Box<[u32]> }
+struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, used: u64, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DragGhostIcon {
     pub sys_idx: i32,
+    pub link: bool,
     pub x: i32,
     pub y: i32,
 }
@@ -96,6 +97,7 @@ thread_local! {
     static STATE: RefCell<DeskState> = RefCell::new(DeskState { hot: -1, ..Default::default() });
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
+    static LABEL_TICK: Cell<u64> = const { Cell::new(0) };
     static SYS_FONT: RefCell<Option<(String, i32, LOGFONTW)>> = const { RefCell::new(None) };
 }
 
@@ -168,14 +170,36 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
     out
 }
 
+/// Composites crisp white glyph alpha into premultiplied PARGB with no drop shadow.
+pub fn composite_white_no_shadow(text_alpha: &[u8], w: usize, h: usize) -> Vec<u32> {
+    if w == 0 || h == 0 || text_alpha.len() < w * h { return vec![]; }
+    text_alpha[..w * h].iter().map(|&a| {
+        let a = a as u32;
+        (a << 24) | (a << 16) | (a << 8) | a
+    }).collect()
+}
 
+/// Composites desktop icon label glyphs into premultiplied PARGB, with or without a drop shadow.
+pub fn composite_label(text_alpha: &[u8], w: usize, h: usize, shadow: bool) -> Vec<u32> {
+    if shadow {
+        composite_white_over_shadow(text_alpha, w, h, 1, 1)
+    } else {
+        composite_white_no_shadow(text_alpha, w, h)
+    }
+}
+
+
+mod edit_box;
 mod font;
 mod input;
 mod label;
+mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
+pub(crate) use font::{label_font_px, label_max_width, wrap_label};
+pub(crate) use rename::{begin_rename, reset_blink};
 #[cfg(test)]
-use font::{font_family_candidates, wrap_label};
+use font::font_family_candidates;
 #[cfg(test)]
 use input::{SuppressPostGuard, desk_list_sub, native_hit, tile_click_selection};
 #[cfg(test)]
@@ -222,8 +246,8 @@ mod tests {
     #[test]
     fn drag_ghost_bounds_cover_every_preview_icon() {
         let ghost = DragGhost { icons: vec![
-            DragGhostIcon { sys_idx: 1, x: 100, y: 100 },
-            DragGhostIcon { sys_idx: 2, x: 300, y: 50 },
+            DragGhostIcon { sys_idx: 1, link: false, x: 100, y: 100 },
+            DragGhostIcon { sys_idx: 2, link: false, x: 300, y: 50 },
         ] };
         let r = drag_ghost_bounds(&ghost, 48).unwrap();
         assert!(r.left <= 98 && r.top <= 48);
@@ -265,6 +289,29 @@ mod tests {
     }
 
     #[test]
+    fn composite_label_omits_shadow_halo_when_disabled_and_draws_shadow_when_enabled() {
+        let mut mask = vec![0u8; 16 * 16];
+        for y in 5..11 { mask[y * 16 + 8] = 255; }
+        mask[7 * 16 + 7] = 128; // anti-aliased edge pixel
+
+        let plain = composite_label(&mask, 16, 16, false);
+        assert_eq!(plain.len(), 16 * 16);
+        for (i, &p) in plain.iter().enumerate() {
+            let a = mask[i] as u32;
+            let expected = (a << 24) | (a << 16) | (a << 8) | a;
+            assert_eq!(p, expected, "pixel {i} must be crisp premultiplied white with zero halo");
+        }
+        // Neighbors including (x+1, y+1) where text_alpha == 0 must stay completely transparent.
+        assert_eq!(plain[6 * 16 + 9], 0);
+        assert_eq!(plain[11 * 16 + 9], 0);
+
+        let shadowed = composite_label(&mask, 16, 16, true);
+        let down_right = shadowed[6 * 16 + 9];
+        assert!((down_right >> 24) > 0, "shadow enabled should darken down-right neighbor");
+        assert_eq!(down_right & 0x00FF_FFFF, 0, "shadow pixels must be black (RGB == 0)");
+    }
+
+    #[test]
     fn rect_union_and_clip_handle_empty_and_bounds() {
         let e = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         let (a, b) = (RECT { left: 10, top: 20, right: 50, bottom: 60 }, RECT { left: -5, top: 40, right: 120, bottom: 90 });
@@ -296,7 +343,7 @@ mod tests {
     #[test]
     fn render_snapshot_shares_items_until_they_are_edited() {
         let item = |idx: usize| ItemLayout {
-            idx, name: format!("Item {idx}"), sys_idx: 0, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
+            idx, name: format!("Item {idx}"), sys_idx: 0, link: false, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
             cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
         };
         let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
@@ -480,7 +527,7 @@ mod tests {
             STATE.with_borrow_mut(|s| {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
-                    idx: 0, name: "App".into(), sys_idx: 0, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
+                    idx: 0, name: "App".into(), sys_idx: 0, link: false, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
                     tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0,
                 }]);
             });
@@ -503,6 +550,14 @@ mod tests {
             }
 
             drop(guard);
+
+            // DragDetect watches the real mouse: if someone moved it meanwhile, a drag is correct and proves nothing.
+            let mut now = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut now);
+            if (now.x, now.y) != (cur.x, cur.y) {
+                eprintln!("skipped: the mouse moved during the test");
+                return;
+            }
 
             assert_eq!(BEGINS.load(Relaxed), 0, "tile-edge click + mousemove must not false-trigger LVN_BEGINDRAG");
             assert_eq!(ACTIVATED.load(Relaxed), 0, "first double-click on tile edge must activate item 0");

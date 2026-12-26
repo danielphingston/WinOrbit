@@ -36,7 +36,7 @@ fn pick(found: &[Found], devices: Vec<Device>, known: &[Adapter]) -> Vec<Adapter
 /// All adapters, the compute-only ones included. Empty before Windows 10 2004, which has no D3DKMTEnumAdapters3.
 fn compute_adapters() -> Vec<Found> {
     unsafe {
-        let lib = LoadLibraryW(wide("gdi32.dll").as_ptr()); // stays loaded: this program links to it
+        let lib = LoadLibraryExW(wide("gdi32.dll").as_ptr(), null_mut(), 0x800); // stays loaded: this program links to it
         let f = if lib.is_null() { null_mut() } else { GetProcAddress(lib, c"D3DKMTEnumAdapters3".as_ptr()) };
         if f.is_null() {
             return vec![];

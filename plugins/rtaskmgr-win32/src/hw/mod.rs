@@ -1,12 +1,16 @@
 //! Сведения об «железе» для страниц «Память», «Диск» и GPU: таблица SMBIOS, запросы к диску, NVML (температура NVIDIA), реестр видеоадаптера.
 
+mod cpu;
 mod disk;
+pub mod drivepool;
 mod gpu;
 mod mem;
 
+pub use cpu::{CoreKind, cpu_core_kinds};
 #[cfg(test)]
 pub use disk::disk_info;
-pub use disk::{DiskInfo, disk_info_for, volumes_total};
+pub use disk::{DiskInfo, disk_info_for, disk_info_for_formatted, has_page_file, volumes_total};
+pub use drivepool::{PoolTopology, StorageTopology, discover_topology};
 pub use gpu::{GpuReg, Nvml, gpu_registry};
 #[cfg(test)]
 pub use mem::{Dimm, parse_smbios};

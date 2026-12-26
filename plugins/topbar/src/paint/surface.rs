@@ -44,7 +44,8 @@ pub(super) unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> 
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
     let p = pal();
-    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
+    let flat = crate::opt(Opt::FlatBar) != 0;
+    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits(), flat));
     let (mut dc, mut bmp, k) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
@@ -70,71 +71,11 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         return dc;
     }
     if win7() {
-        aero_layer(dc, cr);
+        win7::win7_layer(dc, cr);
         return dc;
     }
-    // frosted-glass look: a hairline on top, a faint light catch under it, then the panel colour fading in
-    let lit = mix(pal().bg, pal().text, 0.045);
-    if vert() {
-        fill(dc, cr, pal().bg, 0);
-    } else {
-        for y in 0..h {
-            fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, mix(lit, pal().bg, (y as f32 / sc(18) as f32).min(1.0)), 0);
-        }
-    }
-    winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
-    if vert() {
-        // the hairline faces the windows
-        let x = if i18n::style::side() == i18n::style::Side::Left { cr.right - 1 } else { 0 };
-        fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, pal().line, 0);
-    }
-    let edge = if at_top() { h - 1 } else { 0 }; // the hairline faces the windows
-    if !vert() {
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
-    }
-    if !at_top() && !vert() {
-        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(pal().bg, pal().text, 0.08), 0);
-    }
+    super::frosted::frosted_layer(dc, cr, flat);
     dc
-}
-
-/// The Windows 7 style's bar background: Aero glass (a bright upper half with a sharp break to a deeper lower half,
-/// and the hairline facing the windows). The bar is opaque over the desktop; this is the painted look.
-pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
-    let p = pal();
-    let h = cr.bottom;
-    if vert() {
-        // A vertical bar: the same dark surface, the gradient running left to right, the hairline on the screen side.
-        let w = cr.right;
-        let left = mix(p.bg, 0, 0.12);
-        let right = mix(p.bg, p.text, 0.04);
-        for x in 0..w {
-            let c = if w > 1 { mix(left, right, x as f32 / (w - 1) as f32) } else { right };
-            fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, c, 0);
-        }
-        let left_side = i18n::style::side() == i18n::style::Side::Left;
-        let edge = if left_side { w - 1 } else { 0 };
-        fill(dc, RECT { left: edge, top: 0, right: edge + 1, bottom: h }, mix(p.line, p.text, 0.12), 0);
-        let catch = if left_side { 0 } else { 1 };
-        fill(dc, RECT { left: catch, top: 0, right: catch + 1, bottom: h }, mix(p.bg, p.text, 0.07), 0);
-        return;
-    }
-    let half = (h / 2).max(1);
-    for y in 0..h {
-        let c = if y < half {
-            mix(p.bg, p.text, 0.30 - 0.18 * y as f32 / half as f32)
-        } else {
-            let t = (y - half) as f32 / (h - half).max(1) as f32;
-            mix(mix(p.bg, 0, 0.22), mix(p.bg, p.text, 0.06), t * t)
-        };
-        fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, c, 0);
-    }
-    // the hairline faces the windows
-    let edge = if at_top() { h - 1 } else { 0 };
-    fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, mix(p.line, p.text, 0.10), 0);
-    if !at_top() {
-        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(p.bg, p.text, 0.07), 0);
-    }
 }
 
 pub(crate) fn bar_fonts_key(scale: f32, ui: &str, icon: &str, icon_size: u8) -> u64 {
@@ -167,17 +108,20 @@ pub(crate) unsafe fn bar_fonts() -> [HFONT; 4] {
     fonts
 }
 
-/// A layered window is driven either by SetLayeredWindowAttributes or by UpdateLayeredWindow; changing over takes a
-/// fresh WS_EX_LAYERED. GetLayeredWindowAttributes succeeds only in the first mode.
+/// Whether `hwnd`'s WS_EX_LAYERED mode matches `per_pixel` (GetLayeredWindowAttributes succeeds only in LWA mode).
+pub(super) unsafe fn layer_matches(hwnd: HWND, per_pixel: bool) -> bool {
+    (GetLayeredWindowAttributes(hwnd, null_mut(), null_mut(), null_mut()) != 0) != per_pixel
+}
+unsafe fn reset_layered(hwnd: HWND) {
+    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize));
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
+}
+pub(super) fn should_reset_layered_on_ulw_err(err: u32) -> bool { err == ERROR_INVALID_PARAMETER }
+/// Switches a layered window between SetLayeredWindowAttributes and UpdateLayeredWindow modes.
 pub(crate) unsafe fn layer(hwnd: HWND, per_pixel: bool) {
-    if (GetLayeredWindowAttributes(hwnd, null_mut(), null_mut(), null_mut()) != 0) == per_pixel {
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize));
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
-    }
-    if !per_pixel {
-        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-    }
+    if !layer_matches(hwnd, per_pixel) { reset_layered(hwnd); }
+    if !per_pixel { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA); }
     InvalidateRect(hwnd, null(), 0);
 }
 
@@ -219,15 +163,16 @@ pub(crate) unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i3
     (f.dc, f.bits)
 }
 
-/// The background alone, taken before anything is drawn over it; empty without per-pixel alpha.
-pub(crate) unsafe fn background(bits: *mut u32, w: i32, h: i32) -> Vec<u32> {
+/// The background alone, into `out`, which the caller keeps across paints (BG_SNAP); empty without a back buffer.
+pub(crate) unsafe fn background(bits: *mut u32, w: i32, h: i32, out: &mut Vec<u32>) {
+    out.clear();
     if bits.is_null() {
-        return Vec::new();
+        return;
     }
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, (w.max(1) * h.max(1)) as usize);
     px.iter_mut().for_each(|p| *p &= 0x00FF_FFFF);
-    px.to_vec()
+    out.extend_from_slice(px);
 }
 
 /// One premultiplied pixel: the background fades to `a`, whatever was drawn over it stays solid. GDI leaves alpha 0
@@ -253,6 +198,10 @@ pub(crate) fn composite_pixel(bg: u32, fg: u32, a: u8) -> u32 {
 /// Puts the back buffer on screen (plain copy or per-pixel `alpha`); `dim_amount > 0` darkens DIB pixels in place.
 pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: &[u32], cr: RECT, alpha: u8, per_pixel: bool, dim_amount: u8) -> bool {
     if !per_pixel || bits.is_null() {
+        if !layer_matches(hwnd, false) {
+            reset_layered(hwnd);
+            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        }
         if dim_amount > 0 && !bits.is_null() && cr.right > 0 && cr.bottom > 0 { GdiFlush(); crate::dim::darken_pixels(std::slice::from_raw_parts_mut(bits, (cr.right * cr.bottom) as usize), dim_amount); }
         return BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY) != 0;
     }
@@ -260,17 +209,20 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     let px = std::slice::from_raw_parts_mut(bits, bg.len());
     px.iter_mut().zip(bg).for_each(|(p, &b)| *p = composite_pixel(b, *p, alpha));
     if dim_amount > 0 { crate::dim::darken_pixels(px, dim_amount); }
-    let size = SIZE { cx: cr.right, cy: cr.bottom };
-    let from = POINT { x: 0, y: 0 };
+    let (size, from) = (SIZE { cx: cr.right, cy: cr.bottom }, POINT { x: 0, y: 0 });
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-    UpdateLayeredWindow(hwnd, null_mut(), null(), &size, dc, &from, 0, &blend, ULW_ALPHA) != 0
+    let ulw = || UpdateLayeredWindow(hwnd, null_mut(), null(), &size, dc, &from, 0, &blend, ULW_ALPHA) != 0;
+    if ulw() { return true; }
+    if !should_reset_layered_on_ulw_err(GetLastError()) { return false; }
+    reset_layered(hwnd); // silent opacity refresh or dropped style broadcast left hwnd in LWA mode (err 87)
+    ulw()
 }
 
-/// The background's alpha for the chosen bar opacity. Never 0: a layered window's fully clear pixels let clicks
-/// through, and the bar's buttons must still take them at 0 %.
-pub(crate) fn bar_alpha() -> u8 {
-    ((255 * i18n::style::bar_opacity() as u32 / 100) as u8).max(1)
-}
+/// Converts opacity percent (`0..=100`) to background alpha, floored at `1` so clicks still hit the bar.
+pub(super) fn bar_alpha_of(opacity: u8) -> u8 { ((255 * opacity.min(100) as u32 / 100) as u8).max(1) }
+
+/// The background's alpha for the chosen bar opacity (never 0 so the bar stays clickable).
+pub(crate) fn bar_alpha() -> u8 { bar_alpha_of(i18n::style::bar_opacity()) }
 
 /// Vertical inset of the bar's buttons from the bar's top and bottom edges; the Windows 7 style is a little lower.
 pub(crate) fn bar_btn_inset() -> i32 {

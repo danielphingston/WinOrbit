@@ -28,7 +28,7 @@ struct Job { era: u32, px: i32, path: PathBuf, main: isize }
 
 /// Files and folders share the background Shell cache. Keep shortcut overlays.
 pub(crate) fn thumb_path(dir: &Path, raw_name: &str, is_dir: bool, hdr: bool) -> Option<PathBuf> {
-    if hdr || raw_name == crate::BIN { return None; }
+    if crate::icons_only::on() || hdr || raw_name == crate::BIN { return None; }
     let ext = Path::new(raw_name).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
     if !is_dir && matches!(ext.as_str(), "lnk" | "url") { return None; }
     Some(dir.join(raw_name)) // a public-desktop row is already an absolute path: join replaces the desktop dir
@@ -36,6 +36,7 @@ pub(crate) fn thumb_path(dir: &Path, raw_name: &str, is_dir: bool, hdr: bool) ->
 
 /// The cached picture of `path` at `px`, or null while it loads or when there is none (draw the system icon).
 pub(crate) fn get(path: &Path, px: i32) -> *mut GpBitmap {
+    if crate::icons_only::on() { return ptr::null_mut(); }
     CACHE.with_borrow(|m| match m.get(path) {
         Some(Entry::Ready(t)) if t.px == px => t.gp,
         _ => ptr::null_mut(),
@@ -47,7 +48,7 @@ pub(crate) fn reset() { CACHE.with_borrow_mut(|m| m.clear()); }
 
 /// Makes sure `path`'s picture at `px` has been asked for. A cache hit is cheap; Shell COM runs on the loader threads.
 pub(crate) unsafe fn ensure(list: *mut c_void, path: &Path, px: i32) {
-    if px <= 0 { return; }
+    if crate::icons_only::on() || px <= 0 { return; }
     let need = CACHE.with_borrow_mut(|m| {
         let known = match m.get(path) {
             Some(Entry::Loading { px: p }) | Some(Entry::Missing { px: p }) => *p == px,
@@ -64,7 +65,7 @@ pub(crate) unsafe fn ensure(list: *mut c_void, path: &Path, px: i32) {
 
 /// Applies a worker result on the UI thread and repaints the desktop when a picture has arrived.
 pub(crate) unsafe fn on_result(list: *mut c_void, res: ThumbResult) {
-    if !wm::LISTING.is_live(res.era) { return; }
+    if crate::icons_only::on() || !wm::LISTING.is_live(res.era) { return; }
     let ThumbResult { px, path, buf, .. } = res;
     let applied = CACHE.with_borrow_mut(|m| {
         if !matches!(m.get(&path), Some(Entry::Loading { px: p }) if *p == px) { return false; }
@@ -178,6 +179,7 @@ mod tests {
 
     #[test]
     fn desktop_thumbnails_include_folders_but_skip_headings_bin_and_shortcuts() {
+        let _off = crate::icons_only::force_for_test(false);
         let dir = Path::new(r"C:\Users\A\Desktop");
         assert_eq!(thumb_path(dir, "photo.JPG", false, false), Some(dir.join("photo.JPG")));
         let public = r"C:\Users\Public\Desktop\pic.png";
@@ -188,5 +190,17 @@ mod tests {
         assert_eq!(thumb_path(dir, crate::BIN, false, false), None);
         assert_eq!(thumb_path(dir, "shortcut.lnk", false, false), None);
         assert_eq!(thumb_path(dir, "site.URL", false, false), None);
+    }
+
+    #[test]
+    fn desktop_thumbnails_are_suppressed_when_icons_only_is_on() {
+        let dir = Path::new(r"C:\Users\A\Desktop");
+        {
+            let _on = crate::icons_only::force_for_test(true);
+            assert_eq!(thumb_path(dir, "photo.JPG", false, false), None);
+            assert_eq!(thumb_path(dir, "folder", true, false), None);
+        }
+        let _off = crate::icons_only::force_for_test(false);
+        assert_eq!(thumb_path(dir, "photo.JPG", false, false), Some(dir.join("photo.JPG")));
     }
 }

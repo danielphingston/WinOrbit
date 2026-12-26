@@ -68,6 +68,19 @@ pub fn perf_layout(vp: R, scale: f64, m: PerfMetrics) -> PerfLayout {
     PerfLayout { graph, comp_y, stats_y, stats_r, stat_cols, col_w, col_gap, facts_x, facts_y, key_w, side_by_side, last_bottom, content_h, max_scroll }
 }
 
+/// The lines of a device in the list on the left, as (top, height) from the item's top: the title and then as many of its
+/// `details` as fit. With many devices the items are lower than 76 px, and fixed lines ran over the next device.
+pub(super) fn item_lines(h: i32, scale: f64, details: usize) -> Vec<(i32, i32)> {
+    let px = |v: f64| (v * scale).round() as i32;
+    if h >= px(66.0) {
+        return [(10.0, 20.0), (30.0, 18.0), (46.0, 18.0)].into_iter().take(1 + details).map(|(t, h)| (px(t), px(h))).collect();
+    }
+    let (title_h, line_h) = (px(20.0), px(17.0));
+    let n = ((h - title_h) / line_h).clamp(0, details as i32);
+    let top = ((h - title_h - n * line_h) / 2).max(0);
+    std::iter::once((top, title_h.min(h))).chain((0..n).map(|i| (top + title_h + i * line_h, line_h))).collect()
+}
+
 pub(super) fn mem_dimm_facts(mh: &crate::hw::MemHw) -> Option<(&'static str, Option<&str>)> {
     if mh.dimms.is_empty() {
         return None;
@@ -91,6 +104,8 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
             PerfMetrics { layout: GLayout::Single, has_composition: true, stats_count: 6, stat_cols: 2, facts_count }
         }
         PerfKind::Disk(_) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
+        PerfKind::Pool(p) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 + super::perf_disk::pool_member_count(d, p) },
+        PerfKind::PoolMember(_, _) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 6 },
         PerfKind::Nic(_) => PerfMetrics { layout: GLayout::Single, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(i) if d.gpus[i].adapter.npu => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(_) => PerfMetrics { layout: GLayout::Grid, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
@@ -102,9 +117,9 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
 pub fn graph_span(tick_ms: u32) -> String {
     let secs = (CAP as u64 * tick_ms as u64 / 1000) as u32;
     if secs >= 120 && secs.is_multiple_of(60) {
-        tf!("{} минуты", "{} minutes", ja: "{} 分", pt: "{} minutos", zh: "{} 分钟", es: "{} minutos", de: "{} Minuten", fr: "{} minutes", tr: "{} dakika", tw: "{} 分鐘", uk: "{} хвилин", secs / 60)
+        tf!("{} минуты", "{} minutes", ar: "{} دقيقة", ja: "{} 分", pt: "{} minutos", zh: "{} 分钟", es: "{} minutos", de: "{} Minuten", fr: "{} minutes", tr: "{} dakika", tw: "{} 分鐘", uk: "{} хвилин", secs / 60)
     } else {
-        tf!("{} секунд", "{} seconds", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", uk: "{} секунд", secs)
+        tf!("{} секунд", "{} seconds", ar: "{} ثانية", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", uk: "{} секунд", secs)
     }
 }
 
@@ -130,14 +145,44 @@ pub enum PerfKind {
     Cpu,
     Mem,
     Disk(usize),
+    Pool(usize),
+    PoolMember(usize, usize),
     Nic(usize),
     Gpu(usize),
 }
 
-/// Пункты списка: ЦП, память, каждый физический диск, каждый сетевой адаптер, каждая видеокарта.
+/// Pure grouping order for physical disks and DrivePool pools in the Performance sidebar:
+/// letterless pool members appear only nested under their pool, while members that also carry
+/// a drive letter keep their standalone top-level entry too.
+pub fn disk_perf_kinds(disks: &[DiskState], pools: &[PoolState]) -> Vec<PerfKind> {
+    if pools.is_empty() {
+        return (0..disks.len()).map(PerfKind::Disk).collect();
+    }
+    let mut out = Vec::new();
+    for (i, dk) in disks.iter().enumerate() {
+        if pools.iter().any(|p| p.disk_number == Some(dk.number)) {
+            continue;
+        }
+        let is_member = pools.iter().any(|p| p.members.contains(&dk.number));
+        if !is_member || !dk.letters.trim().is_empty() {
+            out.push(PerfKind::Disk(i));
+        }
+    }
+    for (p_idx, pool) in pools.iter().enumerate() {
+        out.push(PerfKind::Pool(p_idx));
+        for &num in &pool.members {
+            if let Some(d_idx) = disks.iter().position(|dk| dk.number == num) {
+                out.push(PerfKind::PoolMember(p_idx, d_idx));
+            }
+        }
+    }
+    out
+}
+
+/// Пункты списка: ЦП, память, физические диски и пулы, каждый сетевой адаптер, каждая видеокарта.
 pub fn perf_kinds(d: &Data) -> Vec<PerfKind> {
     let mut v = vec![PerfKind::Cpu, PerfKind::Mem];
-    v.extend((0..d.disks.len()).map(PerfKind::Disk));
+    v.extend(disk_perf_kinds(&d.disks, &d.pools));
     v.extend((0..d.nics.len()).map(PerfKind::Nic));
     v.extend((0..d.gpus.len()).map(PerfKind::Gpu));
     v
@@ -159,6 +204,10 @@ pub struct PerfItem<'a> {
     /// Что рисовать в миниатюре слева, когда это не первый график (ЦП по логическим процессорам).
     pub thumb: Option<Vec<(&'a VecDeque<f32>, Rgb)>>,
     pub composition: Option<(String, Vec<(f32, Rgb)>)>,
+    /// Компактная легенда в шапке сетки графиков (P / E / LP-E ядра гибридного ЦП).
+    pub legend: Vec<(Rgb, &'static str)>,
+    /// Уровень вложенности пункта в левом списке (0 — обычный, 1 — диск внутри пула).
+    pub indent: u8,
 }
 
 
@@ -174,3 +223,32 @@ impl PerfItem<'_> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_lines_never_leave_their_item() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let px = |v: f64| (v * scale).round() as i32;
+            for h in px(20.0)..=px(76.0) {
+                for details in 0..=2 {
+                    let lines = item_lines(h, scale, details);
+                    assert!((1..=1 + details).contains(&lines.len()));
+                    assert!(lines.iter().all(|&(t, lh)| t >= 0 && t + lh <= h), "h={h} scale={scale}: {lines:?}");
+                    if h < px(66.0) {
+                        assert!(lines.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0), "lines overlap at h={h} scale={scale}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn device_lines_give_way_as_the_list_fills_up() {
+        let n = |h| item_lines(h, 1.0, 2).len();
+        assert_eq!([76, 66, 60, 54, 50, 37, 30].map(n), [3, 3, 3, 3, 2, 2, 1]);
+        assert_eq!(item_lines(76, 1.0, 2), [(10, 20), (30, 18), (46, 18)]); // room enough: as it was
+        assert_eq!(item_lines(45, 1.0, 1).len(), 2);
+    }
+}

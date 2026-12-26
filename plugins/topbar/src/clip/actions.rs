@@ -18,18 +18,23 @@ unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)>
         let (o1, o2) = (SelectObject(src, s.orig), SelectObject(dst, piece));
         BitBlt(dst, 0, 0, rw, rh, src, r.left, r.top, SRCCOPY);
         for st in &s.strokes {
-            draw_stroke(dst, src, st, r.left, r.top, s.scale);
+            draw_stroke(dst, src, st, r.left, r.top, s.scale, st.ink);
         }
+        let covered = redact::masks(dst, s, r.left, r.top);
         SelectObject(src, o1);
         SelectObject(dst, o2);
         DeleteDC(src);
         DeleteDC(dst);
         ReleaseDC(null_mut(), scr);
+        if !covered {
+            DeleteObject(piece);
+            return None;
+        }
         Some((piece, s.app.clone(), r, s.vx, s.vy))
     })
 }
 
-/// The selected part of the untouched capture (no pen or blur marks), as top-down BGRA rows for the OCR engine.
+/// The selection with redactions only, as top-down BGRA rows for the OCR engine.
 unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     let r = s.sel?;
     let (w, h) = (r.w(), r.h());
@@ -41,6 +46,7 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     let piece = CreateCompatibleBitmap(scr, w, h);
     let (o1, o2) = (SelectObject(src, s.orig), SelectObject(dst, piece));
     BitBlt(dst, 0, 0, w, h, src, r.left, r.top, SRCCOPY);
+    let covered = redact::masks(dst, s, r.left, r.top);
     SelectObject(dst, o2); // GetDIBits wants the bitmap out of every DC
     let mut bi: BITMAPINFO = zeroed();
     bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..zeroed() };
@@ -51,17 +57,23 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     DeleteDC(src);
     DeleteDC(dst);
     ReleaseDC(null_mut(), scr);
-    (lines == h).then_some((px, w, h))
+    (covered && lines == h).then_some((px, w, h))
 }
 
 pub(super) enum CompleteKind {
     Copy,
+    AutoCopy,
     Save,
     Edit,
     Pin,
 }
 
+pub(super) fn auto_copy_on(video: bool) -> bool {
+    crate::shot::auto_copy::should_auto_copy(crate::opt(crate::Opt::ShotAutoCopy) != 0, video)
+}
+
 pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
+    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::commit(s); });
     let Some((piece, app, r, vx, vy)) = render_selection_bitmap() else {
         DestroyWindow(hw);
         return;
@@ -76,8 +88,11 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
                 PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::SNIP, 2, 0);
             }
         }
+        CompleteKind::AutoCopy => {
+            crate::shot::auto_copy::finish(piece);
+        }
         CompleteKind::Save => {
-            if let Some(path) = crate::save_bitmap(piece, &app) {
+            if let Some(path) = crate::save_bitmap(piece, &app, true) {
                 if let Ok(mut d) = DONE.lock() {
                     *d = Some(path);
                 }
@@ -89,7 +104,7 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
             let temp = (crate::opt(crate::Opt::ShotNoFile) != 0)
                 .then(|| std::env::temp_dir().join(format!("Screenshot {}.png", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
                 .filter(|p| crate::encode(piece, p, "png"));
-            if let Some(path) = crate::shotcfg::edit_file(crate::save_bitmap(piece, &app), temp) {
+            if let Some(path) = crate::shotcfg::edit_file(crate::save_bitmap(piece, &app, false), temp) {
                 crate::open_editor(&path);
             }
         }
@@ -113,6 +128,7 @@ pub(super) unsafe fn set_video(hw: HWND, video: bool) {
         }
         s.video = video;
         s.video_anim = Some(Instant::now());
+        text_tool::commit(s);
         s.tool = None;
         s.tool_anim = None;
         if s.mode == Mode::Full {
@@ -178,6 +194,7 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         SelAction::Tool(t) => {
             ST.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
+                    text_tool::commit(s);
                     let prev = s.tool;
                     s.tool = if prev == Some(t) { None } else { Some(t) };
                     s.tool_anim = Some((prev, Instant::now()));
@@ -212,13 +229,17 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             crate::set_opt(crate::Opt::RecNoSound, sound_on() as u32);
             InvalidateRect(hw, null(), 0);
         }
+        SelAction::Mic => {
+            crate::set_opt(crate::Opt::RecMic, !mic_on() as u32);
+            InvalidateRect(hw, null(), 0);
+        }
         SelAction::Record => record(hw),
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
         SelAction::Scroll => scroll::start(hw),
         SelAction::Pin => complete(hw, CompleteKind::Pin),
-        SelAction::Text => {
+        SelAction::Ocr => {
             let pixels = ST.with_borrow(|slot| slot.as_ref().and_then(|s| unsafe { selection_pixels(s) }));
             DestroyWindow(hw);
             if let Some((px, w, h)) = pixels {
@@ -234,7 +255,7 @@ pub(crate) unsafe fn text_notice(bar: HWND) {
 }
 
 
-fn transfer(from: &mut Vec<Stroke>, to: &mut Vec<Stroke>) -> bool {
+fn transfer(from: &mut Vec<ink::Mark>, to: &mut Vec<ink::Mark>) -> bool {
     let Some(stroke) = from.pop() else { return false };
     to.push(stroke);
     true
@@ -252,13 +273,20 @@ pub(super) unsafe fn history_step(hw: HWND, redo: bool) {
 
 #[test]
 fn redo_replays_strokes_in_original_order() {
-    let mut strokes = vec![Stroke::Pen(Vec::new()), Stroke::Rect((0,0), (20,10))];
+    let first = ink::Ink::default();
+    let second = ink::Ink { color: rgb(22, 126, 247), width: 5.0 };
+    let mut strokes = vec![
+        ink::Mark { stroke: Stroke::Pen(Vec::new()), ink: first },
+        ink::Mark { stroke: Stroke::Rect((0,0), (20,10)), ink: second },
+    ];
     let mut undone = Vec::new();
     assert!(transfer(&mut strokes, &mut undone));
     assert!(transfer(&mut strokes, &mut undone));
     assert!(transfer(&mut undone, &mut strokes));
-    assert!(matches!(strokes[0], Stroke::Pen(_)));
+    assert!(matches!(strokes[0].stroke, Stroke::Pen(_)));
+    assert_eq!(strokes[0].ink, first);
     assert!(transfer(&mut undone, &mut strokes));
-    assert!(matches!(strokes[1], Stroke::Rect(..)));
+    assert!(matches!(strokes[1].stroke, Stroke::Rect(..)));
+    assert_eq!(strokes[1].ink, second);
     assert!(!transfer(&mut undone, &mut strokes));
 }

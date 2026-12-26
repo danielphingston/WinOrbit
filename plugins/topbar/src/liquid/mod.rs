@@ -51,8 +51,18 @@ mod liquid_tests;
 /// Optional output path for saving the rendered surface frame (`--picture`).
 pub(crate) static PICTURE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
+/// Whether Liquid Glass requires the headless GPU renderer for the active style and glass config.
+pub(crate) fn needs_gpu(style_glass: bool, cfg_liquid: bool) -> bool {
+    style_glass && cfg_liquid
+}
+
+/// Whether Liquid Glass GPU rendering is currently active for the bar's style and config.
+pub(crate) fn enabled() -> bool {
+    needs_gpu(crate::style().glass(), winrust_common::style::glass_cfg().liquid)
+}
+
 pub(crate) use capture::{aside, forget, home, note, refresh};
-pub(crate) use gpu::{ready, stop, warm};
+pub(crate) use gpu::{ready, stop, sync_gpu, warm};
 pub(crate) use strip::repaint_strip;
 pub(crate) use surface::{base, finish, present};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};

@@ -88,16 +88,41 @@ unsafe fn draw_snap_icon(dc: HDC, x: i32, y: i32, size: i32, work: RECT, members
     }
 }
 
+/// Draws a disabled thumbnail-toolbar icon dimmed onto `dc` by blending it over a copy of `dc`'s pixels.
+pub(super) unsafe fn draw_dimmed_icon(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
+    if icon.is_null() || size <= 0 {
+        return;
+    }
+    let tmp = CreateCompatibleDC(dc);
+    if tmp.is_null() {
+        DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        return;
+    }
+    let bmp = CreateCompatibleBitmap(dc, size, size);
+    if !bmp.is_null() {
+        let old = SelectObject(tmp, bmp);
+        BitBlt(tmp, 0, 0, size, size, dc, x, y, SRCCOPY);
+        DrawIconEx(tmp, 0, 0, icon, size, size, 0, null_mut(), DI_NORMAL);
+        let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 100, AlphaFormat: 0 };
+        AlphaBlend(dc, x, y, size, size, tmp, 0, 0, size, size, blend);
+        SelectObject(tmp, old);
+        DeleteObject(bmp);
+    }
+    DeleteDC(tmp);
+}
+
 pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(host, &mut ps);
     let mut r: RECT = zeroed();
     GetClientRect(host, &mut r);
-    let Some(frame) = preview_material::Frame::new(host, dc, r, opt(Opt::PreviewGlass) != 0) else {
+    let Some(frame) = preview_material::Frame::new(host, dc, r, ps.rcPaint, opt(Opt::PreviewGlass) != 0) else {
         EndPaint(host, &ps);
         return;
     };
     let mem = frame.dc();
+    let paint = frame.paint();
+    let pad = card_paint_pad();
     fill(mem, r, pal().line, sc(18));
     fill(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(18));
     let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
@@ -105,10 +130,15 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
     SetBkMode(mem, TRANSPARENT as i32);
     if let Some(sy) = p.sep_y {
         let sep = RECT { left: sc(GAP) + sc(6), top: sy, right: r.right - sc(GAP) - sc(6), bottom: sy + 1 };
-        fill(mem, sep, pal().line, 0);
-        frame.opaque(sep, 0);
+        if rects_intersect(inflate_rect(sep, 1), paint) {
+            fill(mem, sep, pal().line, 0);
+            frame.opaque(sep, 0);
+        }
     }
     for (k, (card, c)) in p.cards.iter().zip(&p.rects).enumerate() {
+        if !rects_intersect(inflate_rect(*c, pad), paint) {
+            continue;
+        }
         let on = p.sel == Some(k);
         let inner = RECT { left: c.left + sc(2), top: c.top + sc(2), right: c.right - sc(2), bottom: c.bottom - sc(2) };
         if on {
@@ -124,14 +154,14 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                 let ic = p.icons.get(k).and_then(|v| v.first()).map_or(null_mut(), resolve_icon);
                 let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
                 DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
-                text(mem, &win_title(*w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
+                text_clipped(mem, &win_title(*w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, paint, pal().text, 0);
                 if on {
                     let hot = close_hot(host, c);
                     if hot {
                         fill(mem, x, 0x001C_2BC4, sc(4));
                         frame.opaque(x, sc(4));
                     }
-                    close_glyph(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
+                    close_glyph(mem, x, paint, if hot { 0x00FF_FFFF } else { pal().text });
                 }
                 let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media.get(k).copied().unwrap_or(false)), |thumb| thumb.destination);
                 let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
@@ -162,20 +192,25 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                             }
                             let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if playing => "\u{E769}", _ => "\u{E768}" };
                             let ink = if hot_btn && j == 1 { on_accent() } else { pal().text };
-                            text(mem, glyph, br, ink, DT_CENTER);
+                            text_clipped(mem, glyph, br, paint, ink, DT_CENTER);
                         }
                         SelectObject(mem, f);
                         DeleteObject(fg);
                     } else {
                         // the app's own thumbnail-toolbar buttons (#1813): its icons, as on the Windows taskbar
                         for (j, br) in tb_rects(c, tb.len()).into_iter().enumerate() {
-                            if p.media_hot == Some((k, j as u8)) {
+                            if p.media_hot == Some((k, j as u8)) && tb[j].interactive() && !tb[j].no_background() {
                                 fill(mem, br, mix(pal().hover, pal().text, 0.14), sc(6));
                             }
-                            let ic = tb[j].icon as HICON;
+                            let ic = tb[j].icon.handle();
                             let s = sc(16);
+                            let (ix, iy) = ((br.left + br.right - s) / 2, (br.top + br.bottom - s) / 2);
                             if !ic.is_null() {
-                                DrawIconEx(mem, (br.left + br.right - s) / 2, (br.top + br.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                                if tb[j].enabled() {
+                                    DrawIconEx(mem, ix, iy, ic, s, s, 0, null_mut(), DI_NORMAL);
+                                } else {
+                                    draw_dimmed_icon(mem, ix, iy, ic, s);
+                                }
                             }
                         }
                     }
@@ -185,14 +220,14 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                 let icon_sz = sc(14).max(10);
                 draw_snap_icon(mem, c.left + sc(8), c.top + (t - icon_sz) / 2, icon_sz, *work, members, if on { pal().accent } else { pal().dim });
                 let title = group_title(members);
-                text(mem, &title, RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
+                text_clipped(mem, &title, RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, paint, pal().text, 0);
                 if on {
                     let hot = close_hot(host, c);
                     if hot {
                         fill(mem, x, 0x001C_2BC4, sc(4));
                         frame.opaque(x, sc(4));
                     }
-                    close_glyph(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
+                    close_glyph(mem, x, paint, if hot { 0x00FF_FFFF } else { pal().text });
                 }
                 if let Some(canvas) = group_canvas(c, *work) {
                     let recess = mix(pal().bg, pal().line, 0.35);

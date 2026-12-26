@@ -28,6 +28,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     // No debounce here: a Win press right after the panel closed (or while it is still fading out) must open it. The bar is
     // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
     close();
+    DEACT.set((None, 0));
     crate::liquid::note("open: start");
     unsafe {
         HV.with_borrow_mut(|m| m.retain(|k, _| *k < 1_000_000)); // flyout keys are >= 1_000_000: no stale glow from the last panel
@@ -38,12 +39,14 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         SELALL.set(false);
         SCROLL.set(0);
         SCROLL_Y.set(0);
+        reset_start_wheel();
         SEL.set(0);
         CHOSEN.set(false);
         PASS.set(None);
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);
+        close_start_letters();
         OVER.set(None);
         if k == Kind::Cal {
             let t = display_now();
@@ -51,6 +54,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_TEXT.set(String::new());
+        REM_EVERY.set(crate::rem::Every::Once);
         quick_time::dismiss();
         REM_PAST.set(false);
         match k {
@@ -61,6 +65,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 NET_READY.set(false);
                 // drop any stale radio refusal from before this panel opened
                 crate::quick::take_radio_denied();
+                crate::quick::refresh();
             }
             Kind::Bt => {
                 BT_DEVS.set(Vec::new());
@@ -77,9 +82,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::take_radio_denied();
                 crate::quick::refresh();
             }
+            Kind::Volume => read_volume(),
             Kind::Cal => {
                 reset_notes();
-                crate::notif::refresh();
+                if cal_notifs_on() { crate::notif::opened(); }
                 crate::days::refresh();
             }
             Kind::Start => {
@@ -107,13 +113,13 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
-        let glass = crate::mac();
+        let glass = fly_glass(k);
         // with Windows' animation effects off the flyout is there opaque at its place at once
         let animate = !glass && winrust_common::motion::enabled();
         // Compute geometry and create the flyout in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI:
         // topbar is system-DPI-aware, so after a live display-scale change barmon::rect() is virtualized while
         // the flyout window itself runs in physical pixels at the new DPI.
-        let w7 = win7() && k == Kind::Start;
+        let w7 = crate::start_win7() && k == Kind::Start;
         let hw = at_main_bar(|mon, sys_mon| {
             let [ml, mt, mr, mb] = mon;
             let (sw, sh) = (mr - ml, mb - mt);
@@ -164,7 +170,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 for m in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */, WM_COPYDATA] {
                     ChangeWindowMessageFilterEx(hw, m, MSGFLT_ALLOW, null_mut());
                 }
-                START_HW.store(hw as isize, Relaxed);
+                START_HW.store(hw as isize, Release);
                 if catalog.is_none() {
                     drain_ready_icons(); // absorb icons pre-warmed at startup before the first paint
                     enqueue_missing_icons();
@@ -206,13 +212,16 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         if activate && !quiet {
             force_fg(hw);
+            if GetForegroundWindow() != hw {
+                unfocused_watch();
+            }
         }
         crate::liquid::note("open: focused");
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
-        if animate || glass {
-            SetTimer(hw, 3, 15, None);
+        if animate {
+            winrust_common::frames::next(hw, 3);
         }
     }
 }

@@ -10,7 +10,7 @@ mod tray_tests;
 
 pub(crate) use msg::window_pid;
 pub(crate) use proc::{tray_px, main_icon_bounds, overflow_icon_bounds};
-use proc::tray_proc;
+pub(crate) use proc::tray_proc;
 pub(crate) use order::{tray_click, bar_idx, drag_shown, windows_promoted, chevron_shown, tray_count, tray_slot, drag_overflow, over_idx, reset_shown, toggle_shown};
 #[cfg(test)]
 pub(crate) use order::TEST_SHOW_ALL;
@@ -18,8 +18,26 @@ pub(crate) use order::TEST_SHOW_ALL;
 thread_local! {
     pub(super) static SH_MSG: Cell<u32> = const { Cell::new(0) }; // "SHELLHOOK": window events for the shell (we are the shell hook window without explorer)
     static NOTIFY: Cell<HWND> = const { Cell::new(null_mut()) }; // the host's "TrayNotifyWnd" child, as in Explorer's taskbar
+    static HOST_RECT: Cell<Option<[i32; 4]>> = const { Cell::new(None) };
+    static NOTIFY_RECT: Cell<Option<[i32; 4]>> = const { Cell::new(None) };
+    static NOTIFY_SPAN: Cell<Option<(i32, i32, i32, bool)>> = const { Cell::new(None) }; // (apps.0, clock.1, bar_len, vertical)
     static WATCHED: Cell<u32> = const { Cell::new(0) }; // the explorer process watch_explorer waits on
     static HOST_WAIT: Cell<(u64, bool)> = const { Cell::new((0, false)) }; // host gone: give up waiting at (ms), explorer ready last tick
+}
+
+/// Records the tray span from the main bar's last paint so `sync_host` avoids recomputing `layout()` every second.
+pub(crate) fn note_notify_span(apps0: i32, clock1: i32, bar_len: i32, vertical: bool) {
+    NOTIFY_SPAN.set(Some((apps0, clock1, bar_len, vertical)));
+}
+
+/// Pure check: only re-raise `Shell_TrayWnd` when Explorer's taskbar is present and has jumped ahead of ours.
+pub(crate) fn host_needs_raise(explorer_up: bool, first_is_host: bool) -> bool {
+    explorer_up && !first_is_host
+}
+
+/// Pure check: skip `SetWindowPos` when the cached target rectangle has not changed.
+pub(crate) fn rect_changed(prev: Option<[i32; 4]>, cur: [i32; 4]) -> bool {
+    prev != Some(cur)
 }
 
 /// Our own Shell_TrayWnd (hidden, topmost, so apps find it before explorer's): apps register their tray icons here.
@@ -28,9 +46,11 @@ pub(super) unsafe fn create_host() {
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(tray_proc), hInstance: hi, lpszClassName: tc.as_ptr(), ..zeroed() }); // again after explorer_gone: fails, the class stays
     let host = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, tc.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), hi, null());
     HOST.set(host);
+    HOST_RECT.set(None);
+    NOTIFY_RECT.set(None);
     HOST_HWND.store(host as isize, Relaxed);
     // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (icon data).
-    for m in [WM_COPYDATA, SET_OVERLAY, THUMBBAR_ADD, THUMBBAR_UPDATE, DESKTOP_SWIPE, NOTIFY_STATE, SH_MSG.get()] {
+    for m in [WM_COPYDATA, SET_OVERLAY, progress::SET_VALUE, progress::SET_STATE, THUMBBAR_ADD, THUMBBAR_UPDATE, THUMBBAR_SET_IMAGELIST, DESKTOP_SWIPE, proc::NOTIFY_STATE, SH_MSG.get()] {
         ChangeWindowMessageFilterEx(host, m, MSGFLT_ALLOW, null_mut());
     }
     // ITaskbarList::HrInit reads the task band from this property of the first Shell_TrayWnd, which is ours: without it
@@ -78,6 +98,8 @@ pub(super) unsafe fn explorer_gone(bar: HWND) {
     }
     DestroyWindow(host); // and its TrayNotifyWnd child
     NOTIFY.set(null_mut());
+    HOST_RECT.set(None);
+    NOTIFY_RECT.set(None);
     if !winrust_common::settings::explorer_comes() {
         create_host();
         announce();
@@ -107,6 +129,7 @@ pub(super) unsafe fn host_back(bar: HWND) {
 
 /// Tears down our Shell_TrayWnd host while handing the shell back to Explorer (or on exit).
 pub(super) unsafe fn release_host(bar: HWND) {
+    soda_music::release();
     argus::release(bar); // its original parent must still exist
     KillTimer(bar, HOST_TIMER);
     WATCHED.set(0);
@@ -116,6 +139,8 @@ pub(super) unsafe fn release_host(bar: HWND) {
         DestroyWindow(host);
     }
     NOTIFY.set(null_mut());
+    HOST_RECT.set(None);
+    NOTIFY_RECT.set(None);
 }
 
 /// Restores our Shell_TrayWnd host after a failed or timed-out Explorer handoff.
@@ -146,22 +171,45 @@ pub(crate) unsafe fn sync_host() {
     }
     let (mut r, mut c) = (RECT::default(), RECT::default());
     if GetWindowRect(bar, &mut r) == 0 || GetClientRect(bar, &mut c) == 0 {
-        SetWindowPos(host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if host_needs_raise(EXPLORER_UP.load(Relaxed), FindWindowW(wide("Shell_TrayWnd").as_ptr(), null()) == host) {
+            SetWindowPos(host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         return;
     }
-    // explorer re-raises its own Shell_TrayWnd now and then; ours must stay in front so apps keep finding it first
-    SetWindowPos(host, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+    let bar_rc = [r.left, r.top, r.right, r.bottom];
+    let raise = host_needs_raise(EXPLORER_UP.load(Relaxed), FindWindowW(wide("Shell_TrayWnd").as_ptr(), null()) == host);
+    let moved = rect_changed(HOST_RECT.get(), bar_rc);
+    if raise || moved {
+        let zflags = if raise { SWP_NOACTIVATE } else { SWP_NOZORDER | SWP_NOACTIVATE };
+        SetWindowPos(host, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, zflags);
+        HOST_RECT.set(Some(bar_rc));
+    }
     if NOTIFY.get().is_null() {
         let (hi, class) = (GetModuleHandleW(null()), wide("TrayNotifyWnd"));
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: hi, lpszClassName: class.as_ptr(), ..zeroed() });
         NOTIFY.set(CreateWindowExW(0, class.as_ptr(), null(), WS_CHILD, 0, 0, 0, 0, host, null_mut(), hi, null()));
+        NOTIFY_RECT.set(None);
         if NOTIFY.get().is_null() {
             return;
         }
     }
-    let l = layout(if vert() { c.bottom } else { c.right });
-    let n = notify_rect((argus::tray_start(l.apps.0, l.sys.0), l.clock.1), c, vert());
-    SetWindowPos(NOTIFY.get(), null_mut(), n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    let is_vert = vert();
+    let bar_len = if is_vert { c.bottom } else { c.right };
+    let span = match NOTIFY_SPAN.get() {
+        Some((apps0, clock1, len, v)) if len == bar_len && v == is_vert => (apps0, clock1),
+        _ => {
+            let l = layout(bar_len);
+            let s = (argus::tray_start(l.apps.0, l.sys.0), l.clock.1);
+            NOTIFY_SPAN.set(Some((s.0, s.1, bar_len, is_vert)));
+            s
+        }
+    };
+    let n = notify_rect(span, c, is_vert);
+    let n_rc = [n.left, n.top, n.right, n.bottom];
+    if rect_changed(NOTIFY_RECT.get(), n_rc) {
+        SetWindowPos(NOTIFY.get(), null_mut(), n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        NOTIFY_RECT.set(Some(n_rc));
+    }
 }
 
 /// First top-level window of the class that is not our own tray host (explorer's real taskbar).

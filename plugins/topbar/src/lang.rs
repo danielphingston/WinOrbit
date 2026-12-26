@@ -8,14 +8,15 @@ mod layouts;
 mod menu;
 mod worker;
 
-pub(crate) use layouts::{layouts, layout_names, LANG_TRY, OWN_SWITCH};
+pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, LANG_TRY, OWN_SWITCH, takes_win_space};
 #[cfg(test)]
 use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, one_service_each};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
 use menu::row_to_mark;
-pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, LANG_LABEL, SIG, LANG_FAST_MS};
+pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, LANG_LABEL, SIG, LANG_IDLE_MS};
 #[cfg(test)]
+use worker::LANG_FAST_MS;
 #[cfg(test)]
 use worker::{is_chinese, poll_ms};
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod tests {
         assert!(hkl(0x0804_0804) && hkl(0x0404_0404) && !hkl(0x0409_0409) && !hkl(0x0411_0411));
         assert_eq!(super::poll_ms(true, false), super::LANG_FAST_MS);
         assert_eq!(super::poll_ms(false, true), super::LANG_FAST_MS);
+        assert_eq!(super::poll_ms(false, false), super::LANG_IDLE_MS);
         assert!(super::poll_ms(false, false) > super::LANG_FAST_MS);
     }
 
@@ -110,6 +112,15 @@ fn win_space_is_ours_only_without_services_sharing_a_layout() {
     assert!(one_service_each(&[0x409, 0x809, 0x411], services), "plain keyboards and one Japanese IME");
     assert!(!one_service_each(&[0x409, 0x804], services), "two Chinese IMEs share a layout: Explorer's switcher");
     assert!(one_service_each(&[], services));
+}
+
+#[test]
+fn win_space_is_left_to_other_programs_with_one_input_method() {
+    for (system, own_front, own_switch) in [(false, false, false), (false, true, true), (true, true, false), (true, false, true)] {
+        assert!(!takes_win_space(false, system, own_front, own_switch), "nothing to switch to: PowerToys may use the key");
+        assert!(takes_win_space(true, system, own_front, own_switch), "two input methods: the bar switches");
+    }
+    assert!(!takes_win_space(true, true, false, false), "Explorer's own switcher does it");
 }
 
 #[test]

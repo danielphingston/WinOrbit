@@ -103,6 +103,11 @@ fn rev_bits(mut c: u32, n: u32) -> u32 {
 mod deflate;
 mod huffman;
 mod inflate;
+mod made;
+pub use made::Made;
+mod names;
+mod pick;
+pub use pick::size_of;
 mod read;
 mod write;
 #[cfg(test)]
@@ -110,11 +115,20 @@ use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
 pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
+pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
-use write::{set_mtime};
-#[cfg(test)]
-use read::{CP437_HIGH, decode_name};
+use names::{CP437_HIGH, decode_name};
+
+/// Path relative to the ZIP root and whether it was stored without a './' prefix.
+fn entry_path(name: &str) -> (&str, bool) {
+    let plain = name.trim_start_matches('/');
+    let mut path = plain;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.trim_start_matches('/');
+    }
+    (path, path == plain)
+}
 
 /// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
 fn plain_name(name: &str) -> String {
@@ -343,6 +357,73 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_after_other_data_opens() {
+        let d = tmp("sfx");
+        fs::write(d.join("a.txt"), sample(5000, 23)).unwrap();
+        for limit in [u32::MAX as u64, 100] { // 100: with a ZIP64 directory
+            let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap()).with_limit(limit);
+            w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+            w.finish().unwrap();
+            fs::write(d.join("sfx.zip"), [noise(3000), fs::read(d.join("o.zip")).unwrap()].concat()).unwrap();
+            assert_eq!(list_dir(&d.join("sfx.zip"), "").unwrap().len(), 1, "limit {limit}");
+            let out = d.join(format!("back{limit}"));
+            extract(&d.join("sfx.zip"), &out, |_| {}, |_| true).unwrap();
+            assert_eq!(fs::read(d.join("a.txt")).unwrap(), fs::read(out.join("a.txt")).unwrap(), "limit {limit}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn streamed_entry_cd_matches_local_header() {
+        let d = tmp("stream_cd");
+        let small = sample(4_000, 40);
+        let streamed = sample(12_000, 41);
+        fs::write(d.join("small.txt"), &small).unwrap();
+        fs::write(d.join("streamed.txt"), &streamed).unwrap();
+        let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
+        w.add_dir("dir", (0, 0x21)).unwrap();
+        w.add_prepared(prepare("dir/small.txt".into(), &d.join("small.txt")).unwrap()).unwrap();
+        w.add_stream("dir/streamed.txt".into(), &d.join("streamed.txt"), |_| true).unwrap();
+        w.finish().unwrap();
+
+        // strict third-party extraction checks local vs central directory flags and version (#2863)
+        let mut z = zip::ZipArchive::new(fs::File::open(d.join("o.zip")).unwrap()).unwrap();
+        z.validate_header_consistency().unwrap();
+        z.extract(d.join("third")).unwrap();
+        assert_eq!(fs::read(d.join("third/dir/small.txt")).unwrap(), small);
+        assert_eq!(fs::read(d.join("third/dir/streamed.txt")).unwrap(), streamed);
+
+        // verify central directory version_needed and data descriptor flag directly
+        let raw = fs::read(d.join("o.zip")).unwrap();
+        let eocd = raw.windows(4).rposition(|w| w == 0x0605_4b50u32.to_le_bytes()).unwrap();
+        let cd_start = u32::from_le_bytes(raw[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+        let cd_count = u16::from_le_bytes(raw[eocd + 10..eocd + 12].try_into().unwrap()) as usize;
+        let mut pos = cd_start;
+        let mut seen = Vec::new();
+        for _ in 0..cd_count {
+            assert_eq!(&raw[pos..pos + 4], &0x0201_4b50u32.to_le_bytes());
+            let ver = u16::from_le_bytes([raw[pos + 6], raw[pos + 7]]);
+            let flags = u16::from_le_bytes([raw[pos + 8], raw[pos + 9]]);
+            let nl = u16::from_le_bytes([raw[pos + 28], raw[pos + 29]]) as usize;
+            let el = u16::from_le_bytes([raw[pos + 30], raw[pos + 31]]) as usize;
+            let cl = u16::from_le_bytes([raw[pos + 32], raw[pos + 33]]) as usize;
+            let name = std::str::from_utf8(&raw[pos + 46..pos + 46 + nl]).unwrap().to_string();
+            seen.push((name, ver, flags));
+            pos += 46 + nl + el + cl;
+        }
+        assert_eq!(seen, vec![
+            ("dir/".to_string(), 20, 0x0800),
+            ("dir/small.txt".to_string(), 20, 0x0800),
+            ("dir/streamed.txt".to_string(), 45, 0x0808),
+        ]);
+
+        extract(&d.join("o.zip"), &d.join("back"), |_| {}, |_| true).unwrap();
+        assert_eq!(fs::read(d.join("back/dir/small.txt")).unwrap(), small);
+        assert_eq!(fs::read(d.join("back/dir/streamed.txt")).unwrap(), streamed);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn times_survive_a_round_trip() {
         let d = tmp("time");
         fs::create_dir(d.join("sub")).unwrap();
@@ -371,11 +452,19 @@ mod tests {
     fn unflagged_gbk_names_on_chinese_windows() {
         let gbk = b"\xd7\xee\xd0\xc2\xb0\xe6.txt";
         assert_eq!(decode_name(gbk, 0, 936), "\u{6700}\u{65b0}\u{7248}.txt");
-        assert_eq!(decode_name(gbk, 0, 1252), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
+        assert_eq!(decode_name(gbk, 0, 437), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
         assert_eq!(decode_name(b"caf\x82.txt", 0, 936), "caf\u{e9}.txt");
         assert_eq!(decode_name("\u{6700}\u{65b0}\u{7248}.txt".as_bytes(), 0x800, 936), "\u{6700}\u{65b0}\u{7248}.txt");
         assert_eq!(decode_name("\u{e9}.txt".as_bytes(), 0, 936), "\u{e9}.txt");
         assert_eq!(decode_name(b"caf\x82.txt", 0x800, 936), "caf\u{fffd}.txt");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unflagged_names_in_the_system_oem_code_page() {
+        assert_eq!(decode_name(b"\x8f\xe0\xa8\xa2\xa5\xe2.txt", 0, 866), "Привет.txt");
+        assert_eq!(decode_name(b"\xb7 table.txt", 0, 850), "À table.txt");
+        assert_eq!(decode_name("Привет.txt".as_bytes(), 0, 866), "Привет.txt");
     }
 
     #[test]
@@ -414,6 +503,46 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].name.as_str(), rows[0].dir, rows[0].time), ("café", true, (2, 0x21)));
         assert_eq!(list_dir(&z, "root/café").unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn dot_zip(tag: &str, files: &[(&str, &str)]) -> (PathBuf, PathBuf) {
+        let d = tmp(tag);
+        let z = d.join("o.zip");
+        let mut w = Writer::new(fs::File::create(&z).unwrap());
+        w.add_dir(".", (0, 0x21)).unwrap();
+        for &(name, data) in files {
+            fs::write(d.join("x"), data).unwrap();
+            w.add_prepared(prepare(name.into(), &d.join("x")).unwrap()).unwrap();
+        }
+        w.finish().unwrap();
+        (d, z)
+    }
+
+    #[test]
+    fn browses_and_selects_entries_with_a_dot_prefix() {
+        let (d, z) = dot_zip("dot_prefix", &[("./.hidden", "-"), (r".\./dir/file.txt", "abc")]);
+        let names = |inner| list_dir(&z, inner).unwrap().into_iter().map(|i| i.name).collect::<Vec<_>>();
+        assert_eq!(names(""), [".hidden", "dir"]);
+        assert_eq!(names("dir"), ["file.txt"]);
+        let pick = ["dir/file.txt".to_string()];
+        assert_eq!(size_of(&z, &pick), 3);
+        extract_some(&z, &pick, &d.join("out")).unwrap();
+        assert_eq!(fs::read(d.join("out/file.txt")).unwrap(), b"abc");
+        assert!(!d.join("out/.hidden").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_dot_prefix_does_not_shadow_the_exact_file() {
+        let (d, z) = dot_zip("dot_alias", &[("./a", "-"), ("a", "AA"), ("b", "BBB"), ("./b", "-")]);
+        let rows = list_dir(&z, "").unwrap();
+        assert_eq!(rows.iter().map(|r| r.size).collect::<Vec<_>>(), [2, 3]);
+        let pick = ["a".to_string(), "b".to_string()];
+        assert_eq!(size_of(&z, &pick), 5);
+        extract_some(&z, &pick, &d.join("out")).unwrap();
+        assert_eq!(fs::read(d.join("out/a")).unwrap(), b"AA");
+        assert_eq!(fs::read(d.join("out/b")).unwrap(), b"BBB");
         let _ = fs::remove_dir_all(&d);
     }
 

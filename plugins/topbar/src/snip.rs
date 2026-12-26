@@ -11,7 +11,7 @@ pub(crate) fn external_capture_running() -> bool {
 }
 
 fn is_external_capture_exe(name: &str) -> bool {
-    ["ShareX.exe", "Greenshot.exe", "Snipaste.exe", "PicPick.exe"].iter().any(|exe| name.eq_ignore_ascii_case(exe))
+    ["ShareX.exe", "Greenshot.exe", "Snipaste.exe", "PicPick.exe", "Snipit.exe"].iter().any(|exe| name.eq_ignore_ascii_case(exe))
 }
 
 fn session_of(pid: u32) -> Option<u32> {
@@ -19,8 +19,44 @@ fn session_of(pid: u32) -> Option<u32> {
     (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
 }
 
+fn exe_utf16_matches(raw: &[u16], matches: &impl Fn(&str) -> bool) -> bool {
+    let n = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+    let mut stack = [0u8; 64];
+    if n <= stack.len() && raw[..n].iter().all(|&c| c < 128) {
+        for (dst, &src) in stack[..n].iter_mut().zip(&raw[..n]) {
+            *dst = src as u8;
+        }
+        if let Ok(s) = std::str::from_utf8(&stack[..n]) {
+            return matches(s);
+        }
+    }
+    matches(&String::from_utf16_lossy(&raw[..n]))
+}
+
 fn matching_process_in_session(session: u32, matches: impl Fn(&str) -> bool) -> bool {
-    winrust_common::proc::list().into_iter().any(|(pid, name)| matches(&name) && session_of(pid) == Some(session))
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+    };
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut e) != 0;
+        let mut found = false;
+        while ok {
+            if exe_utf16_matches(&e.szExeFile, &matches) && session_of(e.th32ProcessID) == Some(session) {
+                found = true;
+                break;
+            }
+            ok = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+        found
+    }
 }
 
 /// The low-level keyboard hook must not enumerate processes on a key press.
@@ -28,8 +64,12 @@ pub(crate) fn watch_external_capture() {
     std::thread::spawn(|| {
         let Some(session) = session_of(std::process::id()) else { return };
         loop {
-            EXTERNAL_CAPTURE.store(matching_process_in_session(session, is_external_capture_exe), Relaxed);
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            if crate::opt(crate::Opt::NoSnip) != 0 {
+                EXTERNAL_CAPTURE.store(false, Relaxed);
+            } else {
+                EXTERNAL_CAPTURE.store(matching_process_in_session(session, is_external_capture_exe), Relaxed);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(10));
         }
     });
 }
@@ -199,6 +239,15 @@ mod tests {
         assert!(is_external_capture_exe("Greenshot.exe"));
         assert!(!is_external_capture_exe("ShareX-helper.exe"));
         assert!(!is_external_capture_exe("SnippingTool.exe"));
+    }
+
+    #[test]
+    fn snipit_is_a_recognized_capture_tool() {
+        // #1925: Snipit sets itself up to own Print Screen; until the bar recognises its exe the bar's
+        // intercept takes the key first and Snipit never sees it. Matched exactly, like the others.
+        assert!(is_external_capture_exe("Snipit.exe"));
+        assert!(is_external_capture_exe("snipit.EXE"));
+        assert!(!is_external_capture_exe("Snipit-helper.exe"));
     }
 
     #[test]

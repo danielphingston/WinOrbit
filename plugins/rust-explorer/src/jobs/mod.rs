@@ -1,5 +1,5 @@
 //! Background file jobs, faster than the shell's: copying (several files at once on SSDs, unbuffered I/O for big files),
-//! ZIP packing (files compressed on all cores, by our own deflate) and unpacking ZIP / 7z. Progress shows in the status line (`status_text`),
+//! ZIP packing (files compressed on all cores, by our own deflate) and unpacking ZIP / 7z / TAR / RAR. Progress shows in the status line (`status_text`),
 //! the end comes to the window as WM_JOB.
 use std::{
     path::Path,
@@ -108,14 +108,14 @@ pub fn status_text() -> Option<String> {
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", ja: "{} 個中 {}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
+        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
     }
     if p.is_paused() {
-        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
+        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
     }
     Some(s + "\u{2026}")
 }
@@ -129,6 +129,13 @@ pub fn busy() -> bool {
 fn background_io() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
+/// Takes a job thread out of background mode again. For a job that is one call into the shell: on a busy PC a background
+/// thread gets next to no CPU, and the dialog of a one-file delete stayed open long after the file was gone.
+fn foreground_io() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
 }
 
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
@@ -238,10 +245,11 @@ pub fn toggle_pause() -> bool {
 mod archive;
 mod copy;
 mod delete;
+mod tar_rar;
 mod under;
 mod volume;
 mod walk;
-pub use archive::{zip, is_archive, extract, extract_names};
+pub use archive::{zip, is_archive, extract, extract_names, take_out};
 #[cfg(test)]
 use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
@@ -255,11 +263,11 @@ use under::Under;
 pub use volume::{copy};
 pub(crate) use volume::{clear_seek_cache, seek_penalty, long_path};
 #[cfg(test)]
-use volume::{BIG, SEEK_CACHE, copy_file, drive_slot};
-pub use walk::{free_name, can_fast_copy, clashes, writable, same_volume};
+use volume::{BIG, SEEK_CACHE, copy_file, copy_product, drive_slot};
+pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};
 pub(crate) use walk::{JobDone, is_itself};
 #[cfg(test)]
-use walk::{outermost, path_inside, walk};
+use walk::{JobProduct, job_done, outermost, path_inside, walk, walk_in};
 
 #[cfg(test)]
 mod tests {
@@ -278,6 +286,19 @@ mod tests {
         fs::write(root.join("src/one.txt"), "hello").unwrap();
         fs::write(root.join("src/a/two.bin"), vec![7u8; 300_000]).unwrap();
         fs::write(root.join("src/a/b/empty"), "").unwrap();
+    }
+
+    #[test]
+    fn a_job_thread_can_leave_background_mode() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        // Windows refuses to enter background mode twice, so that call tells which mode the thread is in
+        let enters = || unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } != 0;
+        std::thread::spawn(move || {
+            background_io();
+            assert!(!enters(), "the thread is in background mode");
+            foreground_io();
+            assert!(enters(), "the thread has left background mode");
+        }).join().unwrap();
     }
 
     #[test]
@@ -406,7 +427,7 @@ mod tests {
         assert!(can_fast_copy(std::slice::from_ref(&src), &other), "sibling folder remains allowed");
 
         let err = copy_now(std::slice::from_ref(&src), &alias.join("sub"), true, &Progress::new(String::new())).unwrap_err();
-        assert!(!err.1, "move refused before modifying anything");
+        assert!(!err.invalidate_undo, "move refused before modifying anything");
         assert_eq!(fs::read_to_string(src.join("keep.txt")).unwrap(), "safe");
 
         let _ = fs::remove_dir(&alias);
@@ -423,6 +444,40 @@ mod tests {
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
         fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap();
         assert!(changed_since_copy(&a, &b));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_edit_within_two_seconds_counts_as_changed() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let d = tmp("near");
+        let (a, b) = (d.join("a"), d.join("b"));
+        let set = |p: &std::path::Path, t| fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+        let t = UNIX_EPOCH + Duration::from_secs(1_700_000_000); // an even second: FAT's rounding
+        for (text, off, changed) in [("old", 0, false), ("old", 2, false), ("NEW", 0, true), ("NEW", 1, true), ("NEW", 2, true)] {
+            fs::write(&a, text).unwrap();
+            fs::write(&b, "old").unwrap();
+            set(&a, t + Duration::from_secs(off));
+            set(&b, t);
+            assert_eq!(changed_since_copy(&a, &b), changed, "{text} {off}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn zip_keeps_an_archive_it_did_not_make() {
+        let d = tmp("zipown");
+        let (src, z) = (d.join("n.txt"), d.join("n.zip"));
+        fs::write(&src, "text").unwrap();
+        fs::write(&z, "other").unwrap();
+        assert!(zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).is_err());
+        assert!(zip_now(&[d.join("gone")], &z, &Progress::new(String::new())).is_err());
+        assert_eq!(fs::read_to_string(&z).unwrap(), "other");
+        fs::remove_file(&z).unwrap();
+        let p = Progress::new(String::new());
+        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(zip_now(std::slice::from_ref(&src), &z, &p).is_err());
+        assert!(!z.exists(), "a cancelled job leaves no empty archive");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -690,7 +745,7 @@ mod tests {
         let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(d.join("src").join("a").join("link")).arg(d.join("elsewhere")).output().unwrap().status.success();
         assert!(ok, "mklink /J");
         let failed = copy_now(&[d.join("src")], &d.join("dst"), true, &Progress::new(String::new())).unwrap_err();
-        assert!(failed.1, "a partial copy must invalidate older undo entries");
+        assert!(failed.invalidate_undo, "a partial copy must invalidate older undo entries");
         assert!(d.join("src/one.txt").is_file() && d.join("dst/src/one.txt").is_file());
         let _ = fs::remove_dir(d.join("src/a/link"));
         let _ = fs::remove_dir_all(&d);
@@ -889,7 +944,7 @@ mod tests {
         assert!(same_volume(Path::new(r"C:\a"), Path::new(r"c:\b\c")));
         assert!(!same_volume(Path::new(r"C:\a"), Path::new(r"D:\a")));
         assert_eq!(zip_name(Path::new(r"a\b\c.txt")), "a/b/c.txt");
-        assert!(is_archive(Path::new("x.ZIP")) && is_archive(Path::new("y.7z")) && !is_archive(Path::new("z.rar")));
+        assert!(is_archive(Path::new("x.ZIP")) && is_archive(Path::new("y.7z")) && !is_archive(Path::new("z.txt")));
     }
 
     #[test]
@@ -950,5 +1005,213 @@ mod tests {
         assert_eq!(fs::read_dir(&src).unwrap().count(), 1, "every other source was removed");
         assert!(dst.join("f0.txt").is_file() && dst.join("f39/in/a.txt").is_file());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_move_after_a_locked_source_reports_the_error_and_records_no_undo() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("movecancel-locked-a");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+        fs::write(&a, "alpha").unwrap();
+        fs::write(&b, "beta").unwrap();
+        copy_now(&[a.clone(), b.clone()], &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        walk(&a, "a.txt".into(), &mut entries).unwrap();
+        walk(&b, "b.txt".into(), &mut entries).unwrap();
+        let tops = vec![(a.clone(), dst.join("a.txt")), (b.clone(), dst.join("b.txt"))];
+        // Read + write sharing without FILE_SHARE_DELETE: copied fine, cannot be removed.
+        let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&a).unwrap();
+        let mut calls = 0;
+        let err = finish_move_with(&tops, &entries, &Progress::new(String::new()), || { calls += 1; calls == 1 }).unwrap_err();
+        drop(lock);
+        assert!(err.moved.is_empty(), "a locked source that was not removed must not be recorded in Undo");
+        assert!(err.message.contains("a.txt"), "{}", err.message);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(dst.join("a.txt")).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "beta");
+        assert!(!dst.join("b.txt").exists(), "cancelled item B must be rolled back at the destination");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_move_after_clean_and_locked_items_keeps_only_the_clean_item_in_undo() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("movecancel-mixed");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let (one, two, three) = (src.join("one.txt"), src.join("two.txt"), src.join("three.txt"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "2").unwrap();
+        fs::write(&three, "3").unwrap();
+        copy_now(&[one.clone(), two.clone(), three.clone()], &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        for (p, name) in [(&one, "one.txt"), (&two, "two.txt"), (&three, "three.txt")] {
+            walk(p, name.into(), &mut entries).unwrap();
+        }
+        let tops = vec![
+            (one.clone(), dst.join("one.txt")),
+            (two.clone(), dst.join("two.txt")),
+            (three.clone(), dst.join("three.txt")),
+        ];
+        let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&two).unwrap();
+        let mut calls = 0;
+        let err = finish_move_with(&tops, &entries, &Progress::new(String::new()), || { calls += 1; calls <= 2 }).unwrap_err();
+        drop(lock);
+        assert!(err.message.contains("two.txt"), "{}", err.message);
+        assert_eq!(err.moved, vec![(one.clone(), dst.join("one.txt"))]);
+        assert!(!one.exists() && fs::read_to_string(dst.join("one.txt")).unwrap() == "1");
+        assert_eq!(fs::read_to_string(&two).unwrap(), "2");
+        assert_eq!(fs::read_to_string(dst.join("two.txt")).unwrap(), "2");
+        assert_eq!(fs::read_to_string(&three).unwrap(), "3");
+        assert!(!dst.join("three.txt").exists(), "cancelled item 3 must be rolled back");
+        crate::undo::move_back_for_test(&err.moved).unwrap();
+        assert_eq!(fs::read_to_string(&one).unwrap(), "1");
+        assert!(!dst.join("one.txt").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_move_after_a_late_file_in_a_directory_keeps_only_moved_items() {
+        let d = tmp("movecancel-dirlate");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        let (dir1, dir2, dir3) = (src.join("dir1"), src.join("dir2"), src.join("dir3"));
+        for (dir, file, text) in [(&dir1, "a.txt", "a"), (&dir2, "b.txt", "b"), (&dir3, "c.txt", "c")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(file), text).unwrap();
+        }
+        fs::create_dir_all(&dst).unwrap();
+        copy_now(&[dir1.clone(), dir2.clone(), dir3.clone()], &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        for (dir, name) in [(&dir1, "dir1"), (&dir2, "dir2"), (&dir3, "dir3")] {
+            walk(dir, name.into(), &mut entries).unwrap();
+        }
+        fs::write(dir2.join("late.txt"), "late").unwrap();
+        let tops = vec![
+            (dir1.clone(), dst.join("dir1")),
+            (dir2.clone(), dst.join("dir2")),
+            (dir3.clone(), dst.join("dir3")),
+        ];
+        let mut calls = 0;
+        let err = finish_move_with(&tops, &entries, &Progress::new(String::new()), || { calls += 1; calls <= 2 }).unwrap_err();
+        assert!(err.message.contains("dir2"), "{}", err.message);
+        assert_eq!(err.moved, vec![(dir1.clone(), dst.join("dir1"))]);
+        assert!(!dir1.exists() && fs::read_to_string(dst.join("dir1/a.txt")).unwrap() == "a");
+        assert_eq!(fs::read_to_string(dir2.join("late.txt")).unwrap(), "late");
+        assert_eq!(fs::read_to_string(dst.join("dir2/b.txt")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(dir3.join("c.txt")).unwrap(), "c");
+        assert!(!dst.join("dir3").exists(), "cancelled dir3 must be rolled back");
+        crate::undo::move_back_for_test(&err.moved).unwrap();
+        assert_eq!(fs::read_to_string(dir1.join("a.txt")).unwrap(), "a");
+        assert!(!dst.join("dir1").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn partial_move_error_sets_undo_barrier_keeps_moved_items_and_preserves_cut_clipboard() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use crate::undo::UndoAction;
+        let d = tmp("movepartial-job");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let (one, two) = (src.join("one.txt"), src.join("two.txt"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "2").unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&two).unwrap();
+        let res = copy_now(&[one.clone(), two.clone()], &dst, true, &Progress::new(String::new()));
+        let product = copy_product(res, Some(42));
+        assert!(matches!(&product, Ok(JobProduct::Partial(UndoAction::Move(pairs), msg, true)) if *pairs == vec![(one.clone(), dst.join("one.txt"))] && msg.contains("two.txt")));
+        let done = job_done(product);
+        assert!(done.invalidate_undo, "failed cleanup must place an undo barrier before the partial move");
+        assert!(done.cut.is_none(), "cut clipboard must not be cleared on partial move failure");
+        assert!(done.err.as_deref().is_some_and(|m| m.contains("two.txt")));
+        let Some(UndoAction::Move(pairs)) = done.undo else { panic!("expected partial move undo") };
+        assert_eq!(pairs, vec![(one.clone(), dst.join("one.txt"))]);
+        // Only the locked file fails: no UndoAction is recorded, barrier is set, error is reported.
+        let dst2 = d.join("dst2");
+        fs::create_dir_all(&dst2).unwrap();
+        let done_none = job_done(copy_product(copy_now(std::slice::from_ref(&two), &dst2, true, &Progress::new(String::new())), Some(42)));
+        drop(lock);
+        assert!(done_none.invalidate_undo && done_none.undo.is_none() && done_none.cut.is_none());
+        assert!(done_none.err.as_deref().is_some_and(|m| m.contains("two.txt")));
+        crate::undo::move_back_for_test(&pairs).unwrap();
+        assert_eq!(fs::read_to_string(&one).unwrap(), "1");
+        assert!(!dst.join("one.txt").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn walk_copy_and_zip_skip_broken_directory_junctions() {
+        struct Guard(PathBuf, PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir(&self.0);
+                let _ = fs::remove_dir_all(&self.1);
+            }
+        }
+        let d = tmp("broken-junction");
+        let (src, dst, missing) = (d.join("src"), d.join("dst"), d.join("gone-target"));
+        let link = src.join("broken-link");
+        let _guard = Guard(link.clone(), d.clone());
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::create_dir_all(&missing).unwrap();
+        fs::write(src.join("keep.txt"), "ok").unwrap();
+        let ok = std::process::Command::new("cmd")
+            .creation_flags(0x0800_0000)
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&missing)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "mklink /J");
+        fs::remove_dir(&missing).unwrap();
+        assert!(fs::metadata(&link).is_err(), "junction target must be missing");
+        assert!(is_folder_link(&link), "broken junction is still a directory reparse point");
+
+        let mut entries = vec![];
+        walk(&src, PathBuf::from("src"), &mut entries).unwrap();
+        assert!(entries.iter().all(|(p, _, _)| p != &link), "walk must skip broken junction: {entries:?}");
+        assert_eq!(entries.iter().filter(|e| e.2.is_some()).count(), 1);
+
+        let mut direct = vec![];
+        walk_in(&link, PathBuf::from("broken-link"), &mut direct, None, false).unwrap();
+        assert!(direct.is_empty(), "direct walk(links=false) must skip broken junction: {direct:?}");
+
+        let mut for_delete = vec![];
+        walk_in(&link, PathBuf::from("broken-link"), &mut for_delete, None, true).unwrap();
+        assert_eq!(for_delete, vec![(link.clone(), PathBuf::from("broken-link"), None)]);
+
+        copy_now(std::slice::from_ref(&src), &dst, false, &Progress::new(String::new())).unwrap();
+        assert_eq!(fs::read_to_string(dst.join("src/keep.txt")).unwrap(), "ok");
+        assert!(fs::symlink_metadata(dst.join("src/broken-link")).is_err());
+
+        let z = d.join("out.zip");
+        zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).unwrap();
+        extract_one(&z, &d.join("unpacked")).unwrap();
+        assert_eq!(fs::read_to_string(d.join("unpacked/src/keep.txt")).unwrap(), "ok");
+        assert!(fs::symlink_metadata(d.join("unpacked/src/broken-link")).is_err());
+    }
+
+    #[test]
+    fn duplicate_filenames_in_the_same_batch_are_a_clash() {
+        let (a, b, c, dst) = (tmp("dupclash-a"), tmp("dupclash-b"), tmp("dupclash-c"), tmp("dupclash-dst"));
+        fs::write(a.join("notes.txt"), "a").unwrap();
+        fs::write(b.join("notes.txt"), "b").unwrap();
+        fs::write(c.join("NOTES.TXT"), "c").unwrap();
+        fs::write(a.join("ä.txt"), "a").unwrap();
+        fs::write(b.join("Ä.txt"), "b").unwrap();
+        fs::write(b.join("other.txt"), "b").unwrap();
+        assert!(clashes(&[a.join("notes.txt"), b.join("notes.txt")], &dst), "same case duplicate");
+        assert!(clashes(&[a.join("notes.txt"), c.join("NOTES.TXT")], &dst), "different case duplicate");
+        assert!(clashes(&[a.join("ä.txt"), b.join("Ä.txt")], &dst), "Unicode case duplicate");
+        assert!(!clashes(&[a.join("notes.txt"), b.join("other.txt")], &dst), "distinct names into empty folder");
+        let _ = (fs::remove_dir_all(&a), fs::remove_dir_all(&b), fs::remove_dir_all(&c), fs::remove_dir_all(&dst));
     }
 }

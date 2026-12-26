@@ -1,5 +1,5 @@
 use super::*;
-use super::winfilter::{hidden_app_score, too_small, visible_listable, WinFacts};
+use super::winfilter::{hidden_app_score, is_tray_main_window, is_vcl_proxy_window, too_small, visible_listable, WinFacts};
 
 pub(crate) unsafe fn exe_of(h: HWND) -> String {
     let mut pid = 0u32;
@@ -52,6 +52,13 @@ unsafe fn window_title(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.min(buf.len())])
 }
 
+/// Whether `owner` is VCL's hidden `TApplication` window: Delphi/C++Builder forms are owned by that visible,
+/// zero-height `WS_EX_APPWINDOW` proxy, so the forms themselves must stand for the app on the bar (`TFormMain`
+/// has a real frame and rect). The proxy class is rejected as a helper in `winfilter::is_helper_window`.
+unsafe fn owner_is_vcl_proxy(owner: HWND) -> bool {
+    !owner.is_null() && is_vcl_proxy_window(&window_class(owner), GetWindowLongW(owner, GWL_EXSTYLE) as u32)
+}
+
 pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
     if IsWindowVisible(h) == 0 {
         return 1;
@@ -62,13 +69,15 @@ pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
     let class = window_class(h);
     let title_len = GetWindowTextLengthW(h);
     let title = if title_len > 0 { window_title(h) } else { String::new() };
+    let owner = GetWindow(h, GW_OWNER);
     let facts = WinFacts {
         class: &class,
         title: &title,
         has_title: title_len > 0,
         ex,
         style: GetWindowLongW(h, GWL_STYLE) as u32,
-        owned: !GetWindow(h, GW_OWNER).is_null(),
+        owned: !owner.is_null(),
+        owner_vcl_proxy: owner_is_vcl_proxy(owner),
         cloaked: cloaked != 0,
         skipped: SKIP.with_borrow(|s| s.contains(&h)),
         iconic: IsIconic(h) != 0,
@@ -98,13 +107,13 @@ pub(crate) unsafe fn app_has_tray_icon(exe: &str, pid: u32) -> bool {
     TAPPS.with_borrow(|t| t.iter().any(|x| !x.hwnd.is_null() && (x.pid == pid || x.key.eq_ignore_ascii_case(name))))
 }
 
-/// A hidden top-level main window of `exe` that can stand for the app. `collect` only lists visible windows, so a
-/// pinned app hidden by ShowWindow looks "not running"; a click would launch a second instance, which a
-/// single-instance app forwards to the hidden one and exits, and nothing appears (#1193). Message sinks, tray helper
-/// windows, overlays and tiny placeholders are skipped and the best real app frame wins; tray apps are launched by the
-/// caller instead (see `hidden_pin_action`).
-pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
-    struct Find { exe: String, best: Option<(u64, HWND)> }
+/// A hidden top-level main window of `exe` that can stand for the app, plus whether it is that app's tray main
+/// window (#1948). `collect` only lists visible windows, so a pinned app hidden by ShowWindow looks "not running";
+/// a click would launch a second instance, which a single-instance app forwards to the hidden one and exits, and
+/// nothing appears (#1193). Message sinks, tray helper windows, overlays and tiny placeholders are skipped and the
+/// best real app frame wins; the caller decides launch vs. show (see `hidden_pin_action`).
+pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<(HWND, bool)> {
+    struct Find { exe: String, best: Option<(u64, HWND, bool)> }
     unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> i32 {
         let f = &mut *(lp as *mut Find);
         if IsWindowVisible(h) != 0 || exe_of(h) != f.exe {
@@ -124,13 +133,15 @@ pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
         } else {
             (0, 0)
         };
+        let owner = GetWindow(h, GW_OWNER);
         let facts = WinFacts {
             class: &class,
             title: &title,
             has_title: title_len > 0,
             ex,
             style: GetWindowLongW(h, GWL_STYLE) as u32,
-            owned: !GetWindow(h, GW_OWNER).is_null(),
+            owned: !owner.is_null(),
+            owner_vcl_proxy: owner_is_vcl_proxy(owner),
             cloaked: cloaked != 0,
             skipped: SKIP.with_borrow(|s| s.contains(&h)),
             iconic: IsIconic(h) != 0,
@@ -139,14 +150,15 @@ pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
             hung: IsHungAppWindow(h) != 0,
         };
         let Some(score) = hidden_app_score(&facts) else { return 1; };
-        if f.best.is_none_or(|(best, _)| score > best) {
-            f.best = Some((score, h));
+        let tray_main = is_tray_main_window(&facts);
+        if f.best.is_none_or(|(best, _, _)| score > best) {
+            f.best = Some((score, h, tray_main));
         }
         1
     }
     let mut f = Find { exe: exe.to_string(), best: None };
     EnumWindows(Some(find), &mut f as *mut _ as LPARAM);
-    f.best.map(|(_, h)| h)
+    f.best.map(|(_, h, tray_main)| (h, tray_main))
 }
 
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).

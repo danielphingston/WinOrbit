@@ -5,19 +5,20 @@
 use std::{
     mem, ptr,
     sync::atomic::{AtomicIsize, Ordering},
+    time::{Duration, Instant},
 };
 use winapi::{
     shared::{
         minwindef::{BOOL, FALSE, LPARAM, TRUE},
         windef::{HWND, RECT},
-        winerror::ERROR_ALREADY_EXISTS,
+        winerror::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS},
     },
     um::{
         errhandlingapi::GetLastError,
         handleapi::CloseHandle,
         processthreadsapi::GetCurrentProcessId,
-        synchapi::CreateMutexW,
-        winnt::HANDLE,
+        synchapi::{CreateMutexW, OpenMutexW},
+        winnt::{HANDLE, SYNCHRONIZE},
         winuser::*,
     },
 };
@@ -59,6 +60,31 @@ pub fn claim() -> bool {
     claim_named(MUTEX)
 }
 
+fn appeared_named(name: &str, wait: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        unsafe {
+            let h = OpenMutexW(SYNCHRONIZE, FALSE, wide(name).as_ptr());
+            if !h.is_null() {
+                CloseHandle(h);
+                return true;
+            }
+            if GetLastError() == ERROR_ACCESS_DENIED {
+                return true; // held by an elevated instance
+            }
+        }
+        if start.elapsed() >= wait {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// `schtasks /run` also succeeds when the task then shows nothing (#3118): true once an instance really holds the mutex.
+pub fn appeared(wait: Duration) -> bool {
+    appeared_named(MUTEX, wait)
+}
+
 /// Помечает главное окно свойством: так его находит второй запуск, даже если первый работает с правами
 /// администратора (чужой процесс тогда недоступен, а свойство окна — доступно).
 pub fn mark_window(hwnd: HWND) {
@@ -98,7 +124,8 @@ pub fn activate_existing(title: &str) -> bool {
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
         } else {
-            ShowWindow(hwnd, SW_SHOW);
+            // not SW_SHOW: the first one in a process becomes the mode it was started with, and "normal" shrinks a maximized window
+            ShowWindow(hwnd, SW_SHOWNA);
         }
         // просим приложение показать себя «по-своему» (свежие цифры, сброс таймера); из процесса с низкой
         // целостностью UIPI это сообщение может не дойти — тогда работает ShowWindow выше
@@ -229,5 +256,7 @@ mod tests {
         let name = format!("Local\\RTaskMgr-Test-{}", std::process::id());
         assert!(claim_named(&name), "первый запрос должен взять мьютекс");
         assert!(!claim_named(&name), "второй запрос должен увидеть занятый мьютекс");
+        assert!(appeared_named(&name, Duration::ZERO));
+        assert!(!appeared_named(&format!("{name}-nobody"), Duration::from_millis(150)));
     }
 }

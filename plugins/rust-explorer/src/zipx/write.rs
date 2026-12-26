@@ -40,6 +40,7 @@ struct Cd {
     usize: u64,
     offset: u64,
     dir: bool,
+    stream: bool,
 }
 
 pub struct Writer<W: Write> {
@@ -49,15 +50,9 @@ pub struct Writer<W: Write> {
     limit: u64, // sizes and offsets from here on need ZIP64 fields
 }
 
-fn le16(v: &mut Vec<u8>, x: u16) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
-fn le32(v: &mut Vec<u8>, x: u32) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
-fn le64(v: &mut Vec<u8>, x: u64) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
+fn le16(v: &mut Vec<u8>, x: u16) { v.extend_from_slice(&x.to_le_bytes()); }
+fn le32(v: &mut Vec<u8>, x: u32) { v.extend_from_slice(&x.to_le_bytes()); }
+fn le64(v: &mut Vec<u8>, x: u64) { v.extend_from_slice(&x.to_le_bytes()); }
 
 impl<W: Write> Writer<W> {
     pub fn new(w: W) -> Self {
@@ -83,7 +78,7 @@ impl<W: Write> Writer<W> {
         let mut h = vec![];
         local_header(&mut h, &name, time, 0, 0, 0, 0, false);
         self.put(&h)?;
-        self.cd.push(Cd { name, time, method: 0, crc: 0, csize: 0, usize: 0, offset, dir: true });
+        self.cd.push(Cd { name, time, method: 0, crc: 0, csize: 0, usize: 0, offset, dir: true, stream: false });
         Ok(())
     }
 
@@ -93,7 +88,7 @@ impl<W: Write> Writer<W> {
         local_header(&mut h, &f.name, f.time, f.method, f.crc, f.data.len() as u32, f.usize as u32, false);
         self.put(&h)?;
         self.put(&f.data)?;
-        self.cd.push(Cd { name: f.name, time: f.time, method: f.method, crc: f.crc, csize: f.data.len() as u64, usize: f.usize, offset, dir: false });
+        self.cd.push(Cd { name: f.name, time: f.time, method: f.method, crc: f.crc, csize: f.data.len() as u64, usize: f.usize, offset, dir: false, stream: false });
         Ok(())
     }
 
@@ -156,7 +151,7 @@ impl<W: Write> Writer<W> {
         le64(&mut dd, csize);
         le64(&mut dd, total);
         self.put(&dd)?;
-        self.cd.push(Cd { name, time, method: 8, crc, csize, usize: total, offset, dir: false });
+        self.cd.push(Cd { name, time, method: 8, crc, csize, usize: total, offset, dir: false, stream: true });
         Ok(())
     }
 
@@ -178,8 +173,8 @@ impl<W: Write> Writer<W> {
             let big = |b: bool, v: u64| if b { U32_MAX as u32 } else { v as u32 };
             le32(&mut v, 0x0201_4b50);
             le16(&mut v, 45 | 10 << 8); // made by: 4.5, FAT
-            le16(&mut v, if x.is_empty() { 20 } else { 45 });
-            le16(&mut v, 0x0800); // UTF-8 names
+            le16(&mut v, if e.stream || !x.is_empty() { 45 } else { 20 });
+            le16(&mut v, 0x0800 | if e.stream { 8 } else { 0 }); // UTF-8 names (+ data descriptor)
             le16(&mut v, e.method);
             le16(&mut v, e.time.0);
             le16(&mut v, e.time.1);
@@ -258,13 +253,14 @@ fn local_header(h: &mut Vec<u8>, name: &str, time: (u16, u16), method: u16, crc:
 
 /// (DOS time, DOS date) of the file's modification, in local time.
 pub fn dos_time(p: &Path) -> (u16, u16) {
-    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, Storage::FileSystem::FileTimeToLocalFileTime, System::Time::FileTimeToSystemTime};
+    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
     let t = fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
     let Some(t) = t else { return (0, 0x21) };
     let ft100 = t.as_secs() * 10_000_000 + (t.subsec_nanos() / 100) as u64 + 116_444_736_000_000_000;
-    let (ft, mut local, mut st) = (FILETIME { dwLowDateTime: ft100 as u32, dwHighDateTime: (ft100 >> 32) as u32 }, unsafe { std::mem::zeroed::<FILETIME>() }, unsafe { std::mem::zeroed::<SYSTEMTIME>() });
+    let (ft, mut utc, mut st) = (FILETIME { dwLowDateTime: ft100 as u32, dwHighDateTime: (ft100 >> 32) as u32 }, unsafe { std::mem::zeroed::<SYSTEMTIME>() }, unsafe { std::mem::zeroed::<SYSTEMTIME>() });
     unsafe {
-        if FileTimeToLocalFileTime(&ft, &mut local) == 0 || FileTimeToSystemTime(&local, &mut st) == 0 || st.wYear < 1980 {
+        // the offset of that day, as in the list: summer time differs from today's in winter
+        if FileTimeToSystemTime(&ft, &mut utc) == 0 || SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut st) == 0 || st.wYear < 1980 {
             return (0, 0x21);
         }
     }
@@ -273,15 +269,15 @@ pub fn dos_time(p: &Path) -> (u16, u16) {
 
 /// The moment a (DOS time, DOS date) pair stands for (local time); None for "no time" (date 0 or the 1980-01-01 placeholder).
 pub(super) fn from_dos(t: (u16, u16)) -> Option<SystemTime> {
-    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, Storage::FileSystem::LocalFileTimeToFileTime, System::Time::SystemTimeToFileTime};
+    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime}};
     let (tm, dt) = t;
     if dt == 0 || (dt == 0x21 && tm == 0) {
         return None;
     }
     let st = SYSTEMTIME { wYear: (dt >> 9) + 1980, wMonth: (dt >> 5) & 15, wDayOfWeek: 0, wDay: dt & 31, wHour: tm >> 11, wMinute: (tm >> 5) & 63, wSecond: (tm & 31) * 2, wMilliseconds: 0 };
-    let (mut local, mut utc) = unsafe { (std::mem::zeroed::<FILETIME>(), std::mem::zeroed::<FILETIME>()) };
+    let (mut day, mut utc) = unsafe { (std::mem::zeroed::<SYSTEMTIME>(), std::mem::zeroed::<FILETIME>()) };
     unsafe {
-        if SystemTimeToFileTime(&st, &mut local) == 0 || LocalFileTimeToFileTime(&local, &mut utc) == 0 {
+        if TzSpecificLocalTimeToSystemTime(std::ptr::null(), &st, &mut day) == 0 || SystemTimeToFileTime(&day, &mut utc) == 0 {
             return None;
         }
     }
@@ -289,7 +285,7 @@ pub(super) fn from_dos(t: (u16, u16)) -> Option<SystemTime> {
     t100.checked_sub(116_444_736_000_000_000).map(|x| UNIX_EPOCH + Duration::from_nanos(x * 100))
 }
 
-pub(super) fn set_mtime(path: &Path, t: SystemTime) {
+pub(crate) fn set_mtime(path: &Path, t: SystemTime) {
     use std::os::windows::fs::OpenOptionsExt;
     // FILE_FLAG_BACKUP_SEMANTICS lets a folder be opened too
     if let Ok(f) = fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(fs::exact(path)) {

@@ -9,21 +9,23 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
     ch(0) | ch(8) << 8 | ch(16) << 16
 }
 
-pub(super) fn theme() -> Theme {
-    use winrust_common::style as st;
-    let (p, s) = (st::pal(), st::style());
-    let (glass, light, white) = (glass::aurora_style(), s.light(), rgb(255, 255, 255));
+pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom_bg: Option<u32>, aurora_on: bool, card: u32) -> Theme {
+    let (glass, light, white) = (glass::use_aurora(s, aurora_on), s.light(), rgb(255, 255, 255));
     if !glass {
-        let up = |t: f32| mix(p.bg, p.text, t);
-        let card = st::card();
-        return Theme { bg: p.bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
+        let bg = glass::solid_base_color(p.bg, custom_bg);
+        let up = |t: f32| mix(bg, p.text, t);
+        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
-    let own = st::custom_colors().is_some_and(|c| c[0] != u32::MAX);
-    let bg = if own { p.bg } else if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) };
+    let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, custom_bg);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
     let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
     Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light }
+}
+
+pub(super) fn theme() -> Theme {
+    use winrust_common::style as st;
+    theme_for(st::pal(), st::style(), st::custom_colors().map(|c| c[0]), glass::aurora_enabled(), st::card())
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -48,6 +50,16 @@ pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, fl
     }
 }
 
+/// Draws a row label, optionally stacked with a muted subtitle inside `ROW_H`.
+pub(super) fn row_label(ink: &mut Ink, label: &str, hint: Option<&str>, r: RECT, lr: RECT, fg: u32, dim: u32, p: &dyn Fn(i32) -> i32) {
+    if let Some(h) = hint.filter(|s| !s.is_empty()) {
+        ink.body(14.5, label, RECT { top: r.top + p(7), bottom: r.top + p(29), ..lr }, fg, DT_LEFT);
+        ink.body(12.0, h, RECT { top: r.top + p(27), bottom: r.bottom - p(7), ..lr }, dim, DT_LEFT);
+    } else {
+        ink.body(14.5, label, lr, fg, DT_LEFT);
+    }
+}
+
 /// Width of one line of `s` in `font` (device px).
 pub(super) unsafe fn text_width(dc: HDC, font: isize, s: &str) -> i32 {
     unsafe {
@@ -56,7 +68,7 @@ pub(super) unsafe fn text_width(dc: HDC, font: isize, s: &str) -> i32 {
     }
 }
 
-fn inset(r: RECT, n: i32) -> RECT {
+pub(crate) fn inset(r: RECT, n: i32) -> RECT {
     RECT { left: r.left + n, top: r.top + n, right: r.right - n, bottom: r.bottom - n }
 }
 
@@ -71,7 +83,7 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
 
 /// Only a page inside a page (a view of Security) needs a way back: the sidebar leads everywhere else.
 pub(super) fn show_back(a: &App) -> bool {
-    !a.home && a.page == SECURITY_PAGE && !security::is_home()
+    !a.home && ((a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
 }
 
 pub(super) fn back_rect(cw: i32, dpi: i32) -> RECT {
@@ -106,15 +118,11 @@ pub(super) fn arr_map(mons: &[display::Mon], bx: RECT) -> Map {
 /// The picture's rectangle on screen (device px), from the page's first arrangement slot.
 pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    let i = a.pages.get(a.page)?.rows.iter().position(|r| matches!(r, Row::Arrange(0)))?;
+    let rows = &a.pages.get(a.page)?.rows;
+    let i = rows.iter().position(|r| matches!(r, Row::Arrange(0)))?;
     let (cl, cr) = col(cw, a.dpi);
-    let top = p(ROWS_TOP + ROW_H * i as i32 - a.scroll);
+    let top = p(ROWS_TOP + row_top(rows, i) - a.scroll);
     Some(RECT { left: cl + p(16), top: top + p(10), right: cr - p(16), bottom: top + p(ROW_H * 4) - p(10) })
-}
-
-/// The most the rows of `rows` rows can be scrolled in a client area `ch` px high (logical px).
-pub(super) fn max_scroll(rows: usize, ch: i32) -> i32 {
-    (ROWS_TOP + ROW_H * rows as i32 + 24 - ch).max(0)
 }
 
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
@@ -165,15 +173,19 @@ pub(super) fn bar(cw: i32, ch: i32, dpi: i32) -> (RECT, RECT) {
 }
 mod cache;
 mod ink;
+mod menu_ui;
 mod paint;
 mod popups;
 mod rows;
 mod values;
+mod video;
 
+pub(super) use cache::clear_caches;
 #[cfg(test)]
 pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
-pub(super) use paint::paint;
+pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
+pub(super) use paint::{invalidate_sidebar, paint};
 pub(super) use values::stale;
 
 #[cfg(test)]
@@ -190,5 +202,32 @@ mod tests {
                 assert!(l < tl && tl < tr && tr < r);
             }
         }
+    }
+
+    #[test]
+    fn theme_switches_between_aurora_and_solid_background() {
+        use winrust_common::style::{ALL, PALS, Style};
+        let pal = |s: Style| &PALS[ALL.iter().position(|&v| v == s).unwrap()];
+        let norm = pal(Style::Normal);
+        let card_dark = mix(norm.bg, norm.text, 0.06);
+
+        let aurora = theme_for(norm, Style::Normal, None, true, card_dark);
+        assert!(aurora.glass);
+        assert_eq!(aurora.bg, rgb(34, 40, 58));
+
+        let solid = theme_for(norm, Style::Normal, None, false, card_dark);
+        assert!(!solid.glass);
+        assert_eq!(solid.bg, rgb(22, 22, 24));
+        assert_eq!(solid.card, card_dark);
+
+        let custom = rgb(16, 32, 48);
+        let solid_custom = theme_for(norm, Style::Normal, Some(custom), false, mix(custom, norm.text, 0.06));
+        assert!(!solid_custom.glass);
+        assert_eq!(solid_custom.bg, custom);
+
+        let light = theme_for(pal(Style::Win11Light), Style::Win11Light, None, false, rgb(255, 255, 255));
+        assert!(!light.glass && light.light);
+        assert_eq!(light.bg, rgb(243, 243, 243));
+        assert_eq!(light.card, rgb(255, 255, 255));
     }
 }

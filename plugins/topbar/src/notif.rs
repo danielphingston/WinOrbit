@@ -1,10 +1,8 @@
 //! The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses them.
 //! The calls wait, so they run in a thread; the flyout paints the last answer.
 use std::collections::{HashSet, VecDeque};
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
-};
+use std::sync::{Mutex, atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Release}}};
+use std::time::{Duration, Instant, SystemTime};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
 #[derive(Clone, PartialEq)]
@@ -20,7 +18,35 @@ pub const ROWS: usize = 3;
 
 /// None: not read yet or Windows does not let us.
 pub static LIST: Mutex<Option<Vec<Note>>> = Mutex::new(None);
-static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// How many notification jobs are in flight. Timer ticks start only when it is 0; forced actions (`opened`, `dismiss`,
+/// `clear`) always add one, so a tick never runs beside a forced read and the last job to finish clears busy.
+struct Busy(AtomicUsize);
+
+/// Releases one in-flight slot when the job ends or is dropped because the thread could not start.
+struct BusyGuard(&'static AtomicUsize);
+
+impl Busy {
+    const fn new() -> Self { Self(AtomicUsize::new(0)) }
+
+    /// For a timer tick: `None` while any job is in flight, without changing the count.
+    fn try_enter(&'static self) -> Option<BusyGuard> {
+        self.0.compare_exchange(0, 1, Acquire, Relaxed).ok()?;
+        Some(BusyGuard(&self.0))
+    }
+
+    /// For a forced read, even while another job is still running.
+    fn enter(&'static self) -> BusyGuard {
+        self.0.fetch_add(1, Acquire);
+        BusyGuard(&self.0)
+    }
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) { self.0.fetch_sub(1, Release); }
+}
+
+static BUSY: Busy = Busy::new();
 
 /// One line out of a toast's text elements.
 fn one_line(parts: &[String]) -> String {
@@ -46,28 +72,69 @@ fn read() -> windows::core::Result<Option<Vec<Note>>> {
     Ok(Some(v))
 }
 
-/// Runs `f` on the listener (if given), then reads the list again. One thread at a time.
-fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
-    if BUSY.swap(true, Relaxed) && f.is_none() {
-        return;
+// GetNotificationsAsync can make WpnUserService rewrite hundreds of MiB even
+// when no toast changed. Use timestamps and sizes as hints only, never read the DB.
+type Stamp = [Option<(SystemTime, u64)>; 2];
+
+fn stamp() -> Stamp {
+    let Some(root) = std::env::var_os("LOCALAPPDATA") else { return [None; 2] };
+    let dir = std::path::PathBuf::from(root).join(r"Microsoft\Windows\Notifications");
+    ["wpndatabase.db", "wpndatabase.db-wal"].map(|name| {
+        let file = dir.join(name).metadata().ok()?;
+        Some((file.modified().ok()?, file.len()))
+    })
+}
+
+struct Snapshot {
+    files: Stamp,
+    at: Instant,
+    delay: Duration,
+}
+
+impl Snapshot {
+    fn due(&self, files: Stamp, age: Duration) -> bool {
+        age >= Duration::from_secs(600) || (files != self.files && age >= self.delay)
     }
-    let started = crate::shared::spawn(move || {
-        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let (Some(f), Ok(l)) = (f, UserNotificationListener::Current()) {
-            f(&l);
+
+    fn next_delay(last: Option<&Self>, unchanged: bool) -> Duration {
+        match last {
+            Some(s) if unchanged => (s.delay * 2).min(Duration::from_secs(30)),
+            _ => Duration::from_secs(4),
         }
-        *LIST.lock().unwrap() = read().ok().flatten();
-        BUSY.store(false, Relaxed);
-    });
-    if !started {
-        BUSY.store(false, Relaxed);
     }
 }
 
-pub fn refresh() {
-    IDLE.store(0, Relaxed); // the calendar is open or was just used: look again at once (#2027)
-    NEXT.store(0, Relaxed);
-    run(None);
+static LAST_SNAP: Mutex<Option<Snapshot>> = Mutex::new(None);
+
+fn poll_due() -> bool { LAST_SNAP.lock().unwrap().as_ref().is_none_or(|s| s.due(stamp(), s.at.elapsed())) }
+
+fn refresh_list(force: bool) {
+    let mut last = LAST_SNAP.lock().unwrap();
+    if !force && last.as_ref().is_some_and(|s| !s.due(stamp(), s.at.elapsed())) { return; }
+    let next = read().ok().flatten();
+    let mut list = LIST.lock().unwrap();
+    let delay = Snapshot::next_delay(last.as_ref(), *list == next); // back off unrelated writes; sample after enumeration
+    *list = next;
+    *last = Some(Snapshot { files: stamp(), at: Instant::now(), delay });
+}
+
+/// Timer ticks share a cache. Opening the calendar and user actions force a read.
+fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool) {
+    let Some(guard) = (if force { Some(BUSY.enter()) } else { BUSY.try_enter() }) else { return };
+    crate::shared::spawn(move || {
+        let _busy = guard;
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+        if let Some(f) = f && let Ok(l) = UserNotificationListener::Current() { f(&l); }
+        refresh_list(force);
+        remember_list();
+    });
+}
+
+pub fn refresh() { run(None, false); }
+
+pub fn opened() {
+    remember_list();
+    run(None, true);
 }
 
 const MAX_SEEN: usize = 1024;
@@ -111,6 +178,24 @@ fn record_seen(seen: &mut Option<Seen>, ids: &[u32]) {
     }
 }
 
+/// Records every notification currently listed in Calendar as seen so a later poll does not re-pop them.
+fn remember_listed(seen: &mut Option<Seen>, now: &[Note]) { let _ = fresh(seen, now); }
+
+fn remember_list() {
+    if let Some(v) = LIST.lock().unwrap().as_ref() { remember_listed(&mut SEEN.lock().unwrap(), v); }
+}
+
+/// Records an opened notification as seen immediately, initializing from the listed panel items if needed.
+fn mark_seen_in(seen: &mut Option<Seen>, listed: Option<&[Note]>, id: u32) {
+    if seen.is_none() && let Some(now) = listed { remember_listed(seen, now); }
+    seen.get_or_insert_with(Seen::default).remember_recent(id);
+}
+
+pub fn mark_seen(id: u32) {
+    let list = LIST.lock().unwrap();
+    mark_seen_in(&mut SEEN.lock().unwrap(), list.as_deref(), id);
+}
+
 /// What is new in `now`; the first look only remembers.
 /// Live IDs stay tracked in full, and vanished IDs stay remembered up to `MAX_SEEN`
 /// (in last-seen order) so transient gaps or disappear/reappear cycles do not re-toast.
@@ -143,41 +228,18 @@ pub fn welcome() -> bool {
     !crate::quiet::on() && unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) < 0 || quns == 5 } // QUNS_ACCEPTS_NOTIFICATIONS
 }
 
-/// How long to wait before reading the toast list again while nothing changes (#2027): four seconds for the first
-/// idle reads, then doubling up to half a minute. Every read makes Windows write the whole history to the
-/// WpnUserService database, so a bar asking every four seconds all day keeps that service busy for nothing. Anything
-/// new, or opening the calendar, starts again at four seconds.
-pub(crate) const IDLE_CAP_MS: u64 = 30_000;
-
-pub(crate) const fn idle_gap(unchanged: u32) -> u64 {
-    let step = if unchanged > 4 { 4 } else { unchanged };
-    let gap = 4_000u64 << step;
-    if gap > IDLE_CAP_MS {
-        IDLE_CAP_MS
-    } else {
-        gap
-    }
-}
-
-/// Reads that found nothing new in a row, and when the next one is due (#2027).
-static IDLE: AtomicU32 = AtomicU32::new(0);
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 /// Looks for new notifications and, with `pop`, tells the bar; nothing pops up over a game, a presentation, in quiet hours
 /// or with "Do not disturb" on: the list has it all the same.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll(pop: bool) {
-    if unsafe { crate::anim::now_ms() } < NEXT.load(Relaxed) {
-        return; // the list has not changed: leave the notification service alone (#2027)
-    }
-    crate::shared::spawn_one(&BUSY, move || {
+    if !poll_due() { return; } // skip spawning a COM worker thread when wpndatabase.db has not changed
+    let Some(guard) = BUSY.try_enter() else { return };
+    crate::shared::spawn(move || {
+        let _busy = guard;
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let Ok(Some(v)) = read() {
-            let new = fresh(&mut SEEN.lock().unwrap(), &v); // also without `pop`: what came meanwhile is no news later
-            *LIST.lock().unwrap() = Some(v);
-            let idle = if new.is_empty() { IDLE.load(Relaxed).saturating_add(1) } else { 0 };
-            IDLE.store(idle, Relaxed);
-            NEXT.store(unsafe { crate::anim::now_ms() } + idle_gap(idle), Relaxed);
+        refresh_list(false);
+        let new = LIST.lock().unwrap().as_ref().map(|v| fresh(&mut SEEN.lock().unwrap(), v)); // also without `pop`: what came meanwhile is no news later
+        if let Some(new) = new {
             if pop && !new.is_empty() && welcome() {
                 FRESH.lock().unwrap().extend(new.into_iter().take(ROWS));
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };
@@ -208,19 +270,12 @@ pub fn activate(id: u32) -> bool {
     false
 }
 
-#[test]
-fn only_an_exact_nonempty_app_id_can_route_a_toast() {
-    assert!(same_app("Mail!App", "mail!app"));
-    assert!(!same_app("", ""));
-    assert!(!same_app("Mail", "Mail!App"));
-}
-
 pub fn dismiss(id: u32) {
     if let Some(v) = LIST.lock().unwrap().as_mut() {
         v.retain(|n| n.id != id); // the row goes at once; the read after corrects it
     }
     record_seen(&mut SEEN.lock().unwrap(), &[id]);
-    run(Some(Box::new(move |l| _ = l.RemoveNotification(id))));
+    run(Some(Box::new(move |l| _ = l.RemoveNotification(id))), true);
 }
 
 pub fn clear() {
@@ -231,11 +286,18 @@ pub fn clear() {
         for id in ids {
             let _ = l.RemoveNotification(id);
         }
-    })));
+    })), true);
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_exact_nonempty_app_id_can_route_a_toast() {
+        assert!(super::same_app("Mail!App", "mail!app"));
+        assert!(!super::same_app("", ""));
+        assert!(!super::same_app("Mail", "Mail!App"));
+    }
+
     #[test]
     fn only_what_came_since_the_last_look_is_fresh() {
         let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
@@ -295,24 +357,113 @@ mod tests {
     }
 
     #[test]
+    fn idle_ticks_skip_enumeration_but_changes_and_reconciliation_refresh() {
+        use super::*;
+        let files = [Some((SystemTime::UNIX_EPOCH, 1)), None];
+        let s = Snapshot { files, at: Instant::now(), delay: Duration::from_secs(4) };
+        assert!(!s.due(files, Duration::from_secs(300)));
+        assert!(!s.due([None; 2], Duration::from_secs(1)));
+        assert!(s.due([None; 2], Duration::from_secs(4)));
+        assert!(s.due(files, Duration::from_secs(600)));
+    }
+
+    #[test]
     fn toast_lines_become_one() {
         assert_eq!(super::one_line(&["Title".into(), "two\r\n lines".into(), String::new()]), "Title two lines");
     }
 
     #[test]
-    fn an_idle_notification_list_is_read_less_and_less_often() {
-        // #2027: every read makes Windows write the whole toast history, so a list that never changes must not be
-        // asked for every four seconds all day. The first idle read still costs four seconds, then it doubles ...
-        assert_eq!(super::idle_gap(0), 4_000);
-        assert_eq!(super::idle_gap(1), 8_000);
-        assert_eq!(super::idle_gap(2), 16_000);
-        // ...and stops growing, so a toast that turns up later is still picked up within half a minute.
-        assert_eq!(super::idle_gap(3), 30_000);
-        assert_eq!(super::idle_gap(4), 30_000);
-        assert_eq!(super::idle_gap(500), 30_000);
-        let mut gaps: Vec<u64> = (0..8).map(super::idle_gap).collect();
-        let before = gaps.clone();
-        gaps.sort_unstable();
-        assert_eq!(gaps, before, "the wait only ever grows");
+    fn timer_ticks_skip_while_any_job_is_in_flight() {
+        static BUSY: super::Busy = super::Busy::new();
+        let tick = BUSY.try_enter().unwrap();
+        assert!(BUSY.try_enter().is_none()); // a second tick does not start another read
+        let forced = BUSY.enter(); // opening or dismissing runs anyway
+        assert!(BUSY.try_enter().is_none());
+        drop(tick);
+        assert!(BUSY.try_enter().is_none()); // the forced job is still in flight
+        drop(forced);
+        assert!(BUSY.try_enter().is_some()); // all finished: ticks run again
+    }
+
+    #[test]
+    fn busy_clears_only_when_the_last_forced_job_finishes() {
+        static BUSY: super::Busy = super::Busy::new();
+        let first = BUSY.enter();
+        let second = BUSY.enter();
+        drop(first);
+        assert!(BUSY.try_enter().is_none());
+        drop(second);
+        assert!(BUSY.try_enter().is_some());
+    }
+
+    #[test]
+    fn a_worker_closed_before_it_starts_releases_busy() {
+        static BUSY: super::Busy = super::Busy::new();
+        let guard = BUSY.try_enter().unwrap();
+        // shared::spawn drops the closure when Windows refuses the thread, and the guard with it.
+        let worker = move || { let _busy = guard; };
+        drop(worker);
+        assert!(BUSY.try_enter().is_some());
+    }
+
+    #[test]
+    fn calendar_viewed_notifications_do_not_repop_after_closing() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
+        // When SEEN is already initialized (normal poll happened before Calendar opened).
+        let mut seen = None;
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        // A new notification arrives and is viewed in Calendar via opened()/refresh().
+        super::remember_listed(&mut seen, &[n(2), n(1)]);
+        // Poll after Calendar closes must not re-pop id 2, while a newer id 3 still pops.
+        assert!(super::fresh(&mut seen, &[n(2), n(1)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(3), n(2), n(1)])), [3]);
+
+        // When SEEN was still None (Calendar opened before the first poll).
+        let mut seen = None;
+        super::remember_listed(&mut seen, &[n(10), n(11)]);
+        assert!(super::fresh(&mut seen, &[n(10), n(11)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(12), n(10), n(11)])), [12]);
+    }
+
+    #[test]
+    fn opened_notification_marked_seen_does_not_repop() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
+        // When SEEN is initialized and a clicked notification was not in SEEN yet.
+        let mut seen = None;
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        super::mark_seen_in(&mut seen, Some(&[n(2), n(1)]), 2);
+        assert!(super::fresh(&mut seen, &[n(2), n(1)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(3), n(2), n(1)])), [3]);
+
+        // When SEEN is None and the user clicks a listed notification before the first poll.
+        let mut seen = None;
+        super::mark_seen_in(&mut seen, Some(&[n(5), n(4)]), 5);
+        assert!(super::fresh(&mut seen, &[n(5), n(4)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(6), n(5), n(4)])), [6]);
+
+        // When SEEN is None and LIST is None, the clicked id itself is still suppressed.
+        let mut seen = None;
+        super::mark_seen_in(&mut seen, None, 7);
+        assert!(super::fresh(&mut seen, &[n(7)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(8), n(7)])), [8]);
+    }
+
+    #[test]
+    fn snapshot_backoff_is_bounded_and_resets_on_change() {
+        use super::*;
+        let mut snap = Snapshot { files: [None; 2], at: Instant::now(), delay: Duration::from_secs(4) };
+        let mut delays = Vec::new();
+        for _ in 0..5 {
+            snap.delay = Snapshot::next_delay(Some(&snap), true);
+            delays.push(snap.delay);
+        }
+        assert_eq!(
+            delays,
+            [Duration::from_secs(8), Duration::from_secs(16), Duration::from_secs(30), Duration::from_secs(30), Duration::from_secs(30)]
+        );
+        assert_eq!(Snapshot::next_delay(Some(&snap), false), Duration::from_secs(4));
+        assert_eq!(Snapshot::next_delay(None, true), Duration::from_secs(4));
     }
 }

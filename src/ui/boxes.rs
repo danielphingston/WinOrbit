@@ -54,7 +54,8 @@ pub(crate) fn show_default_link() -> bool {
     SHOW_DEFAULT.with(|c| {
         c.get().unwrap_or_else(|| {
             let installed = RESULTS.lock().unwrap().iter().any(|(i, install, err)| *install && err.is_none() && PLUGINS[*i].name == "wintools");
-            let v = installed && !text_default_is_ours();
+            let notepad = wt_installed_selection().has(winrust_common::wintools::WtTool::Notepad);
+            let v = installed && notepad && !text_default_is_ours();
             c.set(Some(v));
             v
         })
