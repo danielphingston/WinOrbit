@@ -1,0 +1,50 @@
+# orbit-wm
+
+Tiles the windows of the desktop as [i3](https://i3wm.org) does, next to WinOrbit. Written in Rust, with i3's own config format.
+
+```powershell
+cargo build --release -p orbit-wm
+.\target\release\orbit-wm.exe
+```
+
+| Keys | Does |
+|---|---|
+| `Win+1` .. `Win+0` | Workspace 1 to 10 |
+| `Win+Shift+1` .. `0` | Sends the window there |
+| `Win+Page Up` / `Page Down` | Previous, next workspace |
+| `Win`+arrows, `Win+Shift`+arrows | Focus, move |
+| `Win+H`, `Win+B` | The next window opens beside this one, or below it |
+| `Win+T` | Turns the split around |
+| `Win+F` | Full screen |
+| `Win`+wheel, `Win+Ctrl+Up` / `Down` | Zooms into the group of tiles under the pointer, then a smaller one, then one window; and out again |
+| `Win+Y` | Title bars of the tiles off and on |
+| `Win+Shift+Space`, `Win+Ctrl+Space` | Floating on or off, focus between floating windows and tiles |
+| `Win+Shift+A`, `Win+Shift+Z` | Selects the split around the window, or back into it |
+| `Win+Z` | Resizing with the arrows, Esc ends it |
+| `Win+Ctrl+=`, `Win+Ctrl+-` | Wider and narrower gaps |
+| `Win+Enter`, `Win+Shift+Q` | Terminal, close the window |
+| `Win+F5` | Reads the config file again |
+| `Win+Shift+P` | Pauses: all windows go back where they were. Again: tiles them |
+| `Win+Shift+E` | Ends it, windows go back too |
+
+Tiles can be dragged with the mouse: onto another one to trade places, by an edge to resize.
+
+## Configuration
+
+`%APPDATA%\WinOrbit\i3.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
+Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
+
+Not in i3: `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+regular expressions. Not supported yet: `layout tabbed` and `stacking`, scratchpad, marks, `bar { }`, moving the mouse to focus.
+
+## Limits
+
+- Administrator windows are left alone, and shortcuts do not work while one is in front.
+- `Win+L` always locks the PC.
+- Title bars can only be taken off if Windows draws them. Browsers, terminals and many new programs draw their own.
+  Without them, tiles cannot be dragged with the mouse, only with the arrows.
+- Programs with a minimum size get that room from their neighbours. If there is not enough, they overlap.
+- Windows' own virtual desktops: only the one it was started on is tiled.
+- WinRust's bar and WinOrbit have to be from the same build. An older bar takes `Win+1` to `Win+9` for itself.
+
+If it ends in any way, also by a crash, a second copy of it puts all windows back. Should one stay hidden: `orbit-wm --restore`.

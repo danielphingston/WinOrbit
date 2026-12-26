@@ -1,0 +1,307 @@
+//! i3's config file. What is not understood is reported and skipped, so that one typo does not leave you without shortcuts.
+use super::command::{Command, Set, Where, parse_line, titles, unquote};
+use super::keys;
+use super::rules::{Criteria, Rule};
+
+/// The file a first start writes.
+pub const DEFAULT: &str = include_str!("../../i3.conf");
+
+/// Lengths are for a screen at 100 %, colours are 0xRRGGBB.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    /// Between the windows, and at the edges of the screen.
+    pub inner: i32,
+    /// At the edges of the screen, on top of `inner`.
+    pub outer: i32,
+    pub smart_gaps: bool,
+    pub smart_borders: bool,
+    pub border: i32,
+    pub floating_border: i32,
+    pub focused: u32,
+    pub unfocused: u32,
+    /// None: as Windows has them.
+    pub round: Option<bool>,
+    /// Tiles keep their title bars.
+    pub titles: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            inner: 0,
+            outer: 0,
+            smart_gaps: false,
+            smart_borders: false,
+            border: 2,
+            floating_border: 2,
+            focused: 0x4C7899,
+            unfocused: 0x333333,
+            round: None,
+            titles: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bind {
+    /// "default", or the one between the braces of `mode "..." { }`.
+    pub mode: String,
+    pub mods: u8,
+    pub vk: u16,
+    pub run: Vec<Command>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Start {
+    pub line: String,
+    /// Also after a reload: `exec_always`.
+    pub always: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Config {
+    pub binds: Vec<Bind>,
+    pub look: Look,
+    pub rules: Vec<Rule>,
+    pub start: Vec<Start>,
+    pub back_and_forth: bool,
+    /// Line number and what is wrong with it.
+    pub problems: Vec<(usize, String)>,
+}
+
+pub const MAIN_MODE: &str = "default";
+
+/// Fine in i3, without a meaning here.
+const IGNORED: [&str; 9] = [
+    "font", "floating_modifier", "popup_during_fullscreen", "title_align", "client.focused_inactive", "client.urgent",
+    "client.placeholder", "client.background", "focus_on_window_activation",
+];
+
+impl Config {
+    pub fn parse(text: &str) -> Self {
+        let mut c = Self::default();
+        let mut vars: Vec<(String, String)> = vec![];
+        let mut mode = MAIN_MODE.to_string();
+        let mut skipping = 0; // braces deep in a block that is not for us
+        for (n, line) in joined(text) {
+            if skipping > 0 {
+                skipping += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("set ") {
+                match rest.trim().split_once(char::is_whitespace) {
+                    Some((name, value)) if name.starts_with('$') => {
+                        let value = fill(value.trim(), &vars);
+                        vars.retain(|v| v.0 != name);
+                        vars.push((name.to_string(), value));
+                        // $mod must not be found in $modifier
+                        vars.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
+                    }
+                    _ => c.problems.push((n, "set needs a $name and a value".into())),
+                }
+                continue;
+            }
+            let line = fill(&line, &vars);
+            if line == "}" {
+                mode = MAIN_MODE.into();
+            } else if let Some(name) = line.strip_prefix("mode ").and_then(|l| l.strip_suffix('{')) {
+                mode = unquote(name).to_string();
+            } else if line.ends_with('{') {
+                c.problems.push((n, format!("no such block here: {}", line.trim_end_matches('{').trim())));
+                skipping = 1;
+            } else if let Err(e) = c.line(&line, &mode) {
+                c.problems.push((n, e));
+            }
+        }
+        c
+    }
+
+    fn line(&mut self, line: &str, mode: &str) -> Result<(), String> {
+        let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let rest = rest.trim();
+        let look = &mut self.look;
+        match word {
+            "bindsym" => return self.bind(rest, mode),
+            "gaps" => {
+                let (which, v) = rest.split_once(char::is_whitespace).ok_or("gaps needs inner or outer and a number")?;
+                match which {
+                    "inner" => look.inner = pixels(v)?,
+                    "outer" => look.outer = pixels(v)?,
+                    _ => return Err(format!("only inner and outer gaps, not \"{which}\"")),
+                }
+            }
+            "smart_gaps" => look.smart_gaps = yes(rest)?,
+            "smart_borders" => look.smart_borders = yes(rest)?,
+            "hide_edge_borders" => look.smart_borders = matches!(rest, "smart" | "smart_no_gaps"),
+            "default_border" | "new_window" => look.border = border(rest)?,
+            "default_floating_border" | "new_float" => look.floating_border = border(rest)?,
+            // i3's order: title border, background, text, indicator, border of the window. The last one is what ours is
+            "client.focused" => look.focused = colours(rest)?,
+            "client.unfocused" => look.unfocused = colours(rest)?,
+            "corners" => {
+                look.round = match rest {
+                    "round" => Some(true),
+                    "square" => Some(false),
+                    "default" => None,
+                    _ => return Err("corners are round, square or default".into()),
+                }
+            }
+            "title_bars" => {
+                look.titles = match titles(rest) {
+                    Some(Set::On) => true,
+                    Some(Set::Off) => false,
+                    _ => return Err("title_bars is show or hide".into()),
+                }
+            }
+            "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,
+            "for_window" => {
+                let (when, run) = Criteria::parse(rest)?;
+                let run = parse_line(run)?;
+                let able = |c: &Command| matches!(c, Command::Floating(_) | Command::Fullscreen(_) | Command::MoveTo(_));
+                if !run.iter().all(able) {
+                    return Err("a rule can only float, move to a workspace or make fullscreen".into());
+                }
+                self.rules.push(Rule { when, run });
+            }
+            "assign" => {
+                let (when, to) = Criteria::parse(rest)?;
+                let to = to.trim_start_matches(['→', ' ']).trim_start_matches("workspace ").trim_start_matches("number ");
+                if to.is_empty() {
+                    return Err("assign needs a workspace".into());
+                }
+                self.rules.push(Rule { when, run: vec![Command::MoveTo(Where::Name(unquote(to).to_string()))] });
+            }
+            "exec" | "exec_always" => match &parse_line(&format!("exec {rest}"))?[..] {
+                [Command::Exec(line)] => self.start.push(Start { line: line.clone(), always: word == "exec_always" }),
+                _ => return Err("one program per line".into()),
+            },
+            w if IGNORED.contains(&w) => {}
+            _ => return Err(format!("not supported: {word}")),
+        }
+        Ok(())
+    }
+
+    fn bind(&mut self, rest: &str, mode: &str) -> Result<(), String> {
+        let (combo, line) = rest.split_once(char::is_whitespace).ok_or("bindsym needs a key and a command")?;
+        if combo.starts_with("--") {
+            return Err(format!("{combo} is not supported"));
+        }
+        let (mods, vk) = keys::parse(combo)?;
+        if (mods, vk) == (keys::WIN, b'L' as u16) {
+            return Err("Win+L always locks the PC, Windows allows no other use".into());
+        }
+        if mods == 0 && mode == MAIN_MODE && !(0x70..=0x87).contains(&vk) {
+            return Err(format!("{combo} alone would no longer reach any program"));
+        }
+        if mods == 0 && keys::wheel(vk) {
+            return Err(format!("{combo} needs a key to hold"));
+        }
+        let run = parse_line(line)?;
+        let same = |b: &Bind| b.mode == mode && b.mods == mods && b.vk == vk;
+        let twice = self.binds.iter().any(same);
+        self.binds.retain(|b| !same(b));
+        self.binds.push(Bind { mode: mode.to_string(), mods, vk, run });
+        if twice { Err(format!("{combo} is set twice, the last one counts")) } else { Ok(()) }
+    }
+}
+
+/// The lines that say something, with those that end in `\` joined to the next.
+fn joined(text: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = vec![];
+    let mut open = false;
+    for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = line.trim();
+        if !open && line.starts_with('#') {
+            continue;
+        }
+        let (part, more) = line.strip_suffix(" \\").map_or((line, false), |l| (l.trim_end(), true));
+        match out.last_mut().filter(|_| open) {
+            Some(last) => last.1 += &format!(" {part}"),
+            None => out.push((i + 1, part.to_string())),
+        }
+        open = more;
+    }
+    out.retain(|l| !l.1.is_empty());
+    out
+}
+
+fn fill(line: &str, vars: &[(String, String)]) -> String {
+    vars.iter().fold(line.to_string(), |l, (name, value)| l.replace(name.as_str(), value))
+}
+
+fn pixels(s: &str) -> Result<i32, String> {
+    let n = s.trim().trim_end_matches("px").trim().parse::<i32>();
+    n.ok().filter(|n| (0..=200).contains(n)).ok_or_else(|| format!("not a length from 0 to 200: {s}"))
+}
+
+fn border(s: &str) -> Result<i32, String> {
+    match s.split_once(char::is_whitespace).unwrap_or((s, "2")) {
+        ("none", _) => Ok(0),
+        ("pixel" | "normal", n) => pixels(n),
+        _ => Err("a border is none or pixel <width>".into()),
+    }
+}
+
+fn yes(s: &str) -> Result<bool, String> {
+    match s {
+        "on" | "yes" | "true" | "1" => Ok(true),
+        "off" | "no" | "false" | "0" => Ok(false),
+        _ => Err(format!("on or off, not \"{s}\"")),
+    }
+}
+
+fn colours(s: &str) -> Result<u32, String> {
+    let all: Vec<&str> = s.split_whitespace().collect();
+    let one = all.get(4).or(all.first()).ok_or("a colour is missing")?;
+    let hex = one.strip_prefix('#').filter(|h| h.len() == 6);
+    hex.and_then(|h| u32::from_str_radix(h, 16).ok()).ok_or_else(|| format!("not a colour like #4c7899: {one}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::geom::Dir;
+
+    #[test]
+    fn the_file_we_write_has_no_mistakes() {
+        let c = Config::parse(DEFAULT);
+        assert_eq!(c.problems, []);
+        let run = |mods, vk: u8| c.binds.iter().find(|b| b.mode == MAIN_MODE && b.mods == mods && b.vk == vk as u16).map(|b| &b.run[..]);
+        for (i, k) in (b'1'..=b'9').enumerate() {
+            let to = Where::Name((i + 1).to_string());
+            assert_eq!(run(keys::WIN, k), Some(&[Command::Go(to.clone())][..]));
+            assert_eq!(run(keys::WIN | keys::SHIFT, k), Some(&[Command::MoveTo(to)][..]));
+        }
+        assert_eq!(run(keys::WIN, 0x25), Some(&[Command::Focus(Dir::Left)][..]));
+        assert!(c.binds.iter().any(|b| b.mode == "resize" && b.vk == 0x1B), "a way out of the resize mode");
+        // these stay with Windows and WinOrbit
+        for &k in b"ERVDISL\t " {
+            assert_eq!(run(keys::WIN, k), None, "{}", k as char);
+        }
+    }
+
+    #[test]
+    fn mistakes_are_reported_and_the_rest_still_works() {
+        let c = Config::parse("bindsym Mod4+x dance\nbar {\n  colors {\n  }\n}\nfoo 1\ngaps inner 7\nbindsym Mod4+l kill\nbindsym x kill");
+        assert_eq!(c.problems.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2, 6, 8, 9]);
+        assert_eq!((c.look.inner, c.binds.len()), (7, 0));
+    }
+
+    #[test]
+    fn variables_modes_and_long_lines() {
+        let c = Config::parse(
+            "set $mod Mod1\nset $modes \"a b\"\nmode $modes {\n bindsym Escape mode \"default\"\n}\nbindsym $mod+a \\\n  split v; \\\n  kill\n",
+        );
+        assert_eq!(c.problems, []);
+        assert_eq!((c.binds[0].mode.as_str(), c.binds[0].vk), ("a b", 0x1B));
+        assert_eq!((c.binds[1].mods, c.binds[1].run.len()), (keys::ALT, 2));
+    }
+
+    #[test]
+    fn looks_are_read_as_i3_writes_them() {
+        let c = Config::parse("client.focused #000001 #000002 #000003 #000004 #abcdef\nclient.unfocused #123456\ndefault_border none\ncorners square\ntitle_bars hide");
+        assert_eq!((c.look.focused, c.look.unfocused, c.look.border, c.look.round), (0xabcdef, 0x123456, 0, Some(false)));
+        assert!(!c.look.titles && Look::default().titles);
+        assert_eq!(Config::parse("client.focused red").problems.len(), 1);
+    }
+}

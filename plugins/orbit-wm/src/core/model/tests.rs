@@ -1,0 +1,204 @@
+use super::*;
+use crate::core::command::parse_line;
+use crate::core::geom::Dir;
+
+fn desk(config: &str) -> Model {
+    let mut m = Model::default();
+    m.configure(&Config::parse(config));
+    m.set_monitors(vec![screen(1, 0)]);
+    m
+}
+
+fn screen(id: isize, x: i32) -> Monitor {
+    let (full, work) = (Rect::new(x, 0, 1000, 800), Rect::new(x, 24, 1000, 776));
+    Monitor { id, full, work, dpi: 96, shown: String::new() }
+}
+
+fn open(m: &mut Model, wins: std::ops::RangeInclusive<isize>) {
+    for win in wins {
+        m.add(Arrival { win, rect: Rect::new(10, 10, 300, 200), ..Arrival::default() });
+    }
+}
+
+fn run(m: &mut Model, line: &str) {
+    for c in parse_line(line).unwrap() {
+        assert!(m.run(&c), "{line}");
+    }
+}
+
+fn rect(m: &Model, win: Win) -> Rect {
+    m.plan().show.iter().find(|p| p.win == win).unwrap().rect
+}
+
+#[test]
+fn workspaces_hide_and_show_their_windows() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    run(&mut m, "workspace 2");
+    assert_eq!((m.plan().hide.len(), m.plan().show.len(), m.focused_window()), (2, 0, None));
+    open(&mut m, 3..=3);
+    assert_eq!(m.space_of(3), Some("2"));
+    run(&mut m, "workspace 1");
+    assert_eq!((m.plan().hide, m.focused_window()), (vec![3], Some(2)));
+    // Alt+Tab to a window of another workspace goes there
+    m.focused(3);
+    assert_eq!((m.here(), m.visible(1), m.visible(3)), ("2", false, true));
+}
+
+#[test]
+fn an_empty_workspace_is_gone_once_left() {
+    let mut m = desk("");
+    open(&mut m, 1..=1);
+    run(&mut m, "workspace 10; workspace 2; workspace 1");
+    assert_eq!(m.overview(), [("1", 1)]);
+    run(&mut m, "workspace 10");
+    open(&mut m, 2..=2);
+    run(&mut m, "workspace 2");
+    open(&mut m, 3..=3);
+    assert_eq!(m.overview(), [("1", 1), ("2", 1), ("10", 1)]);
+    run(&mut m, "workspace next");
+    assert_eq!(m.here(), "10");
+    run(&mut m, "workspace next");
+    assert_eq!(m.here(), "1");
+    run(&mut m, "workspace back_and_forth");
+    assert_eq!(m.here(), "10");
+}
+
+#[test]
+fn a_window_is_sent_away_and_the_view_stays() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    run(&mut m, "move container to workspace 3");
+    assert_eq!((m.here(), m.plan().hide, m.focused_window()), ("1", vec![2], Some(1)));
+    m.remove(2);
+    assert_eq!(m.overview(), [("1", 1)]);
+}
+
+#[test]
+fn gaps_and_borders_take_their_space() {
+    let mut m = desk("gaps inner 10\ngaps outer 5\ndefault_border pixel 3\nclient.focused #ff0000\nclient.unfocused #00ff00");
+    open(&mut m, 1..=2);
+    // 15 to the edge, 10 between, and 3 inside each for the border
+    assert_eq!(rect(&m, 1), Rect::new(18, 42, 474, 740));
+    assert_eq!(rect(&m, 2), Rect::new(508, 42, 474, 740));
+    let borders: Vec<_> = m.plan().show.iter().map(|p| p.border).collect();
+    assert_eq!(borders, [(3, 0x00ff00), (3, 0xff0000)]);
+    run(&mut m, "gaps inner all set 0; gaps outer all minus 5");
+    assert_eq!(rect(&m, 1), Rect::new(3, 27, 494, 770));
+    run(&mut m, "gaps inner all toggle 1");
+    assert_eq!(m.look.inner, 10);
+}
+
+#[test]
+fn smart_gaps_leave_a_single_window_alone() {
+    let mut m = desk("gaps inner 10\ndefault_border pixel 3\nsmart_gaps on\nsmart_borders on");
+    open(&mut m, 1..=1);
+    assert_eq!(rect(&m, 1), Rect::new(0, 24, 1000, 776));
+    open(&mut m, 2..=2);
+    assert_ne!(rect(&m, 1).x, 0);
+}
+
+#[test]
+fn floating_and_fullscreen_come_and_go() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    run(&mut m, "floating toggle");
+    assert!(m.floats(2) && rect(&m, 1).w > 900);
+    assert_eq!(rect(&m, 2), Rect::new(350, 312, 300, 200));
+    run(&mut m, "move left 50 px; resize grow width 20 px");
+    assert_eq!(rect(&m, 2), Rect::new(300, 312, 320, 200));
+    run(&mut m, "focus mode_toggle");
+    assert_eq!(m.focused_window(), Some(1));
+    run(&mut m, "fullscreen");
+    assert_eq!(rect(&m, 1), Rect::new(0, 0, 1000, 800));
+    run(&mut m, "fullscreen");
+    run(&mut m, "focus mode_toggle; floating disable");
+    assert_eq!((m.floats(2), rect(&m, 1).w), (false, rect(&m, 2).w));
+}
+
+#[test]
+fn rules_place_new_windows() {
+    let mut m = desk("assign [exe=\"discord\"] 9\nfor_window [class=\"^Calc$\"] floating enable");
+    let about = |class: &str, exe: &str| About { class: class.into(), exe: exe.into(), title: "t".into() };
+    m.add(Arrival { win: 1, about: about("x", "Discord.exe"), ..Arrival::default() });
+    m.add(Arrival { win: 2, about: about("Calc", "c.exe"), rect: Rect::new(0, 0, 100, 100), ..Arrival::default() });
+    m.add(Arrival { win: 3, owner: 1, floating: true, ..Arrival::default() });
+    assert_eq!((m.space_of(1), m.floats(2), m.space_of(3)), (Some("9"), true, Some("9")));
+}
+
+#[test]
+fn the_mouse_swaps_and_resizes_tiles() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    let (a, b) = (rect(&m, 1), rect(&m, 2));
+    m.dropped(1, a, Rect::new(a.x + 500, a.y, a.w, a.h), (900, 300));
+    assert_eq!((rect(&m, 1), rect(&m, 2)), (b, a));
+    m.dropped(2, a, Rect::new(a.x, a.y, a.w + 100, a.h), (0, 0));
+    assert!((rect(&m, 2).w - a.w - 100).abs() <= 1 && (rect(&m, 1).w - a.w + 100).abs() <= 1);
+}
+
+#[test]
+fn a_second_screen_has_its_own_workspace_and_gives_it_back() {
+    let mut m = desk("");
+    open(&mut m, 1..=1);
+    m.set_monitors(vec![screen(1, 0), screen(2, 1000)]);
+    run(&mut m, "focus right");
+    assert_eq!(m.here(), "2");
+    open(&mut m, 2..=2);
+    assert!(rect(&m, 2).x >= 1000 && m.visible(1));
+    run(&mut m, "move left");
+    assert_eq!((m.space_of(2), m.here()), (Some("1"), "1"));
+    run(&mut m, "move container to workspace 2");
+    m.set_monitors(vec![screen(1, 0)]);
+    assert_eq!((m.here(), m.overview().len()), ("1", 2));
+    assert!(!m.visible(2) && m.known().len() == 2);
+}
+
+#[test]
+fn no_window_is_lost_whatever_is_pressed() {
+    let lines = [
+        "focus left", "focus down", "move up", "move right", "move left", "split v", "split h", "layout toggle", "workspace 1",
+        "workspace 2", "workspace 3", "workspace prev", "move container to workspace 2", "move container to workspace 1",
+        "floating toggle", "fullscreen", "focus parent", "focus mode_toggle", "resize grow width 10 px", "resize shrink height 30 px",
+        "zoom in", "zoom in", "zoom out", "title_bars toggle",
+    ];
+    let mut m = desk("gaps inner 4\ndefault_border pixel 2");
+    let (mut seed, mut next, mut open) = (3u64, 1, vec![]);
+    for _ in 0..20_000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let n = (seed >> 33) as usize;
+        if n.is_multiple_of(9) && open.len() < 8 {
+            m.add(Arrival { win: next, rect: Rect::new(0, 0, 200, 200), ..Arrival::default() });
+            open.push(next);
+            next += 1;
+        } else if n.is_multiple_of(23) && !open.is_empty() {
+            m.remove(open.swap_remove(n / 23 % open.len()));
+        } else {
+            run(&mut m, lines[n % lines.len()]);
+        }
+        let p = m.plan();
+        let mut all: Vec<Win> = p.show.iter().map(|p| p.win).chain(p.hide.iter().copied()).collect();
+        all.sort();
+        open.sort();
+        assert_eq!(all, open);
+        assert!(p.focus.is_none_or(|f| p.show.iter().any(|p| p.win == f)));
+        let empty_view = p.show.is_empty();
+        assert_eq!(p.focus.is_none(), empty_view);
+    }
+    assert!(!m.screen_beside(Dir::Left).is_some());
+}
+
+#[test]
+fn zoomed_away_windows_are_hidden_and_come_back() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    assert_eq!(m.under((100, 100)), Some(1));
+    run(&mut m, "zoom in");
+    assert_eq!((m.plan().hide, m.visible(1), m.under((100, 100))), (vec![1], false, Some(2)));
+    m.focused(1); // Alt+Tab
+    assert!(m.plan().hide.is_empty());
+    run(&mut m, "zoom in; fullscreen toggle; zoom out");
+    assert_eq!((m.full(1), m.plan().hide), (false, vec![2]));
+    run(&mut m, "zoom off");
+    assert!(m.visible(2));
+}

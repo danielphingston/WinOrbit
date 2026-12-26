@@ -63,6 +63,7 @@ All of them, the options, the commands and the limits: **[plugins/winorbit/READM
 | Path | What |
 |---|---|
 | `plugins/winorbit/` | WinOrbit, a Cargo project of its own |
+| `plugins/orbit-wm/` | A tiling window manager like i3 that goes along with it. Not in the installer yet |
 | `src/`, `common/` | WinRust's installer and shared code |
 | `plugins/` | WinRust's programs |
 

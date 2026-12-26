@@ -74,7 +74,8 @@ impl WindowList {
             }
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
-            if cloaked != 0 {
+            // orbit-wm hides the windows of its other workspaces like this. It goes there when one is picked.
+            if cloaked != 0 && GetPropW(hwnd, w!("OrbitWmSpace")).is_invalid() {
                 return None;
             }
             let mut buf = [0u16; 256];

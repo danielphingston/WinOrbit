@@ -1,0 +1,179 @@
+//! The window manager at work: takes keys and reports, asks the model, and makes the screen look like its answer.
+mod apply;
+mod commands;
+mod follow;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::process::Child;
+use std::ptr::{null, null_mut};
+use std::time::Instant;
+
+use orbit_wm::core::command::parse_line;
+use orbit_wm::core::config::{Config, MAIN_MODE};
+use orbit_wm::core::geom::Rect;
+use orbit_wm::core::model::Model;
+use orbit_wm::core::tree::Win;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use crate::sys::cloak::Cloak;
+use crate::sys::events::{self, Event};
+use crate::sys::frames::Frames;
+use crate::sys::hook::{self, WM_KEY};
+use crate::sys::{from_wide, restore, screens, shell, wide};
+
+/// Looks for new and closed windows, shortly after the last report: a program that opens causes many.
+const LOOK: usize = 1;
+/// Whether the windows went where they were sent.
+const SETTLE: usize = 2;
+/// Maximising is not reported.
+const TICK: usize = 3;
+/// The screens, or the bars on them, have changed.
+const SCREENS: usize = 4;
+
+pub struct App {
+    window: HWND,
+    model: Model,
+    config: Config,
+    mode: String,
+    kept: restore::Kept,
+    /// The windows of other workspaces that we have hidden.
+    hidden: HashSet<Win>,
+    /// Where each window was last sent. It is sent again only when that changes, so that one that refuses is not fought.
+    sent: HashMap<Win, Rect>,
+    marks: HashMap<Win, String>,
+    /// Without their title bars.
+    bare: HashSet<Win>,
+    /// Maximised by the user: left alone until it no longer is.
+    zoomed: HashSet<Win>,
+    cloak: Cloak,
+    frames: Frames,
+    guard: Option<Child>,
+    /// The window in the user's hand, and where it was.
+    held: Option<(Win, Rect)>,
+    /// When the window with the focus went away.
+    lost_focus: Option<Instant>,
+    /// The user is on another of Windows' virtual desktops.
+    away: bool,
+    /// `tiling off`
+    paused: bool,
+    retries: u8,
+    /// `LOOK` is on its way.
+    soon: bool,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the app. None while the app is in the middle of something, or not there.
+fn with<T>(f: impl FnOnce(&mut App) -> T) -> Option<T> {
+    APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+pub fn event(what: Event, w: Win) {
+    if with(|a| a.event(what, w)).is_none() {
+        let window = unsafe { FindWindowW(wide(crate::CLASS).as_ptr(), null()) };
+        unsafe { SetTimer(window, LOOK, 30, None) };
+    }
+}
+
+unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        match m {
+            WM_KEY => {
+                with(|a| a.key(wp));
+                hook::answered();
+            }
+            WM_TIMER => {
+                if wp != TICK {
+                    KillTimer(w, wp);
+                }
+                with(|a| match wp {
+                    LOOK => a.look(false),
+                    SETTLE => a.settle(),
+                    TICK => a.tick(),
+                    SCREENS => a.screens(),
+                    _ => {}
+                });
+            }
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => _ = SetTimer(w, SCREENS, 500, None),
+            WM_COPYDATA => {
+                let d = &*(l as *const COPYDATASTRUCT);
+                if d.dwData != shell::LINE || d.lpData.is_null() {
+                    return 0;
+                }
+                let text = from_wide(std::slice::from_raw_parts(d.lpData as *const u16, d.cbData as usize / 2));
+                let Ok(run) = parse_line(&text) else { return 0 };
+                return with(|a| a.run(&run)).is_some() as LRESULT;
+            }
+            WM_CLOSE => _ = DestroyWindow(w),
+            WM_ENDSESSION if wp != 0 => _ = with(App::end),
+            WM_DESTROY => {
+                with(App::end);
+                PostQuitMessage(0);
+            }
+            _ => return DefWindowProcW(w, m, wp, l),
+        }
+        0
+    }
+}
+
+pub fn run() -> Result<(), String> {
+    let config = crate::read_config();
+    let mut cloak = Cloak::new();
+    restore::from_file(&mut cloak); // a copy that was killed together with its guard
+    let window = unsafe {
+        let (name, hi) = (wide(crate::CLASS), GetModuleHandleW(null()));
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, lpszClassName: name.as_ptr(), ..std::mem::zeroed() });
+        // never shown, but not a message-only one: those are not told of changed screens
+        CreateWindowExW(WS_EX_TOOLWINDOW, name.as_ptr(), name.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), hi, null())
+    };
+    if window.is_null() {
+        return Err("no window for messages".into());
+    }
+    let mut app = App {
+        window,
+        model: Model::default(),
+        config: Config::default(),
+        mode: MAIN_MODE.into(),
+        kept: HashMap::new(),
+        hidden: HashSet::new(),
+        sent: HashMap::new(),
+        marks: HashMap::new(),
+        bare: HashSet::new(),
+        zoomed: HashSet::new(),
+        cloak,
+        frames: Frames::new(),
+        guard: None,
+        held: None,
+        lost_focus: None,
+        away: false,
+        paused: false,
+        retries: 0,
+        soon: false,
+    };
+    app.model.set_monitors(screens::all());
+    if app.model.monitors.is_empty() {
+        return Err("no screen".into());
+    }
+    if !restore::guarded(&mut app.guard) {
+        return Err("the guard that gives windows back could not start".into());
+    }
+    app.configure(config, true);
+    app.look(true);
+    APP.with(|a| *a.borrow_mut() = Some(app));
+    events::listen();
+    hook::install(window);
+    unsafe {
+        SetTimer(window, TICK, 500, None);
+        let mut m: MSG = std::mem::zeroed();
+        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+            DispatchMessageW(&m);
+        }
+    }
+    Ok(())
+}

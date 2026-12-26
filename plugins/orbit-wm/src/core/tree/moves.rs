@@ -1,0 +1,176 @@
+//! What the shortcuts do to the tree: splitting, moving the focus and the windows, resizing.
+use super::*;
+use crate::core::arrange::Layout;
+use crate::core::geom::Dir;
+
+impl Tree {
+    /// The next window opens beside (`Across`) or below (`Down`) the selected one. None: the other way than now.
+    pub fn split(&mut self, axis: Option<Axis>) {
+        let Some((p, i)) = self.seat(self.focus) else { return self.layout(axis) };
+        let axis = axis.or(self.axis(p).map(Axis::other)).unwrap_or(Axis::Across);
+        if self.kids(p).len() == 1 {
+            if let Some((a, ..)) = self.split_mut(p) {
+                *a = axis;
+            }
+            return;
+        }
+        let (inner, share) = (self.focus, self.nodes[&self.focus].share);
+        let outer = self.add(Kind::Split { axis, kids: vec![inner], last: inner });
+        if let Some(n) = self.nodes.get_mut(&outer) {
+            (n.parent, n.share) = (p, share);
+        }
+        if let Some(n) = self.nodes.get_mut(&inner) {
+            (n.parent, n.share) = (outer, 1.0);
+        }
+        if let Some((_, kids, _)) = self.split_mut(p) {
+            kids[i] = outer;
+        }
+        self.select(inner);
+    }
+
+    /// Turns the split that holds the selected window. None: the other way than now.
+    pub fn layout(&mut self, axis: Option<Axis>) {
+        let p = self.seat(self.focus).map_or(ROOT, |s| s.0);
+        if let Some((a, ..)) = self.split_mut(p) {
+            *a = axis.unwrap_or(a.other());
+        }
+    }
+
+    /// The child `dir` of the one at `i`, if the split runs that way.
+    fn beside(&self, parent: Id, i: usize, dir: Dir) -> Option<Id> {
+        if self.axis(parent)? != dir.axis() {
+            return None;
+        }
+        let at = if dir.forward() { i + 1 } else { i.checked_sub(1)? };
+        self.kids(parent).get(at).copied()
+    }
+
+    /// The closest neighbour of `id` that way: the ancestor of `id` it sits next to, and itself.
+    fn neighbour(&self, mut id: Id, dir: Dir) -> Option<(Id, Id)> {
+        loop {
+            let (p, i) = self.seat(id)?;
+            if let Some(n) = self.beside(p, i, dir) {
+                return Some((id, n));
+            }
+            id = p;
+        }
+    }
+
+    /// False at the edge of the workspace.
+    pub fn focus_dir(&mut self, dir: Dir) -> bool {
+        let Some((_, mut id)) = self.neighbour(self.focus, dir) else { return false };
+        while let Some(axis) = self.axis(id) {
+            let kids = self.kids(id);
+            let near = if dir.forward() { kids.first() } else { kids.last() };
+            match near {
+                Some(&near) if axis == dir.axis() => id = near,
+                _ => {
+                    id = self.deepest(id);
+                    break;
+                }
+            }
+        }
+        self.select(id);
+        true
+    }
+
+    /// Moves what is selected, as i3 does. False at the edge of the workspace.
+    pub fn move_dir(&mut self, dir: Dir) -> bool {
+        let id = self.focus;
+        let Some((p, i)) = self.seat(id) else { return false };
+        if let Some(n) = self.beside(p, i, dir) {
+            if let Some(axis) = self.axis(n) {
+                // into the split next to it: at the near end, or beside what had the focus there
+                self.detach(id);
+                let kids = self.kids(n);
+                let last = match self.nodes[&n].kind {
+                    Kind::Split { last, .. } => kids.iter().position(|&k| k == last).map_or(kids.len(), |i| i + 1),
+                    Kind::Win(_) => 0,
+                };
+                let at = if axis != dir.axis() { last } else if dir.forward() { 0 } else { kids.len() };
+                self.attach(n, at, id);
+            } else if let Some((_, kids, _)) = self.split_mut(p) {
+                let j = if dir.forward() { i + 1 } else { i - 1 };
+                kids.swap(i, j);
+            }
+        } else {
+            // out of its split, to that side of it
+            let mut child = p;
+            let outside = loop {
+                let Some((up, at)) = self.seat(child) else { break None };
+                if self.axis(up) == Some(dir.axis()) {
+                    break Some((up, at + dir.forward() as usize));
+                }
+                child = up;
+            };
+            if let Some((up, at)) = outside {
+                self.detach(id);
+                self.attach(up, at, id);
+            } else if self.axis(ROOT) == Some(dir.axis()) || self.kids(ROOT) == [id] {
+                return false;
+            } else {
+                self.detach(id);
+                let inner = self.wrap_root(dir.axis());
+                self.attach(ROOT, dir.forward() as usize, id);
+                self.tidy(inner);
+            }
+        }
+        self.tidy(p);
+        self.select(id);
+        true
+    }
+
+    /// Everything becomes one child of a root that runs along `axis`.
+    fn wrap_root(&mut self, axis: Axis) -> Id {
+        let old = self.nodes[&ROOT].kind.clone();
+        let inner = self.add(old);
+        for k in self.kids(inner).to_vec() {
+            if let Some(n) = self.nodes.get_mut(&k) {
+                n.parent = inner;
+            }
+        }
+        if let Some(n) = self.nodes.get_mut(&inner) {
+            n.parent = ROOT;
+        }
+        if let Some(n) = self.nodes.get_mut(&ROOT) {
+            n.kind = Kind::Split { axis, kids: vec![inner], last: inner };
+        }
+        inner
+    }
+
+    /// The two windows trade places.
+    pub fn swap(&mut self, a: Win, b: Win) {
+        let (Some(x), Some(y)) = (self.find(a), self.find(b)) else { return };
+        for (id, win) in [(x, b), (y, a)] {
+            if let Some(n) = self.nodes.get_mut(&id) {
+                n.kind = Kind::Win(win);
+            }
+        }
+        self.focus(a);
+    }
+
+    /// Moves the edge of `win` on that side outwards (or inwards). False if nothing lies there.
+    pub fn resize(&mut self, win: Win, dir: Dir, by: Amount, now: &Layout) -> bool {
+        let Some((id, n)) = self.find(win).and_then(|id| self.neighbour(id, dir)) else { return false };
+        let Some((p, _)) = self.seat(id) else { return false };
+        if !self.holds(self.zoom, p) {
+            return false; // zoomed in, its edge is that of the screen
+        }
+        let by = match by {
+            Amount::Percent(p) => p as f64 / 100.0,
+            Amount::Pixels(px) => px as f64 / now.room(p, dir.axis(), self.kids(p).len()).max(1) as f64,
+        };
+        let (mine, theirs) = (self.nodes[&id].share, self.nodes[&n].share);
+        let both = mine + theirs;
+        if both <= 2.0 * LEAST {
+            return false;
+        }
+        let new = (mine + by).clamp(LEAST, both - LEAST);
+        for (id, share) in [(id, new), (n, both - new)] {
+            if let Some(node) = self.nodes.get_mut(&id) {
+                node.share = share;
+            }
+        }
+        true
+    }
+}

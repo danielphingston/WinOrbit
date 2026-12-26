@@ -1,0 +1,120 @@
+//! What the shortcuts do, beyond moving windows around.
+use orbit_wm::core::command::{Command, Where, Zoom};
+use orbit_wm::core::config::Bind;
+use orbit_wm::core::keys;
+use windows_sys::Win32::Foundation::POINT;
+
+use super::*;
+use crate::sys::hook::Key;
+use crate::sys::{focus, windows};
+
+/// Whether holding the key down should go on and on.
+fn repeats(b: &Bind) -> bool {
+    use Command::*;
+    b.run.iter().all(|c| matches!(c, Focus(_) | Move(..) | Resize { .. } | Gaps { .. } | Go(Where::Next | Where::Prev)))
+}
+
+impl App {
+    pub(super) fn key(&mut self, id: usize) {
+        if let Some((vk, run)) = self.config.binds.get(id).map(|b| (b.vk, b.run.clone())) {
+            // the wheel zooms where the pointer is, as on WinOrbit's map
+            if keys::wheel(vk) && run.contains(&Command::Zoom(Zoom::In)) && !self.paused {
+                let mut p = POINT { x: 0, y: 0 };
+                unsafe { GetCursorPos(&mut p) };
+                if let Some(w) = self.model.under((p.x, p.y)) {
+                    self.model.focused(w);
+                }
+            }
+            self.run(&run);
+        }
+    }
+
+    pub(super) fn run(&mut self, commands: &[Command]) {
+        let mut changed = false;
+        for c in commands {
+            match c {
+                Command::Kill => {
+                    // never one behind the window the user is looking at
+                    if let Some(w) = self.model.focused_window().filter(|&w| w == focus::front()) {
+                        windows::close(w);
+                    }
+                }
+                Command::Exec(line) => shell::start(line),
+                Command::Reload => self.configure(crate::read_config(), false),
+                Command::Exit => _ = unsafe { PostMessageW(self.window, WM_CLOSE, 0, 0) },
+                Command::Mode(m) => {
+                    self.mode = m.clone();
+                    self.set_keys();
+                }
+                Command::Tiling(set) => match (self.paused, set.of(!self.paused)) {
+                    (false, false) => self.pause(),
+                    (true, true) => {
+                        self.paused = false;
+                        self.set_keys();
+                        self.look(true);
+                    }
+                    _ => {}
+                },
+                _ if self.paused || self.away => {}
+                c => changed |= self.model.run(c),
+            }
+        }
+        if changed {
+            self.apply(true);
+        }
+    }
+
+    pub(super) fn configure(&mut self, config: Config, start: bool) {
+        for (line, what) in &config.problems {
+            crate::log(&format!("i3.conf, line {line}: {what}"));
+        }
+        self.model.configure(&config);
+        config.start.iter().filter(|s| start || s.always).for_each(|s| shell::start(&s.line));
+        if config.look.round != self.config.look.round {
+            self.frames.round(config.look.round);
+            self.sent.clear(); // sent again, with their new corners
+        }
+        self.config = config;
+        self.mode = MAIN_MODE.into();
+        self.set_keys();
+        if !start {
+            self.apply(false);
+        }
+    }
+
+    fn set_keys(&self) {
+        // during a pause only what ends it
+        let kept = |b: &Bind| !self.paused || b.run.iter().any(|c| matches!(c, Command::Tiling(_) | Command::Exit));
+        let mode = if self.paused { MAIN_MODE } else { &self.mode };
+        let binds = self.config.binds.iter().enumerate().filter(|(_, b)| b.mode == mode && kept(b));
+        let keys = binds.map(|(id, b)| Key { mods: b.mods, vk: b.vk, id, repeats: repeats(b) }).collect();
+        hook::set(self.window, keys);
+    }
+
+    /// Gives all windows back and forgets them.
+    fn release(&mut self) {
+        self.frames.sync(&[]);
+        restore::give_back(&self.kept, &mut self.cloak);
+        self.model.known().into_iter().for_each(|w| self.model.remove(w));
+        self.kept.clear();
+        self.hidden.clear();
+        self.sent.clear();
+        self.marks.clear();
+        self.bare.clear();
+        self.zoomed.clear();
+        self.held = None;
+    }
+
+    pub(super) fn pause(&mut self) {
+        self.paused = true;
+        self.release();
+        self.set_keys();
+    }
+
+    pub(super) fn end(&mut self) {
+        if !self.paused {
+            self.pause();
+        }
+        hook::set(self.window, vec![]);
+    }
+}

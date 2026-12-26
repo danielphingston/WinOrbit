@@ -17,6 +17,7 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
         return;
     }
     drag_watch(ev == 0x000A);
+    if crate::orbit_wm::owns(w) { return; } // it puts its windows back itself
     let _aware = tiler::Aware::new(); // real pixels on every monitor, for the whole of the drag's handling
     if ev == 0x000A {
         unsnap::taken(w);

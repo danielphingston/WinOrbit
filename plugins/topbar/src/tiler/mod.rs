@@ -266,7 +266,7 @@ pub(crate) unsafe fn command(c: usize) {
     let Some(&c) = COMMANDS.get(c) else { return };
     let _aware = Aware::new();
     if !on() {
-        if matches!(c, Command::Toggle) {
+        if matches!(c, Command::Toggle) && !crate::orbit_wm::running() {
             ON.store(true, Relaxed);
             save();
             relay();

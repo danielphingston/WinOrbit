@@ -1,0 +1,195 @@
+//! Follows what the user and the programs do to the windows.
+use std::time::Duration;
+
+use orbit_wm::core::command::Command;
+use orbit_wm::core::model::Arrival;
+use windows_sys::Win32::Foundation::POINT;
+
+use super::*;
+use crate::sys::windows::{self, Sort};
+use crate::sys::focus;
+
+impl App {
+    pub(super) fn event(&mut self, what: Event, w: Win) {
+        if self.paused {
+            return;
+        }
+        let ours = self.model.knows(w);
+        match what {
+            Event::Front if w != focus::front() => {} // old news: the focus has moved on since
+            Event::Front if ours && !self.away => self.fronted(w),
+            Event::Grabbed if ours => {
+                self.held = windows::frame(w).map(|r| (w, r));
+                self.borders(&self.model.plan());
+            }
+            Event::Released => self.released(w),
+            Event::Front | Event::Shown if !ours || self.away => self.look_soon(),
+            Event::Gone if ours && !self.hidden.contains(&w) => self.look_soon(),
+            _ => {}
+        }
+    }
+
+    fn look_soon(&mut self) {
+        // not put off by further reports, or a steady stream of them would put it off for ever
+        if std::mem::replace(&mut self.soon, true) {
+            return;
+        }
+        unsafe { SetTimer(self.window, LOOK, 30, None) };
+    }
+
+    fn fronted(&mut self, w: Win) {
+        let elsewhere = !self.model.visible(w);
+        // when a window closes, Windows picks the next one, which can be on another workspace: nobody asked to go there
+        let gone = |f: Win| !windows::exists(f) || !windows::shown(f) || windows::minimised(f);
+        if elsewhere && self.model.focused_window().is_some_and(gone) {
+            self.look(false); // finds out and gives the focus to the next one here
+            return self.apply(true);
+        }
+        if elsewhere && self.lost_focus.take().is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+            return focus::give(self.model.focused_window());
+        }
+        self.model.focused(w);
+        self.apply(elsewhere);
+    }
+
+    fn released(&mut self, w: Win) {
+        let Some((held, was)) = self.held.take() else { return };
+        let Some(now) = windows::frame(held).filter(|_| held == w && self.model.knows(w)) else { return self.apply(false) };
+        let mut p = POINT { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut p) };
+        self.model.dropped(w, was, now, (p.x, p.y));
+        self.sent.remove(&w); // back into its tile, wherever it was let go
+        if self.model.floats(w) && !windows::maximised(w) {
+            self.sent.insert(w, now);
+        }
+        self.apply(false);
+    }
+
+    /// Takes in new windows and lets go of those that are gone. `first`: at the start, or after a pause.
+    pub(super) fn look(&mut self, first: bool) {
+        self.soon = false;
+        if self.paused {
+            return;
+        }
+        let known = self.model.known();
+        let on: Vec<Win> = known.iter().copied().filter(|w| !self.hidden.contains(w)).collect();
+        // all of them hidden at once, but not by us: another virtual desktop. They stay where they are until it is over
+        self.away = !on.is_empty() && on.iter().all(|&w| windows::exists(w) && windows::shown(w) && windows::cloaked(w));
+        if self.away {
+            return self.frames.sync(&[]);
+        }
+        let focused = self.model.focused_window();
+        for w in known {
+            let hidden = self.hidden.contains(&w);
+            let same = self.kept.get(&w).is_some_and(|b| b.pid == windows::pid(w));
+            let open = windows::exists(w) && same && windows::shown(w);
+            if !open || (!hidden && (windows::minimised(w) || windows::cloaked(w))) {
+                self.forget(w);
+            }
+        }
+        if focused.is_some() && focused != self.model.focused_window() {
+            self.lost_focus = Some(Instant::now());
+        }
+        let mut new: Vec<(Win, Sort)> = windows::all().into_iter().filter(|w| !self.model.knows(*w)).map(|w| (w, self.sort(w))).collect();
+        new.retain(|n| n.1 != Sort::No);
+        new.reverse(); // from the back, so that the one in front comes last and has the focus
+        let mut tiles = 0;
+        for &(w, sort) in &new {
+            // many at once: halves of halves, instead of one row of slivers
+            if first && sort == Sort::Tile {
+                if tiles >= 2 {
+                    self.model.run(&Command::Split(None));
+                }
+                tiles += 1;
+            }
+            self.adopt(w, sort);
+        }
+        self.kept.retain(|&w, b| windows::exists(w) && windows::pid(w) == b.pid);
+        if !new.is_empty() && !restore::write(&self.kept) {
+            crate::log("the places of the windows could not be saved: tiling is off");
+            return self.pause();
+        }
+        let front = focus::front();
+        if self.model.visible(front) {
+            self.model.focused(front);
+        }
+        // not away from WinOrbit's map, a game or anything else we do not manage
+        let ours = self.model.knows(front) || focus::nobody();
+        self.apply(ours && (new.iter().any(|n| n.0 == front) || focused != self.model.focused_window()));
+    }
+
+    fn sort(&self, w: Win) -> Sort {
+        let on = screens::of(w);
+        let screen = self.model.monitors.iter().find(|m| m.id == on).or(self.model.monitors.first());
+        screen.map_or(Sort::No, |m| windows::sort(w, m.full))
+    }
+
+    fn adopt(&mut self, w: Win, sort: Sort) {
+        let (Some(rect), Some(before)) = (windows::frame(w), restore::look(w)) else { return };
+        let floating = sort == Sort::Floating;
+        self.kept.entry(w).or_insert(before);
+        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, owner: windows::owner(w), monitor: None });
+        if floating {
+            self.sent.insert(w, rect); // it stays where it opened
+        }
+        if self.config.look.round.is_some() {
+            windows::corners(w, self.config.look.round);
+        }
+    }
+
+    fn forget(&mut self, w: Win) {
+        self.model.remove(w);
+        self.sent.remove(&w);
+        self.zoomed.remove(&w);
+        self.marks.remove(&w);
+        let bare = self.bare.remove(&w);
+        if self.held.is_some_and(|h| h.0 == w) {
+            self.held = None;
+        }
+        // one that went to the tray while it was hidden must be seen when it comes back
+        let hidden = self.hidden.remove(&w);
+        if windows::exists(w) {
+            if hidden {
+                self.cloak.show(w);
+            }
+            windows::mark(w, None);
+            if let Some(before) = self.kept.get(&w).filter(|_| bare) {
+                windows::restyle(w, before.style, false);
+            }
+        }
+    }
+
+    pub(super) fn tick(&mut self) {
+        if self.paused || self.away || self.held.is_some() {
+            return;
+        }
+        let w = focus::front();
+        if !self.model.visible(w) {
+            // some programs give their window its title or frame only after it was shown
+            if w != 0 && !self.model.knows(w) && self.sort(w) != Sort::No {
+                self.look(false);
+            }
+            return;
+        }
+        let now = windows::maximised(w);
+        if now != self.zoomed.contains(&w) {
+            if now {
+                self.zoomed.insert(w);
+            } else {
+                self.zoomed.remove(&w);
+                self.sent.remove(&w);
+            }
+            self.apply(false);
+        }
+    }
+
+    pub(super) fn screens(&mut self) {
+        let now = screens::all();
+        let same = |a: &Model| a.monitors.len() == now.len() && a.monitors.iter().zip(&now).all(|(a, b)| (a.id, a.full, a.work, a.dpi) == (b.id, b.full, b.work, b.dpi));
+        if !same(&self.model) {
+            self.model.set_monitors(now);
+            self.sent.clear();
+            self.apply(false);
+        }
+    }
+}

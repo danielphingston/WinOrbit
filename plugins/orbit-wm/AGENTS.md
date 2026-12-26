@@ -1,0 +1,21 @@
+# orbit-wm
+
+An i3-style tiling window manager that goes along with WinOrbit. English only. Works without WinRust's bar and without WinOrbit.
+
+| Path | What |
+|---|---|
+| `i3.conf` | the config file a first start writes; a test checks that it has no mistakes |
+| `src/core/` | no Windows calls, all of it tested: `tree/` (one workspace), `arrange.rs` (tree to rectangles), `model/` (workspaces, screens, commands), `plan.rs` (what the screen should look like), `config.rs`, `command.rs`, `rules.rs`, `keys.rs` |
+| `src/app/` | the program: `follow.rs` what windows do, `commands.rs` shortcuts, `apply.rs` carries out the plan |
+| `src/sys/` | Win32: hook, window events, moving, cloaking, borders, giving windows back |
+
+- One thread owns all state. The hook thread only compares keys and posts messages.
+- Every change goes through the model, then `plan()`, then `apply`. Nothing else moves or hides windows.
+- **A cloaked window cannot be reached by the user.** So: `restore::write` before anything is hidden, the guard process has to
+  run, and whatever forgets a window shows it first.
+- Cloaking uses an undocumented interface of Explorer (`sys/cloak.rs`) and falls back to minimising.
+- The bar (`plugins/topbar/src/orbit_wm.rs`) and WinOrbit (`sys/windows/mod.rs`) find out through window properties:
+  `OrbitWm.<mods>.<key>` on our window for each shortcut, `OrbitWmSpace` on each managed window.
+- `cargo test -p orbit-wm live_ -- --ignored` tries hiding, moving and focus on two windows it opens itself.
+- Do not start `orbit-wm.exe` to try a change unless asked: it moves every window of the user. Check with
+  `scripts\check.ps1 -p orbit-wm`.
