@@ -7,7 +7,7 @@ use orbit_core::{Command, R};
 use super::cards::Hit;
 use super::map::Map;
 use super::world::Thing;
-use super::pills::fit;
+use super::pills::{fit, Pill};
 use super::{a, palette};
 use crate::data::loader::ImgSrc;
 use crate::sys::gfx::{Align, Font, Gfx};
@@ -75,23 +75,32 @@ impl Map {
         let (icon, gap) = (36.0 * s, 6.0 * s);
         let mut x = vp.w - 14.0 * s;
         let mut pills = self.pills();
-        let widths: Vec<f64> = pills.iter().map(|p| g.text_width(p.label, Font::Body, px) + 22.0 * s).collect();
+        let width = |p: &Pill| if p.small { icon } else { g.text_width(p.label, Font::Body, px) + 22.0 * s };
+        let widths: Vec<f64> = pills.iter().map(width).collect();
         fit(&mut pills, &widths, icon, gap, x - bar.right() - 10.0 * s);
+        let unfold = self.unfold.x.clamp(0.0, 1.0);
+        let mut placed = vec![];
         for (p, w) in pills.into_iter().zip(widths) {
             let w = if p.small { icon } else { w };
             x -= w;
-            let r = R::new(x, y, w, strip_h);
-            g.fill(&r, 9.0 * s, if p.on { a(t.accent, 0.95) } else { a(t.card, 0.92) });
-            if !p.on {
-                g.stroke(&r, 9.0 * s, s, a(t.border, 0.6));
-            }
-            let ink = if p.on { t.bg } else { t.text2 };
-            match p.glyph.filter(|_| p.small) {
-                Some(c) => g.text(c.encode_utf8(&mut [0; 4]), Font::Icon, 15.0 * s, r.center().x, r.center().y - 7.5 * s, w, Align::Center, ink),
-                None => g.text(p.label, Font::Body, px, r.center().x, ty, w, Align::Center, ink),
-            };
-            self.hud_hits.push(Hit { rect: r, act: p.act, thing: None });
+            // They slide out from behind the ones that stay, which are drawn last.
+            let k = if p.folds { unfold } else { 1.0 };
+            placed.push((p, R::new(x + (1.0 - k) * 40.0 * s, y, w, strip_h), k));
             x -= gap;
+        }
+        for (p, r, k) in placed.into_iter().rev().filter(|p| p.2 > 0.01) {
+            g.fill(&r, 9.0 * s, if p.on { a(t.accent, 0.95 * k) } else { a(t.card, 0.92 * k) });
+            if !p.on {
+                g.stroke(&r, 9.0 * s, s, a(t.border, 0.6 * k));
+            }
+            let ink = a(if p.on { t.bg } else { t.text2 }, k);
+            match p.glyph.filter(|_| p.small) {
+                Some(c) => g.text(c.encode_utf8(&mut [0; 4]), Font::Icon, 15.0 * s, r.center().x, r.center().y - 7.5 * s, r.w, Align::Center, ink),
+                None => g.text(p.label, Font::Body, px, r.center().x, ty, r.w, Align::Center, ink),
+            };
+            if !p.folds || self.cfg.buttons_open {
+                self.hud_hits.push(Hit { rect: r, act: p.act, thing: None });
+            }
         }
 
         if let Some((text, fade)) = self.toast_now() {

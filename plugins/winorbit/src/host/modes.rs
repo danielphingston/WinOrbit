@@ -252,10 +252,20 @@ impl Host {
         self.visible.store(false, Relaxed);
     }
 
+    /// A point of the map in screen pixels.
+    pub(super) fn on_screen(&self, p: Option<V2>) -> Option<(i32, i32)> {
+        p.map(|p| ((self.mon.x + p.x) as i32, (self.mon.y + p.y) as i32))
+    }
+
     /// Something else took the foreground, e.g. an app we launched or a dialog.
     pub(super) fn focus_moved(&mut self) {
         let front = unsafe { GetForegroundWindow() };
         if self.mode != Mode::Shown || front.is_invalid() || front == self.hwnd {
+            return;
+        }
+        // The hidden window behind the menu of a tray icon. Something visible may still follow.
+        if !unsafe { IsWindowVisible(front) }.as_bool() {
+            self.check_focus = Some(Instant::now() + Duration::from_millis(150));
             return;
         }
         self.refresh_windows();

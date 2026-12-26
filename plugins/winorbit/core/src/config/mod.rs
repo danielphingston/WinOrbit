@@ -84,6 +84,8 @@ pub struct Config {
     pub controller: bool,
     /// What the buttons do has been explained once.
     pub controller_explained: bool,
+    /// The buttons at the bottom right are unfolded.
+    pub buttons_open: bool,
     /// Off: started at sign-in, it ends again at once.
     pub start_with_windows: bool,
     pub open_at_sign_in: bool,
@@ -128,6 +130,7 @@ impl Default for Config {
             small_instant: false,
             controller: true,
             controller_explained: false,
+            buttons_open: false,
             start_with_windows: true,
             open_at_sign_in: true,
             hide_taskbar: false,

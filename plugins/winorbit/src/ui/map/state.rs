@@ -63,12 +63,15 @@ impl Map {
         if self.theme_t < 1.0 || self.menu.visible() || self.palette.open || self.palette.show.x > 0.01 || self.toast.is_some() || self.stats.is_some() {
             return None;
         }
+        if self.unfold.x != self.cfg.buttons_open as u8 as f64 {
+            return None;
+        }
         let mut h = std::hash::DefaultHasher::new();
         for c in &self.crumbs {
             c.title.hash(&mut h);
         }
         let title = self.selected.and_then(|s| self.world.windows().find(|w| w.1.hwnd == s)).map(|w| &w.1.title);
-        (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.vp.w as u32, self.vp.h as u32).hash(&mut h);
+        (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.tray, self.cfg.buttons_open, self.vp.w as u32, self.vp.h as u32).hash(&mut h);
         Some(h.finish())
     }
 
@@ -144,6 +147,7 @@ impl Map {
         let mut moving = self.cam.step(dt);
         moving |= self.world.step(dt);
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);
+        moving |= self.unfold.settle(self.cfg.buttons_open as u8 as f64, 22.0, dt, 0.004);
         moving |= self.step_menu(dt);
         moving |= self.assets.reader.step(dt);
         if self.theme_t < 1.0 {

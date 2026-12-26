@@ -58,9 +58,11 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Menu | Options, on the home screen only |
 | View | Home, there again closes the map |
 
-**Options** (bottom right) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning (nothing moves while Animation effects are off in Windows), how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; Small windows switch instantly does that for windows smaller than 40% of the screen), layouts, themes and the wallpaper.
+**The buttons at the bottom right** fold away behind **…**, which remembers whether they were open. The **^** next to it shows the tray icons while WinRust's bar runs hidden.
 
-**Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then has buttons for notifications and quick settings. The tray icons are only on the taskbar. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
+**Options** (one of those buttons) has the motion presets (Calm, Smooth, Snappy, Off) with fine tuning (nothing moves while Animation effects are off in Windows), how scrolling behaves (Free, Settle on the nearest view, One view per notch), the Alt+Tab animation (Fade, Fly, Instant; Small windows switch instantly does that for windows smaller than 40% of the screen), layouts, themes and the wallpaper.
+
+**Options > Taskbar > Hide the Windows taskbar** keeps it off the screen while WinOrbit runs, and windows get its space. The map then has buttons for notifications and quick settings. The tray icons are only on the taskbar, unless WinRust's bar runs. It comes back in its old mode when WinOrbit ends, also after a crash. If it ever does not, run `winorbit.exe --show-taskbar`. While WinRust's bar runs, that one is hidden instead.
 
 **Take a screenshot**, `Win+Shift+S` and `Win+Shift+R` use Windows' own Snipping Tool as long as Explorer runs.
 

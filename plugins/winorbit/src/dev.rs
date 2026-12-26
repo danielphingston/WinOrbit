@@ -247,6 +247,14 @@ pub fn shots(dir: &str) -> Result<(), String> {
     shot(&mut g, &mut map, "15-add")?;
     map.palette.close();
     map.search();
+    (map.barless, map.tray) = (true, true);
+    settle(&mut g, &mut map, 0.6)?;
+    shot(&mut g, &mut map, "15a-folded")?;
+    map.cfg.buttons_open = true;
+    settle(&mut g, &mut map, 0.1)?;
+    shot(&mut g, &mut map, "15a-unfolding")?;
+    settle(&mut g, &mut map, 0.6)?;
+    shot(&mut g, &mut map, "15a-unfolded")?;
     map.toggle_options();
     map.menu.step(1);
     map.menu.step(1);
@@ -263,7 +271,6 @@ pub fn shots(dir: &str) -> Result<(), String> {
     // A small screen, where the buttons at the bottom have to shrink.
     map.palette.close();
     map.search();
-    map.barless = true;
     map.resize(1024, 768, 1.0);
     map.fly_to(&Thing::Cluster("games".into()));
     settle(&mut g, &mut map, 1.0)?;

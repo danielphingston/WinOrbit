@@ -11,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use orbit_core::theme::NamedTheme;
-use orbit_core::{Camera, Config, Target, Theme, R, V2};
+use orbit_core::{Camera, Config, Spring, Target, Theme, R, V2};
 
 use self::blocks::Hold;
 use self::neighbour::Spot;
@@ -69,6 +69,10 @@ pub struct Map {
     pub reorder: bool,
     /// No taskbar is on the screen, so the map offers what it would open.
     pub barless: bool,
+    /// The tray icons are not on the screen, but WinRust's bar can show them.
+    pub tray: bool,
+    /// How far the buttons at the bottom right are unfolded.
+    pub(super) unfold: Spring,
     /// Whether a minimised window still has a picture, once that is known.
     pub pictures: HashMap<isize, bool>,
     /// (avg ms, max ms, fps) when the frame counter is on.
@@ -112,6 +116,8 @@ impl Map {
             still: !animations_on(),
             reorder: true,
             barless: false,
+            tray: false,
+            unfold: Spring::at(cfg.buttons_open as u8 as f64),
             pictures: HashMap::new(),
             stats: None,
             frame_ms: VecDeque::new(),

@@ -7,7 +7,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use orbit_core::command::Panel;
 
 // As in the bar's orbit.rs.
-const ASK: u32 = WM_APP + 91;
+const ASK: u32 = WM_APP + 0x2F91;
 const BRING: usize = 6;
 const SHOW_BAR: usize = 20;
 const HIDE_BAR: usize = 21;
@@ -20,18 +20,20 @@ pub fn running() -> bool {
     bar().is_some()
 }
 
-pub fn open(panel: Panel) -> Result<(), String> {
+pub fn open(panel: Panel, tray: Option<(i32, i32)>) -> Result<(), String> {
     let what = match panel {
         Panel::QuickSettings => 0,
         Panel::Notifications => 1,
+        Panel::Tray => 2,
         Panel::BarSettings => 3,
         Panel::Record => 4,
         Panel::Snip => 5,
     };
+    let at = tray.filter(|_| panel == Panel::Tray).map_or(0, |(x, y)| (x as u16 as u32 | (y as u16 as u32) << 16) as i32);
     let bar = bar().ok_or("WinRust's bar is not running")?;
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
-        PostMessageW(bar, ASK, WPARAM(what), LPARAM(0)).map_err(|_| "WinRust's bar is older than WinOrbit. Install both again".into())
+        PostMessageW(bar, ASK, WPARAM(what), LPARAM(at as isize)).map_err(|_| "WinRust's bar is older than WinOrbit. Install both again".into())
     }
 }
 

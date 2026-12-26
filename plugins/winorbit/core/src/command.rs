@@ -16,6 +16,8 @@ pub enum PowerPlan {
 pub enum Panel {
     QuickSettings,
     Notifications,
+    /// The icons of programs running in the background.
+    Tray,
     BarSettings,
     Record,
     Snip,
@@ -52,6 +54,8 @@ pub enum Command {
     ScrollOpens { on: bool },
     SmallInstant { on: bool },
     Controller { on: bool },
+    /// Unfolds the buttons at the bottom right.
+    Buttons { on: bool },
     OpenAtSignIn { on: bool },
     StartWithWindows { on: bool },
     HideTaskbar { on: bool },
@@ -145,6 +149,9 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     }
     add("Quick settings: Wi-Fi, Bluetooth, volume", Panel { panel: self::Panel::QuickSettings }, false);
     add("Notifications and calendar", Panel { panel: self::Panel::Notifications }, false);
+    add("Tray icons", Panel { panel: self::Panel::Tray }, false);
+    add("Bottom buttons: show", Buttons { on: true }, false);
+    add("Bottom buttons: fold away", Buttons { on: false }, false);
     add("Record the screen", Panel { panel: self::Panel::Record }, false);
     add("Taskbar settings", Panel { panel: self::Panel::BarSettings }, false);
     add("WinRust bar: show", ShowBar { on: true }, false);

@@ -96,6 +96,7 @@ impl Host {
                 self.change(|cfg| cfg.controller = on);
                 self.say(if on { "Hold View and Menu together to open the map" } else { "Controllers are ignored" });
             }
+            Command::Buttons { on } => self.change(|cfg| cfg.buttons_open = on),
             Command::SmallInstant { on } => {
                 self.change(|cfg| cfg.small_instant = on);
                 self.say(if on { "Small windows switch instantly" } else { "Small windows are animated like the others" });
@@ -119,7 +120,7 @@ impl Host {
             }
             Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
             Command::Panel { panel } => {
-                if let Err(e) = panels::open(panel) {
+                if let Err(e) = panels::open(panel, self.on_screen(self.map.tray_button())) {
                     self.say(e);
                 }
             }
@@ -202,7 +203,7 @@ impl Host {
         }
         self.map.assets.loader.task(move || {
             std::thread::sleep(std::time::Duration::from_millis(450));
-            Msg::Done(panels::open(panel).map(|_| String::new()))
+            Msg::Done(panels::open(panel, None).map(|_| String::new()))
         });
     }
 }

@@ -48,6 +48,7 @@ impl Map {
         }
         let mut views: Vec<_> = View::ALL.iter().map(|&v| run(v.label(), c.view == v, Command::View { view: v })).collect();
         views.push(Entry::Line);
+        views.push(run("Show all bottom buttons", c.buttons_open, Command::Buttons { on: !c.buttons_open }));
         views.push(run("Reset block positions", false, Command::ResetBlocks));
         let edge = |label: &str, ms| run(label, c.bottom_home_ms == ms, Command::BottomHome { ms });
         let mut bottom = vec![edge("Only without a taskbar", None), edge("Off", Some(0)), Entry::Line];
@@ -102,6 +103,7 @@ fn taskbar_rows(c: &Config) -> Vec<Entry<Action>> {
         Entry::Line,
     ];
     if winrust::running() {
+        rows.insert(2, open("Tray icons", Panel::Tray));
         let shown = winrust::bar_shown();
         rows.push(Entry::Item("Show WinRust's bar".into(), shown, Action::Run(Command::ShowBar { on: !shown })));
         rows.push(open("Bar settings", Panel::BarSettings));
