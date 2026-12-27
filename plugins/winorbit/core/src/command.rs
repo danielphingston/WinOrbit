@@ -74,6 +74,12 @@ pub enum Command {
     /// Keeps WinRust's bar on the screen, or not.
     #[serde(skip)]
     ShowBar { on: bool },
+    /// Takes a block off home, or brings it back.
+    #[serde(skip)]
+    ShowBlock { id: String, on: bool },
+    /// The same for a set of games in their block.
+    #[serde(skip)]
+    GameSet { title: String, on: bool },
     /// Puts the blocks of the current layout back where they belong.
     ResetBlocks,
     /// An image file behind the map, or none.

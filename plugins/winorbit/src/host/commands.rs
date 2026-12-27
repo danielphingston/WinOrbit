@@ -136,6 +136,18 @@ impl Host {
                 self.refresh_options();
             }
             Command::ResetBlocks => self.reset_blocks(),
+            Command::ShowBlock { id, on } => {
+                self.change(|cfg| cfg.show_block(&id, on));
+                if !on {
+                    self.say("Removed. Ctrl+Z to undo, or Options > Blocks");
+                }
+            }
+            Command::GameSet { title, on } => {
+                self.change(|cfg| cfg.show_games(&title, on));
+                if !on {
+                    self.say(format!("{title} is hidden. Ctrl+Z to undo"));
+                }
+            }
             Command::Wallpaper { path } => {
                 self.say(if path.is_some() { "Wallpaper set" } else { "Wallpaper removed" });
                 self.change(|cfg| {

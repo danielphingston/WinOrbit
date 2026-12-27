@@ -1,10 +1,13 @@
 //! Menus drawn in the map's own style. Submenus open beside their row.
-use orbit_core::{Spring, R, V2};
+use std::sync::Arc;
+
+use orbit_core::{Command, Spring, R, V2};
 
 use super::a;
 use super::cards::Hit;
 use super::hud::Action;
 use super::map::Map;
+use super::world::Thing;
 use crate::sys::gfx::{Align, Font, Gfx};
 use crate::sys::menu::Entry;
 
@@ -18,6 +21,8 @@ pub struct Menu {
     pub open: bool,
     /// Shows the options, which are read again after every change.
     pub options: bool,
+    /// The block whose menu this is, and what in it was pointed at.
+    pub block: Option<(Arc<str>, Option<Thing>)>,
     pub(super) entries: Vec<Entry<Action>>,
     /// The row whose submenu is open, for every level that has one.
     path: Vec<usize>,
@@ -84,7 +89,8 @@ impl Menu {
             Entry::Line => return None,
         };
         // Settings and sizes invite trying several values.
-        let tune = self.options && level > 0 && matches!(act, Action::Run(_)) || matches!(act, Action::Scale(..) | Action::Mute);
+        let shows = matches!(act, Action::Run(Command::ShowBlock { .. } | Command::GameSet { .. }));
+        let tune = level > 0 && (shows || self.options && matches!(act, Action::Run(_))) || matches!(act, Action::Scale(..) | Action::Mute);
         self.open = tune;
         Some(act)
     }

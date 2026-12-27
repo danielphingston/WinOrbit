@@ -68,7 +68,7 @@ impl Palette {
             }
         }
         let mut seen = HashSet::new();
-        for s in world.items().map(|i| &i.spec) {
+        for s in world.specs() {
             // Games stand on several shelves, and side apps are also in the window list.
             if matches!(s.thing, Thing::Dock(_)) || (matches!(s.thing, Thing::Game(_)) && seen.contains(&s.thing)) {
                 continue;
@@ -165,7 +165,7 @@ pub fn dock_of(s: &Spec, side: Side, apps: &[App]) -> Option<Dock> {
 fn place_hits(q: &str, side: Option<Side>, world: &World, apps: &[App]) -> Vec<(f64, Found)> {
     let mut seen = HashSet::new();
     let mut out = vec![];
-    for s in world.items().map(|i| &i.spec) {
+    for s in world.specs() {
         let Some(score) = matches(q, s) else { continue };
         let (title, act, key) = match side {
             None => {

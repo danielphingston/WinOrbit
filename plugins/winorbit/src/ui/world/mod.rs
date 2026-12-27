@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use orbit_core::{Spring, SpringRect, R};
 
-pub use blocks::{Fill, WINDOWS};
+pub use blocks::{Fill, GAMES, WINDOWS};
 pub use cluster::reduced;
 pub use specs::{command_for, dock_window, pin_thing};
 pub use types::{Body, Cluster, Item, Shelf, Sources, Spec, Thing};
@@ -22,6 +22,10 @@ pub struct World {
     pub hub: SpringRect,
     hub_goal: R,
     pub clusters: Vec<Cluster>,
+    /// The blocks that can be taken off home, with their titles, whether they are there or not.
+    pub optional: Vec<(Arc<str>, String)>,
+    /// What stands in blocks and sets that are not shown.
+    away: Vec<Spec>,
     pub bounds: R,
     aspect: f64,
     home: String,
@@ -55,7 +59,7 @@ pub fn in_place(thing: &Thing, win: &Win) -> bool {
 
 impl World {
     pub fn new(aspect: f64) -> Self {
-        Self { hub: SpringRect::default(), hub_goal: R::default(), clusters: vec![], bounds: R::default(), aspect, home: crate::sys::shell::home(), held: None, pace: 13.0 }
+        Self { hub: SpringRect::default(), hub_goal: R::default(), clusters: vec![], optional: vec![], away: vec![], bounds: R::default(), aspect, home: crate::sys::shell::home(), held: None, pace: 13.0 }
     }
 
     pub fn set_aspect(&mut self, aspect: f64) {
@@ -128,6 +132,11 @@ impl World {
 
     pub fn items(&self) -> impl Iterator<Item = &Item> {
         self.clusters.iter().flat_map(|c| &c.items).filter(|i| !i.leaving)
+    }
+
+    /// Everything there is, also what is not shown.
+    pub fn specs(&self) -> impl Iterator<Item = &Spec> {
+        self.items().map(|i| &i.spec).chain(&self.away)
     }
 
     pub fn windows(&self) -> impl Iterator<Item = (&Item, &Win)> {

@@ -79,6 +79,7 @@ impl Map {
             Entry::Sub("Scrolling".into(), wheel),
             Entry::Sub("Alt+Tab".into(), alt),
             Entry::Sub("Layout".into(), views),
+            Entry::Sub("Blocks".into(), self.block_rows()),
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
             Entry::Sub("Visualiser".into(), visual_rows(&c.visualiser)),

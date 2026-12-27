@@ -102,7 +102,7 @@ impl Host {
                 None => self.open(t),
             },
             t @ Thing::App(_) => {
-                let running = self.map.world.items().find(|i| i.spec.thing == t).and_then(|i| match i.spec.body {
+                let running = self.map.world.specs().find(|s| s.thing == t).and_then(|s| match s.body {
                     Body::App { running, .. } => running,
                     _ => None,
                 });
@@ -121,7 +121,7 @@ impl Host {
     }
 
     pub(super) fn open(&mut self, t: Thing) {
-        let name = self.map.world.items().find(|i| i.spec.thing == t).map(|i| i.spec.title.clone());
+        let name = self.map.world.specs().find(|s| s.thing == t).map(|s| s.title.clone());
         let (target, args) = match t {
             Thing::App(id) => (format!(r"shell:AppsFolder\{id}"), vec![]),
             Thing::Folder(p) | Thing::File(p) => (p.to_string(), vec![]),

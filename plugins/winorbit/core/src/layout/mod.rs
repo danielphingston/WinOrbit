@@ -302,6 +302,20 @@ mod tests {
     }
 
     #[test]
+    fn any_blocks_can_be_missing() {
+        for view in View::ALL {
+            for set in 0..1u32 << (ASKS.len() - 1) {
+                let some: Vec<Ask> = (0..ASKS.len()).filter(|i| *i == 0 || set >> (i - 1) & 1 == 1).map(|i| ASKS[i]).collect();
+                let a = arrange(view, 1.78, &some);
+                for (i, x) in a.clusters.iter().enumerate() {
+                    assert!(x.w > 50.0 && x.h > 50.0 && !x.inset(0.01).intersects(&a.hub.inset(0.01)), "{view:?} {set:b} {x:?}");
+                    assert!(a.clusters[i + 1..].iter().all(|y| !x.inset(0.01).intersects(&y.inset(0.01))), "{view:?} {set:b}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn windows_are_in_the_middle() {
         for view in View::ALL {
             for asks in [&ASKS[..], &ASKS[4..]].map(|x| [&[ASKS[0]], x].concat()) {

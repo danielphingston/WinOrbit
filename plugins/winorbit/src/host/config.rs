@@ -38,6 +38,9 @@ impl Host {
         if self.map.menu.open && self.map.menu.options {
             let now = self.map.options();
             self.map.menu.refresh(now);
+        } else if let Some((id, on)) = self.map.menu.block.clone().filter(|_| self.map.menu.open) {
+            let now = self.map.block_entries(&id, on.as_ref());
+            self.map.menu.refresh(now);
         }
     }
 

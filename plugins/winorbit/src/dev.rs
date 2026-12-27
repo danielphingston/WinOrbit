@@ -1,5 +1,6 @@
 //! `winorbit --shots <dir>`: renders real data at several zooms to PNG without opening a
 //! window, and reports CPU time per frame while flying between them.
+mod blocks;
 mod bottom;
 mod cpu;
 mod music;
@@ -88,7 +89,8 @@ pub fn shots(dir: &str) -> Result<(), String> {
     settle(&mut g, &mut map, 5.0)?;
     shot(&mut g, &mut map, "01-home")?;
     music::shots(&mut g, &mut map, &settle, &shot)?;
-    if std::env::var("WINORBIT_ONLY").is_ok_and(|v| v == "music") {
+    blocks::shots(&mut g, &mut map, &settle, &shot)?;
+    if std::env::var("WINORBIT_ONLY").is_ok_and(|v| v == "home") {
         return Ok(());
     }
     map.power_menu();

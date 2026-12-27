@@ -121,6 +121,12 @@ pub struct Config {
     #[serde(skip_serializing_if = "Visual::is_default")]
     pub visualiser: Visual,
     pub groups: Vec<String>,
+    /// Blocks that the user took off home, by id.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<String>,
+    /// Sets of games that are not shown, by title.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub games_hidden: Vec<String>,
     /// Blocks the user has moved, by layout and block id: x, y, width, height in world units.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub placed: BTreeMap<String, BTreeMap<String, [f64; 4]>>,
@@ -159,10 +165,20 @@ impl Default for Config {
             wallpaper_dim: 0.0,
             visualiser: Visual::default(),
             groups: vec![],
+            hidden: vec![],
+            games_hidden: vec![],
             placed: BTreeMap::new(),
             docks: vec![],
             pins: vec![],
         }
+    }
+}
+
+/// Puts a name on a list, or takes it off.
+fn set(list: &mut Vec<String>, name: &str, on: bool) {
+    list.retain(|n| n != name);
+    if on {
+        list.push(name.into());
     }
 }
 
@@ -171,6 +187,22 @@ impl Config {
     /// user chose, only without a taskbar: its Start button and apps are in the same place.
     pub fn bottom_home(&self, barless: bool) -> u32 {
         self.bottom_home_ms.unwrap_or(if barless { 400 } else { 0 })
+    }
+
+    pub fn shows(&self, block: &str) -> bool {
+        !self.hidden.iter().any(|h| h == block)
+    }
+
+    pub fn show_block(&mut self, id: &str, on: bool) {
+        set(&mut self.hidden, id, !on);
+    }
+
+    pub fn shows_games(&self, title: &str) -> bool {
+        !self.games_hidden.iter().any(|h| h == title)
+    }
+
+    pub fn show_games(&mut self, title: &str, on: bool) {
+        set(&mut self.games_hidden, title, !on);
     }
 
     /// Where the user put a block in the current layout.
@@ -267,6 +299,19 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocks_and_games_can_be_put_away_and_brought_back() {
+        let mut c = Config::default();
+        c.show_block("recent", false);
+        c.show_block("recent", false);
+        c.show_games("Favorites", false);
+        let mut c = Config::parse(&c.to_toml()).unwrap();
+        assert!(c.hidden == ["recent"] && !c.shows("recent") && c.shows("games") && !c.shows_games("Favorites"));
+        c.show_block("recent", true);
+        c.show_games("Favorites", true);
+        assert_eq!(c, Config::default());
+    }
 
     #[test]
     fn migrates_v1_and_round_trips() {

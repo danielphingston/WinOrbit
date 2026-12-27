@@ -26,6 +26,8 @@ pub fn shots(g: &mut Gfx, map: &mut Map, settle: &Settle, shot: &Shot) -> Result
     let before = map.cfg.clone();
     map.cfg.wallpaper = map.cfg.wallpaper.take().or_else(crate::sys::settings::windows_wallpaper);
     let now = music();
+    // longer to measure the GPU from outside
+    let secs = std::env::var("WINORBIT_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(0.8);
     let median = |mut ms: Vec<f64>| {
         ms.sort_by(f64::total_cmp);
         ms[ms.len() / 2]
@@ -36,7 +38,8 @@ pub fn shots(g: &mut Gfx, map: &mut Map, settle: &Settle, shot: &Shot) -> Result
         map.resync();
         settle(g, map, 1.2)?;
         map.pulse.now = if effect == Effect::Off { Spectrum::default() } else { now };
-        println!("{name}: {:.2} ms", median(settle(g, map, 0.8)?));
+        println!("{name}");
+        println!("  {:.2} ms", median(settle(g, map, secs)?));
         shot(g, map, name)
     };
     show("20-music-off", Effect::Off, Strength::Subtle, Colours::Wallpaper)?;

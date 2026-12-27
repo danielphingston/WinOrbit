@@ -1,6 +1,7 @@
 //! The map: model, motion and drawing. Knows nothing about real windows or the message loop.
 pub mod assets;
 mod assets_budget;
+mod block_menu;
 pub mod cards;
 pub mod hub;
 pub mod hud;

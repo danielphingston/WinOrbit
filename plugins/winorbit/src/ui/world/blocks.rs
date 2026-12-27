@@ -16,6 +16,7 @@ use crate::ui::{ago, bytes, plural};
 
 /// The one block other code goes to by name.
 pub const WINDOWS: &str = "windows";
+pub const GAMES: &str = "games";
 
 pub(super) struct Block {
     /// Kept in the user's settings with the block's own place, so it must never change.
@@ -28,6 +29,8 @@ pub(super) struct Block {
     pub ask: Ask,
     pub fill: Fill,
     pub specs: Vec<Spec>,
+    /// Not shown, but found by the search.
+    pub away: Vec<Spec>,
 }
 
 /// How the cards share the block's area.
@@ -53,6 +56,7 @@ impl Block {
             ask: Ask { seat, weight: if specs.len() > 6 { 0.95 } else { 0.8 } },
             fill: Fill::Grid { aspect: 1.5, gap: 10.0, max_w: 300.0, stretch: 1.3 },
             specs,
+            away: vec![],
         }
     }
 
@@ -160,6 +164,7 @@ fn apps(d: &Data) -> Option<Block> {
 fn games(d: &Data) -> Option<Block> {
     let lib = &d.src.library;
     let last = lib.games.first()?;
+    // The number stays that of the whole list, so that hiding one does not make the others new.
     let shelf = |(i, s): (usize, &Shelf)| {
         let id: Arc<str> = format!("{i}:{}", s.title).into();
         s.games.iter().map(|&g| game_spec(&lib.games[g], id.clone(), d.now)).collect::<Vec<_>>()
@@ -170,8 +175,11 @@ fn games(d: &Data) -> Option<Block> {
     if last.last_played > 0 {
         note += &format!(" · {} {}", last.name, ago(d.now, last.last_played));
     }
-    let specs = lib.shelves.iter().enumerate().flat_map(shelf).collect();
-    Some(Block::new("games", "Games", Seat::Right, specs).note(note).weight(1.9).fill(Fill::Shelves(Cards::Covers)))
+    let (shown, away): (Vec<_>, Vec<_>) = lib.shelves.iter().enumerate().partition(|(_, s)| d.cfg.shows_games(&s.title));
+    let specs = shown.into_iter().flat_map(shelf).collect();
+    let away = away.into_iter().flat_map(shelf).collect();
+    let b = Block { hint: "All sets are hidden. Right-click to show one", away, ..Block::new(GAMES, "Games", Seat::Right, specs) };
+    Some(b.note(note).weight(1.9).fill(Fill::Shelves(Cards::Covers)))
 }
 
 fn settings() -> Block {
