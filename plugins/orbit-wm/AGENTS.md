@@ -5,7 +5,7 @@ An i3-style tiling window manager that goes along with WinOrbit. English only. W
 | Path | What |
 |---|---|
 | `orbitwm.conf` | the config file a first start writes; a test checks that it has no mistakes |
-| `src/core/` | no Windows calls, all of it tested: `tree/` (one workspace), `arrange.rs` (tree to rectangles), `model/` (workspaces, screens, commands), `plan.rs` (what the screen should look like), `config.rs`, `command.rs`, `rules.rs`, `keys.rs` |
+| `src/core/` | no Windows calls, all of it tested: `tree/` (one workspace), `arrange.rs` (tree to rectangles), `model/` (workspaces, screens, commands, scratchpad, marks), `plan.rs` (what the screen should look like), `config.rs`, `look.rs`, `command.rs`, `parse.rs`, `rules.rs`, `keys.rs` |
 | `src/app/` | the program: `follow.rs` what windows do, `commands.rs` shortcuts, `apply.rs` carries out the plan |
 | `src/sys/` | Win32: hook, window events, moving, cloaking, borders, the titles of tabs (`strips.rs`), giving windows back |
 

@@ -133,6 +133,15 @@ impl Tree {
         inner
     }
 
+    /// Other windows in the same places.
+    pub fn rename(&mut self, new: &dyn Fn(Win) -> Win) {
+        for n in self.nodes.values_mut() {
+            if let Kind::Win(w) = &mut n.kind {
+                *w = new(*w);
+            }
+        }
+    }
+
     /// The two windows trade places.
     pub fn swap(&mut self, a: Win, b: Win) {
         let (Some(x), Some(y)) = (self.find(a), self.find(b)) else { return };

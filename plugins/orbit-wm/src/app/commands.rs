@@ -39,6 +39,15 @@ impl App {
                         windows::close(w);
                     }
                 }
+                Command::On(when, run) if !self.paused && !self.away => {
+                    for w in self.model.known() {
+                        self.model.retitle(w, windows::title(w));
+                    }
+                    if run.contains(&Command::Kill) {
+                        self.model.chosen(when).into_iter().for_each(windows::close);
+                    }
+                    changed |= self.model.run(c);
+                }
                 Command::Exec(line) => shell::start(line),
                 Command::Reload => self.configure(crate::read_config(), false),
                 Command::Exit => _ = unsafe { PostMessageW(self.window, WM_CLOSE, 0, 0) },

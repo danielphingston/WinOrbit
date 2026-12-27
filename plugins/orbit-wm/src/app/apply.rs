@@ -133,7 +133,10 @@ impl App {
                 let tone = if !t.on { Tone::Behind } else if plan.focus == Some(t.win) { Tone::Focused } else { Tone::Front };
                 let (back, ink) = self.model.look.title(tone);
                 let more = if t.count > 1 { format!("  +{}", t.count - 1) } else { String::new() };
-                Face { win: t.win, text: windows::title(t.win) + &more, rect: t.rect, on: t.on, back, ink }
+                // as in i3, those that begin with _ are not shown
+                let marks = self.model.marks(t.win).iter().filter(|m| self.model.look.marks && !m.starts_with('_'));
+                let marks: String = marks.map(|m| format!("[{m}] ")).collect();
+                Face { win: t.win, text: marks + &windows::title(t.win) + &more, rect: t.rect, on: t.on, back, ink }
             };
             Strip { rect: s.rect, faces: s.tabs.iter().map(face).collect() }
         };

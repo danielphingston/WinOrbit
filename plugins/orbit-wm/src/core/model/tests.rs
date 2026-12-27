@@ -162,6 +162,8 @@ fn no_window_is_lost_whatever_is_pressed() {
         "floating toggle", "fullscreen", "focus parent", "focus mode_toggle", "resize grow width 10 px", "resize shrink height 30 px",
         "zoom in", "zoom in", "zoom out", "title_bars toggle", "layout tabbed", "layout stacking", "layout toggle all",
         "move scratchpad", "scratchpad show", "scratchpad show", "floating disable",
+        "mark a", "mark --add b", "mark --toggle a", "[con_mark=\"a\"] focus", "move container to mark b", "swap container with mark a",
+        "[con_mark=\"^b$\"] scratchpad show", "[con_mark=\"a\"] move scratchpad",
     ];
     let mut m = desk("gaps inner 4\ndefault_border pixel 2");
     let (mut seed, mut next, mut open) = (3u64, 1, vec![]);
@@ -242,4 +244,56 @@ fn the_scratchpad_puts_windows_aside_and_brings_them_anywhere() {
     run(&mut m, "scratchpad show");
     m.focused(3); // picked on the map
     assert_eq!((m.space_of(3), m.visible(3)), (Some("1"), true));
+}
+
+#[test]
+fn marks_find_windows_wherever_they_are() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    run(&mut m, "mark a; workspace 2");
+    open(&mut m, 3..=4);
+    run(&mut m, "mark --add b; mark --add c");
+    assert_eq!((m.marks(2), m.marks(4).len()), (&["a".to_string()][..], 2));
+    run(&mut m, "[con_mark=\"^a$\"] focus");
+    assert_eq!((m.here(), m.focused_window()), ("1", Some(2)));
+    // a mark is on one window only, and without --add it replaces the others
+    run(&mut m, "mark b");
+    assert_eq!((m.marks(2).join(" "), m.marks(4).join(" ")), ("b".into(), "c".into()));
+    run(&mut m, "mark --toggle b; unmark");
+    assert!([2, 4].iter().all(|&w| m.marks(w).is_empty()));
+}
+
+#[test]
+fn windows_go_to_a_mark_or_trade_places_with_it() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    m.focused(1);
+    run(&mut m, "mark a; workspace 2");
+    open(&mut m, 3..=4);
+    run(&mut m, "move window to mark a");
+    assert_eq!((m.space_of(4), m.here(), m.spaces["1"].tree.windows()), (Some("1"), "2", vec![1, 4, 2]));
+    run(&mut m, "swap container with mark a");
+    assert_eq!((m.space_of(1), m.space_of(3), m.focused_window()), (Some("2"), Some("1"), Some(1)));
+    // with a floating one: each takes over what the other was
+    run(&mut m, "workspace 1; floating enable; swap container with mark a");
+    assert_eq!((m.space_of(1), m.floats(1), m.here()), (Some("1"), true, "1"));
+    // on the same workspace the focus stays with the window
+    run(&mut m, "floating disable; focus left; swap container with mark a");
+    let w = m.focused_window().unwrap();
+    assert!(w != 1 && m.space_of(w) == Some("1"));
+}
+
+#[test]
+fn brackets_choose_windows_by_what_they_are() {
+    let mut m = desk("for_window [class=\"^x$\"] mark --add x");
+    for win in 1..=3 {
+        let class = if win < 3 { "y" } else { "x" };
+        m.add(Arrival { win, about: About { class: class.into(), title: "t".into(), ..About::default() }, ..Arrival::default() });
+    }
+    assert_eq!(m.marks(3), ["x"]);
+    run(&mut m, "[class=\"y\"] move container to workspace 7");
+    assert_eq!(m.overview(), [("1", 1), ("7", 2)]);
+    m.retitle(2, "news".into());
+    run(&mut m, "[title=\"news\"] move scratchpad; [title=\"news\"] scratchpad show");
+    assert_eq!((m.space_of(2), m.focused_window()), (Some("1"), Some(2)));
 }

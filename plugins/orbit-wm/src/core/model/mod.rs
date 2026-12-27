@@ -1,5 +1,6 @@
 //! The whole desktop: workspaces, their windows, and what the commands do to them.
 mod commands;
+mod marks;
 mod scratch;
 
 use std::collections::{BTreeMap, HashMap};
@@ -8,7 +9,7 @@ use super::command::{Command, Set, Where};
 use super::config::{Config, Look};
 use super::geom::Rect;
 use super::monitors::Monitor;
-use super::rules::{About, Rule};
+use super::rules::{About, Criteria, Rule};
 use super::tree::{Tree, Win};
 pub use scratch::SCRATCHPAD;
 
@@ -47,6 +48,10 @@ pub(in crate::core) struct Known {
     pub(in crate::core) min: [i32; 2],
     /// It belongs to the scratchpad, shown or not.
     scratch: bool,
+    marks: Vec<String>,
+    about: About,
+    /// How many opened before it.
+    nth: u64,
 }
 
 /// A window that has just appeared.
@@ -75,6 +80,7 @@ pub struct Model {
     own: Look,
     rules: Vec<Rule>,
     back_and_forth: bool,
+    opened: u64,
 }
 
 /// Numbered workspaces come first, by number.
@@ -143,11 +149,13 @@ impl Model {
         let screen = a.monitor.and_then(|id| self.monitors.iter().position(|m| m.id == id)).unwrap_or(self.at);
         let owner = self.space_of(a.owner).filter(|s| *s != SCRATCHPAD).map(str::to_string);
         let name = owner.unwrap_or_else(|| self.monitors[screen].shown.clone());
-        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false });
+        self.opened += 1;
+        let (about, nth) = (a.about.clone(), self.opened);
+        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false, marks: vec![], about, nth });
         let s = self.spaces.entry(name).or_insert_with(|| Space::on(screen));
         if a.floating { s.floating.push(a.win) } else { s.tree.insert(a.win) }
         s.lifted = a.floating;
-        let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about)).flat_map(|r| r.run.clone()).collect();
+        let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
         run.iter().for_each(|c| self.run_on(a.win, c));
     }
 

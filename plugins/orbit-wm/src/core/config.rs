@@ -1,77 +1,11 @@
 //! i3's config file. What is not understood is reported and skipped, so that one typo does not leave you without shortcuts.
 use super::command::{Command, Set, Where, parse_line, titles, unquote};
 use super::keys;
+pub use super::look::{Look, Tone};
 use super::rules::{Criteria, Rule};
 
 /// The file a first start writes.
 pub const DEFAULT: &str = include_str!("../../orbitwm.conf");
-
-/// Lengths are for a screen at 100 %, colours are 0xRRGGBB.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Look {
-    /// Between the windows, and at the edges of the screen.
-    pub inner: i32,
-    /// At the edges of the screen, on top of `inner`.
-    pub outer: i32,
-    pub smart_gaps: bool,
-    pub smart_borders: bool,
-    pub border: i32,
-    pub floating_border: i32,
-    pub focused: u32,
-    pub unfocused: u32,
-    /// Background and text of the titles of tabs: with the focus, in front without it, and behind. None: from the two above.
-    pub titles_of: [Option<(u32, u32)>; 3],
-    /// None: as Windows has them.
-    pub round: Option<bool>,
-    /// Tiles keep their title bars.
-    pub titles: bool,
-}
-
-impl Default for Look {
-    fn default() -> Self {
-        Self {
-            inner: 0,
-            outer: 0,
-            smart_gaps: false,
-            smart_borders: false,
-            border: 2,
-            floating_border: 2,
-            focused: 0x4C7899,
-            unfocused: 0x333333,
-            titles_of: [None; 3],
-            round: None,
-            titles: true,
-        }
-    }
-}
-
-/// The state of a tab, as an index into `Look::titles_of`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Tone {
-    Focused,
-    Front,
-    Behind,
-}
-
-impl Look {
-    /// The background and the text of a title.
-    pub fn title(&self, tone: Tone) -> (u32, u32) {
-        let part = |c: u32, shift: u32| c >> shift & 0xFF;
-        let mix = |shift| ((part(self.focused, shift) + 2 * part(self.unfocused, shift)) / 3) << shift;
-        let back = match tone {
-            Tone::Focused => self.focused,
-            Tone::Front => mix(16) | mix(8) | mix(0),
-            Tone::Behind => self.unfocused,
-        };
-        self.titles_of[tone as usize].unwrap_or((back, readable_on(back)))
-    }
-}
-
-/// Black or white.
-fn readable_on(back: u32) -> u32 {
-    let bright = 299 * (back >> 16 & 0xFF) + 587 * (back >> 8 & 0xFF) + 114 * (back & 0xFF);
-    if bright > 140_000 { 0x000000 } else { 0xFFFFFF }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bind {
@@ -185,13 +119,17 @@ impl Config {
                     _ => return Err("title_bars is show or hide".into()),
                 }
             }
+            "show_marks" => look.marks = yes(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,
             "for_window" => {
                 let (when, run) = Criteria::parse(rest)?;
+                if when.mark.is_some() {
+                    return Err("a window that opens has no mark yet".into());
+                }
                 let run = parse_line(run)?;
-                let able = |c: &Command| matches!(c, Command::Floating(_) | Command::Fullscreen(_) | Command::MoveTo(_) | Command::Stash);
+                let able = |c: &Command| matches!(c, Command::Floating(_) | Command::Fullscreen(_) | Command::MoveTo(_) | Command::Stash | Command::Mark { .. });
                 if !run.iter().all(able) {
-                    return Err("a rule can only float, make fullscreen, or move to a workspace or the scratchpad".into());
+                    return Err("a rule can only float, mark, make fullscreen, or move to a workspace or the scratchpad".into());
                 }
                 self.rules.push(Rule { when, run });
             }

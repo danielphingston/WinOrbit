@@ -6,10 +6,15 @@ use crate::core::tree::Amount;
 
 impl Model {
     /// What a rule or a shortcut does to one window.
-    pub(super) fn run_on(&mut self, win: Win, c: &Command) {
+    pub fn run_on(&mut self, win: Win, c: &Command) {
         match (c, self.space_of(win) == Some(SCRATCHPAD)) {
             (Command::Stash, _) => return self.stash(win),
             (Command::Scratchpad, _) => return self.scratchpad_of(win),
+            (Command::FocusIt, _) => return self.focused(win),
+            (Command::Mark { name, add, toggle }, _) => return self.mark(win, name, *add, *toggle),
+            (Command::Unmark(name), _) => return self.unmark(Some(win), name.as_deref()),
+            (Command::MoveToMark(name), _) => return self.send_to_mark(win, name),
+            (Command::SwapWithMark(name), _) => return self.swap_with_mark(win, name),
             (Command::Floating(set), true) if !set.of(true) => self.fetch(win),
             (Command::Fullscreen(_), true) => return,
             _ => {}
@@ -95,6 +100,12 @@ impl Model {
                 wins.into_iter().for_each(|w| self.stash(w));
             }
             Command::Scratchpad => self.scratchpad(),
+            Command::Unmark(name) => self.unmark(None, name.as_deref()),
+            Command::On(when, run) => {
+                for w in self.chosen(when) {
+                    run.iter().for_each(|c| self.run_on(w, c));
+                }
+            }
             Command::Go(to) => {
                 let back = self.back_and_forth && matches!(to, Where::Name(n) if n == self.here());
                 if let Some(name) = self.resolve(if back { &Where::Back } else { to }) {
@@ -131,7 +142,7 @@ impl Model {
                 }
             }
             Command::Titles(set) => self.look.titles = set.of(self.look.titles),
-            Command::Floating(_) | Command::Fullscreen(_) => {
+            Command::Floating(_) | Command::Fullscreen(_) | Command::Mark { .. } | Command::MoveToMark(_) | Command::SwapWithMark(_) => {
                 if let Some(w) = win {
                     self.run_on(w, c);
                 }

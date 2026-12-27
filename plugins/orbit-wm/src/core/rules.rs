@@ -15,6 +15,7 @@ pub struct Criteria {
     pub class: Option<String>,
     pub title: Option<String>,
     pub exe: Option<String>,
+    pub mark: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +32,7 @@ impl Criteria {
         loop {
             if let Some(after) = rest.strip_prefix(']') {
                 let empty = c == Self::default();
-                return if empty { Err("a rule needs class, title or exe".into()) } else { Ok((c, after.trim())) };
+                return if empty { Err("[ ] needs class, title, exe or con_mark".into()) } else { Ok((c, after.trim())) };
             }
             let (key, after) = rest.split_once('=').ok_or("a rule ends with ]")?;
             let after = after.trim_start().strip_prefix('"').ok_or("values in a rule are in quotes")?;
@@ -40,16 +41,17 @@ impl Criteria {
                 "class" => &mut c.class,
                 "title" => &mut c.title,
                 "exe" | "instance" => &mut c.exe,
-                other => return Err(format!("cannot look at \"{other}\", only class, title and exe")),
+                "con_mark" => &mut c.mark,
+                other => return Err(format!("cannot look at \"{other}\", only class, title, exe and con_mark")),
             };
             *field = Some(value.to_string());
             rest = after.trim_start();
         }
     }
 
-    pub fn fits(&self, w: &About) -> bool {
+    pub fn fits(&self, w: &About, marks: &[String]) -> bool {
         let ok = |want: &Option<String>, have: &str| want.as_ref().is_none_or(|p| like(p, have));
-        ok(&self.class, &w.class) && ok(&self.title, &w.title) && ok(&self.exe, &w.exe)
+        ok(&self.class, &w.class) && ok(&self.title, &w.title) && ok(&self.exe, &w.exe) && self.mark.as_ref().is_none_or(|p| marks.iter().any(|m| like(p, m)))
     }
 }
 
@@ -110,8 +112,8 @@ mod tests {
     fn a_rule_is_read_with_what_follows() {
         let (c, rest) = Criteria::parse("[class=\"X\" title=\"a b\"] floating enable").unwrap();
         assert_eq!((c.class.as_deref(), c.title.as_deref(), rest), (Some("X"), Some("a b"), "floating enable"));
-        assert!(c.fits(&About { class: "x".into(), title: "A B c".into(), ..About::default() }));
-        assert!(!c.fits(&About { class: "x".into(), ..About::default() }));
+        assert!(c.fits(&About { class: "x".into(), title: "A B c".into(), ..About::default() }, &[]));
+        assert!(!c.fits(&About { class: "x".into(), ..About::default() }, &[]));
         for bad in ["class=\"x\"", "[class=x]", "[con_id=\"1\"]", "[class=\"x\"", "[]"] {
             assert!(Criteria::parse(bad).is_err(), "{bad}");
         }
