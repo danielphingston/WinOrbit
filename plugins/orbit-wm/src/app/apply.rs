@@ -18,6 +18,7 @@ impl App {
         }
         let plan = self.model.plan();
         self.mark(&plan);
+        self.label(&plan);
         let mut moved = false;
         for p in &plan.show {
             if self.hidden.contains(&p.win) {
@@ -39,8 +40,15 @@ impl App {
                 floats.iter().for_each(|&w| windows::stack(w, 0));
             }
         }
+        self.raise(&plan);
         // last, so that Windows never has to find another window for the focus by itself
         self.hide(&plan);
+        // tiles of other workspaces too: then nothing jumps on the way there, and WinOrbit's map shows them as they will be
+        for p in &plan.later {
+            if self.hidden.contains(&p.win) {
+                self.send(p);
+            }
+        }
         self.borders(&plan);
         self.spaces_on_dock();
         if moved {
@@ -57,7 +65,7 @@ impl App {
         if before == Some(&p.rect) {
             return false;
         }
-        if windows::maximised(p.win) {
+        if self.busy(p.win) {
             if before.is_some() && !self.model.full(p.win) {
                 return false; // the user did that; `tick` sees when it ends
             }
@@ -68,6 +76,31 @@ impl App {
         windows::corners(p.win, if self.model.full(p.win) { Some(false) } else { self.round(p.win) });
         self.sent.insert(p.win, p.rect);
         true
+    }
+
+    /// Whether the window has gone over the whole screen by itself, as browsers do for a video. It is left alone until that is over.
+    pub(super) fn busy(&self, w: Win) -> bool {
+        let on = || self.model.monitors.iter().find(|m| m.id == screens::of(w)).or(self.model.monitors.first());
+        let alone = |full: &Rect| windows::covers(w, full) && !self.sent.get(&w).is_some_and(|s| s.covers(full));
+        windows::maximised(w) || on().is_some_and(|m| alone(&m.full))
+    }
+
+    /// Brings all tiles out from behind a game, or whatever else fills the screen, along with the one that has the focus.
+    fn raise(&self, plan: &Plan) {
+        let front = focus::front();
+        if plan.focus != Some(front) {
+            return;
+        }
+        let ours: HashSet<Win> = self.model.known().into_iter().collect();
+        let mut rest: Vec<&Placed> = plan.show.iter().filter(|p| p.win != front && !self.hidden.contains(&p.win)).collect();
+        if rest.iter().any(|p| windows::buried(p.win, &ours)) {
+            rest.sort_by_key(|p| !p.floating);
+            rest.iter().fold(front, |above, p| {
+                windows::stack(p.win, above);
+                p.win
+            });
+            unsafe { SetTimer(self.window, SETTLE, 150, None) };
+        }
     }
 
     /// Windows leaves the corners square once a window has no frame, unless told.
@@ -98,6 +131,14 @@ impl App {
         }
     }
 
+    /// For WinOrbit's map: which windows are tabs, and where their titles are.
+    fn label(&mut self, plan: &Plan) {
+        let now: HashMap<Win, (Rect, bool)> = plan.titles.iter().map(|t| (t.0, (t.1, t.2))).collect();
+        self.labels.keys().filter(|w| !now.contains_key(w)).for_each(|&w| windows::label(w, None));
+        now.iter().filter(|(w, t)| self.labels.get(w) != Some(t)).for_each(|(&w, &t)| windows::label(w, Some(t)));
+        self.labels = now;
+    }
+
     fn hide(&mut self, plan: &Plan) {
         let new: Vec<Win> = plan.hide.iter().copied().filter(|w| !self.hidden.contains(w)).collect();
         if new.is_empty() {
@@ -115,7 +156,7 @@ impl App {
     pub(super) fn borders(&mut self, plan: &Plan) {
         let held = self.held.map(|h| h.0);
         let there = |p: &&Placed| p.border.0 > 0 && !self.hidden.contains(&p.win);
-        let wanted = plan.show.iter().filter(there).filter(|p| Some(p.win) != held && !windows::maximised(p.win));
+        let wanted = plan.show.iter().filter(there).filter(|p| Some(p.win) != held && !self.busy(p.win));
         let frames: Vec<Frame> = wanted.map(|p| {
             // a floating window may have moved by itself
             let r = if p.floating || self.odd.contains(&p.win) { windows::frame(p.win).unwrap_or(p.rect) } else { p.rect };
@@ -131,7 +172,7 @@ impl App {
             let face = |t: &Tab| {
                 let tone = if !t.on { Tone::Behind } else if plan.focus == Some(t.win) { Tone::Focused } else { Tone::Front };
                 let (back, ink) = self.model.look.title(tone);
-                let more = if t.count > 1 { format!("  +{}", t.count - 1) } else { String::new() };
+                let more = if t.all.len() > 1 { format!("  +{}", t.all.len() - 1) } else { String::new() };
                 // as in i3, those that begin with _ are not shown
                 let marks = self.model.marks(t.win).iter().filter(|m| self.model.look.marks && !m.starts_with('_'));
                 let marks: String = marks.map(|m| format!("[{m}] ")).collect();

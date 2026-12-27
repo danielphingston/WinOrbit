@@ -23,14 +23,18 @@ pub(super) fn window_spec(w: &Win) -> Spec {
 }
 
 /// The open windows by workspace: those with a number, those with a name, and last the windows that are on none.
-/// On each the most recently used first. `None` while nothing is tiled.
+/// On a workspace the topmost comes last, as it is drawn over the others; else the most recently used first.
+/// `None` while nothing is tiled.
 pub(super) fn by_workspace(wins: &[Win]) -> Option<Vec<Spec>> {
     wins.iter().find(|w| w.space.is_some())?;
-    let mut all: Vec<&Win> = wins.iter().collect();
+    let (mut all, rest): (Vec<&Win>, Vec<&Win>) = wins.iter().partition(|w| w.space.is_some());
+    all.reverse();
+    let fills = |w: &Win| w.space.as_ref().is_some_and(|s| w.rect.w >= s.screen.w && w.rect.h >= s.screen.h);
+    all.extend(rest);
     all.sort_by_cached_key(|w| {
         let name = w.space.as_ref().map(|s| s.name.clone());
         let number = name.as_ref().and_then(|n| n.strip_prefix("Workspace ")?.parse::<u32>().ok());
-        (name.is_none(), number.is_none(), number, name)
+        (name.is_none(), number.is_none(), number, name, fills(w))
     });
     let shelf = |w: &Win| format!("space:{}", w.space.as_ref().map_or("Not tiled", |s| &s.name)).into();
     Some(all.into_iter().map(|w| Spec { shelf: Some(shelf(w)), ..window_spec(w) }).collect())
@@ -183,7 +187,7 @@ mod tests {
     use crate::sys::windows::Space;
 
     fn win(hwnd: isize, space: Option<&str>) -> Win {
-        let space = space.map(|s| Space { name: s.into(), shown: false });
+        let space = space.map(|s| Space { name: s.into(), shown: false, screen: orbit_core::R::new(0.0, 0.0, 2560.0, 1440.0), tab: None });
         Win { hwnd, title: "x".into(), app: "x".into(), exe: "x".into(), rect: Default::default(), minimized: false, space }
     }
 
@@ -192,7 +196,7 @@ mod tests {
         assert!(by_workspace(&[win(1, None)]).is_none());
         let wins = [win(1, None), win(2, Some("web")), win(3, Some("Workspace 10")), win(4, Some("Workspace 2")), win(5, Some("Workspace 10"))];
         let got: Vec<_> = by_workspace(&wins).unwrap().into_iter().map(|s| (s.thing, s.shelf.unwrap().to_string())).collect();
-        let want = [(4, "Workspace 2"), (3, "Workspace 10"), (5, "Workspace 10"), (2, "web"), (1, "Not tiled")];
+        let want = [(4, "Workspace 2"), (5, "Workspace 10"), (3, "Workspace 10"), (2, "web"), (1, "Not tiled")];
         assert_eq!(got, want.map(|(h, s)| (Thing::Window(h), format!("space:{s}"))));
     }
 }

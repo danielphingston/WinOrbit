@@ -48,13 +48,17 @@ pub struct App {
     /// Where each window was last sent. It is sent again only when that changes, so that one that refuses is not fought.
     sent: HashMap<Win, Rect>,
     marks: HashMap<Win, String>,
+    /// The titles of tabs, as noted on their windows.
+    labels: HashMap<Win, (Rect, bool)>,
     /// Tiles that are not as large as their place. Their border goes around what there is.
     odd: HashSet<Win>,
     /// Where each tile was when we last looked.
     seen: HashMap<Win, Rect>,
+    /// Tiles of another size than they should have that were sent once more: to where, and how large they were.
+    pushed: HashMap<Win, (Rect, Rect)>,
     /// Without their title bars.
     bare: HashSet<Win>,
-    /// Maximised by the user: left alone until it no longer is.
+    /// Maximised by the user or over the whole screen by itself: left alone until it no longer is.
     zoomed: HashSet<Win>,
     cloak: Cloak,
     frames: Frames,
@@ -155,6 +159,8 @@ pub fn run() -> Result<(), String> {
         hidden: HashSet::new(),
         sent: HashMap::new(),
         marks: HashMap::new(),
+        labels: HashMap::new(),
+        pushed: HashMap::new(),
         odd: HashSet::new(),
         seen: HashMap::new(),
         bare: HashSet::new(),

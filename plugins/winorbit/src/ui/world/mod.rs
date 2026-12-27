@@ -10,6 +10,7 @@ use std::sync::Arc;
 use orbit_core::{Spring, SpringRect, R};
 
 pub use blocks::{Fill, WINDOWS};
+pub use cluster::reduced;
 pub use specs::{command_for, dock_window, pin_thing};
 pub use types::{Body, Cluster, Item, Shelf, Sources, Spec, Thing};
 use crate::sys::windows::Win;
@@ -37,11 +38,19 @@ pub const APPS_FOLDER: &str = r"shell:AppsFolder\";
 pub const CAPTION: f64 = 0.105;
 
 /// Where the live preview sits inside a window's cell. Linear in the cell, so the camera can
-/// be placed such that the preview covers the real window exactly.
-pub fn preview_rect(cell: R, win: &Win) -> R {
+/// be placed such that the preview covers the real window exactly. On a workspace it is all of the cell.
+pub fn preview_rect(cell: R, thing: &Thing, win: &Win) -> R {
+    if in_place(thing, win) {
+        return cell;
+    }
     let cap = cell.h * CAPTION;
     let area = R::new(cell.x, cell.y + cap, cell.w, cell.h - cap);
     area.fit((win.rect.w / win.rect.h).clamp(0.3, 4.0))
+}
+
+/// Whether this card is part of the picture of a workspace.
+pub fn in_place(thing: &Thing, win: &Win) -> bool {
+    matches!(thing, Thing::Window(_)) && win.space.is_some()
 }
 
 impl World {
@@ -138,7 +147,32 @@ impl World {
 
     /// Goal rect of a window's live preview, in world units.
     pub fn window_preview(&self, hwnd: isize) -> Option<(R, &Win)> {
-        self.windows().find(|(_, w)| w.hwnd == hwnd).map(|(i, w)| (preview_rect(i.goal, w), w))
+        self.windows().find(|(_, w)| w.hwnd == hwnd).map(|(i, w)| (preview_rect(i.goal, &i.spec.thing, w), w))
+    }
+
+    fn space_of(&self, t: &Thing) -> Option<&Shelf> {
+        let shelves = |id: &Arc<str>| self.clusters.iter().flat_map(|c| &c.shelves).find(|s| s.id == *id && s.screen.is_some());
+        match t {
+            Thing::Shelf(id) => shelves(id),
+            Thing::Window(h) => self.windows().find(|(_, w)| w.hwnd == *h).and_then(|(i, _)| shelves(i.spec.shelf.as_ref()?)),
+            _ => None,
+        }
+    }
+
+    /// The picture of a workspace, for that or a window on it.
+    pub fn picture_of(&self, t: &Thing) -> Option<R> {
+        self.space_of(t)?.picture()
+    }
+
+    pub fn share_space(&self, a: isize, b: isize) -> bool {
+        let of = |h| self.space_of(&Thing::Window(h)).map(|s| &s.id);
+        of(a).is_some() && of(a) == of(b)
+    }
+
+    /// The topmost window of a workspace.
+    pub fn front_of(&self, t: &Thing) -> Option<isize> {
+        let id = &self.space_of(t)?.id;
+        self.windows().filter(|(i, _)| i.spec.shelf.as_ref() == Some(id)).last().map(|(_, w)| w.hwnd)
     }
 
     pub fn cluster_rect(&self, id: &str) -> Option<R> {

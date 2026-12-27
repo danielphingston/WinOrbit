@@ -32,6 +32,14 @@ pub fn all() -> Vec<Monitor> {
     v.into_iter().map(|m| m.1).collect()
 }
 
+/// The whole screen that a window is on.
+pub fn full(w: Win) -> Option<Rect> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { zeroed() } };
+    let known = unsafe { GetMonitorInfoW(of(w) as HMONITOR, &mut i) } != 0;
+    let r = i.rcMonitor;
+    known.then(|| Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+
 pub fn of(w: Win) -> isize {
     unsafe { MonitorFromWindow(h(w), MONITOR_DEFAULTTONEAREST) as isize }
 }

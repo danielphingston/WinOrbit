@@ -6,23 +6,16 @@ use crate::geom::R;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Cards {
     Covers,
-    Windows,
+    /// Small pictures of a screen, one on each shelf, with its width by height.
+    Screens(f64),
 }
 
 impl Cards {
-    /// Width by height of a card.
-    pub fn aspect(self) -> f64 {
-        match self {
-            Cards::Covers => COVER,
-            Cards::Windows => 1.6,
-        }
-    }
-
     /// How wide a shelf with `n` of them is next to others.
     fn weight(self, n: usize) -> f64 {
         match self {
             Cards::Covers => (n as f64).clamp(9.0, 60.0),
-            Cards::Windows => (n as f64).clamp(2.0, 6.0),
+            Cards::Screens(_) => 1.0,
         }
     }
 }
@@ -34,8 +27,11 @@ pub fn shelves(counts: &[usize], area: R, gap: f64, cards: Cards) -> Vec<R> {
     }
     let weights: Vec<f64> = counts.iter().map(|&n| cards.weight(n)).collect();
     let smallest = |rs: &[R]| {
-        let cover = |(r, n): (&R, &usize)| grid(*n, shelf_body(*r), cards.aspect(), gap * 0.5, f64::MAX).first().map_or(0.0, |c| c.w);
-        rs.iter().zip(counts).map(cover).fold(f64::MAX, f64::min)
+        let card = |(r, n): (&R, &usize)| match cards {
+            Cards::Covers => grid(*n, shelf_body(*r), COVER, gap * 0.5, f64::MAX).first().map_or(0.0, |c| c.w),
+            Cards::Screens(aspect) => shelf_body(*r).fit(aspect).w,
+        };
+        rs.iter().zip(counts).map(card).fold(f64::MAX, f64::min)
     };
     (1..=counts.len())
         .map(|rows| flow(&weights, area, gap, rows))
@@ -44,7 +40,7 @@ pub fn shelves(counts: &[usize], area: R, gap: f64, cards: Cards) -> Vec<R> {
 }
 
 /// Width by height of a game cover.
-const COVER: f64 = 2.0 / 3.0;
+pub const COVER: f64 = 2.0 / 3.0;
 
 /// Height of a shelf's title. The same on every shelf, so small ones stay readable.
 /// `unit` is the length of one world unit in the space `r` is in.

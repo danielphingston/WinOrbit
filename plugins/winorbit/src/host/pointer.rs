@@ -274,8 +274,11 @@ impl Host {
     /// Enters the window whose preview is at this point if it covers this much of the view.
     pub(super) fn enter_window_at(&mut self, p: V2, cover: f64) {
         let Some(h) = self.map.hits.iter().rev().find(|h| h.rect.contains(p)) else { return };
-        if let (Some(t), true) = (h.thing.clone(), h.rect.w > self.map.vp.w * cover) {
-            if let Some(w) = self.window_of(&t) {
+        let Some(t) = h.thing.clone() else { return };
+        // A workspace is entered as a whole, by the window at this point or else the topmost one.
+        let r = self.map.world.picture_of(&t).map_or(h.rect, |r| self.map.cam.to_screen(r));
+        if r.w > self.map.vp.w * cover {
+            if let Some(w) = self.window_of(&t).or(self.map.world.front_of(&t)) {
                 self.leave_by(Some(w), true, AltTabStyle::Fly, matches!(t, Thing::Dock(_)));
             }
         }

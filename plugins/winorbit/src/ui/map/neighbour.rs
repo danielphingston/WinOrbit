@@ -31,7 +31,7 @@ impl Map {
         };
         let i = self.world.clusters.iter().position(|c| fills(c.goal))?;
         let c = &self.world.clusters[i];
-        let item = c.items.iter().position(|x| fills(x.goal)).map(|k| Spot::Item(i, k));
+        let item = c.items.iter().position(|x| fills(x.goal) && self.world.picture_of(&x.spec.thing).is_none()).map(|k| Spot::Item(i, k));
         let shelf = || c.shelves.iter().position(|s| fills(s.goal)).map(|k| Spot::Shelf(i, k));
         Some(item.or_else(shelf).unwrap_or(Spot::Cluster(i)))
     }

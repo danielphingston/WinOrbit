@@ -66,6 +66,11 @@ impl Rect {
         Self::new(self.x + by, self.y + by, (self.w - 2 * by).max(1), (self.h - 2 * by).max(1))
     }
 
+    /// Nothing of `r` is outside of this.
+    pub fn covers(&self, r: &Rect) -> bool {
+        self.x <= r.x && self.y <= r.y && self.right() >= r.right() && self.bottom() >= r.bottom()
+    }
+
     pub fn contains(&self, (x, y): (i32, i32)) -> bool {
         x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
     }

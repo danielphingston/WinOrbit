@@ -108,7 +108,10 @@ fn windows(d: &Data) -> Block {
     let note = here.map_or(note.clone(), |s| format!("{note} · on {}", s.name));
     let block = |specs| Block::new(WINDOWS, "Windows", Seat::Middle, specs).note(note);
     let b = match by_workspace(all) {
-        Some(specs) => block(specs).fill(Fill::Shelves(Cards::Windows)),
+        Some(specs) => {
+            let screen = all.iter().find_map(|w| w.space.as_ref()).map_or(1.78, |s| s.screen.w / s.screen.h);
+            block(specs).fill(Fill::Shelves(Cards::Screens(screen)))
+        }
         None => block(all.iter().map(window_spec).collect()).grid(1.6, 12.0, 520.0, 1.35),
     };
     Block { hint: "Windows you open appear here", ..b }

@@ -26,8 +26,8 @@ pub struct Strip {
 pub struct Tab {
     /// The window to go to.
     pub win: Win,
-    /// How many windows are behind it: more than one for a split.
-    pub count: usize,
+    /// The windows behind it: more than one for a split.
+    pub all: Vec<Win>,
     pub rect: Rect,
     /// It is the one that is seen.
     pub on: bool,
@@ -88,8 +88,8 @@ impl Tree {
         };
         let high = if tabs == Tabs::Stacked { place(0).h * n } else { place(0).h };
         let tab = |(i, &k): (usize, &Id)| {
-            let (win, count) = self.behind(k);
-            Some(Tab { win: win?, count, rect: place(i as i32), on: k == on })
+            let (win, all) = self.behind(k);
+            Some(Tab { win: win?, all, rect: place(i as i32), on: k == on })
         };
         Strip { rect: Rect::new(r.x, r.y, r.w, high), tabs: kids.iter().enumerate().filter_map(tab).collect() }
     }

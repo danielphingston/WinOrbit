@@ -109,6 +109,8 @@ impl App {
         self.seen.clear();
         self.odd.clear();
         self.marks.clear();
+        self.labels.clear();
+        self.pushed.clear();
         self.bare.clear();
         self.zoomed.clear();
         self.held = None;

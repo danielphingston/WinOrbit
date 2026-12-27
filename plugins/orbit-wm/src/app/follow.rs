@@ -164,6 +164,8 @@ impl App {
         self.zoomed.remove(&w);
         self.seen.remove(&w);
         self.marks.remove(&w);
+        self.labels.remove(&w);
+        self.pushed.remove(&w);
         let bare = self.bare.remove(&w);
         if self.held.is_some_and(|h| h.0 == w) {
             self.held = None;
@@ -202,7 +204,7 @@ impl App {
             }
             return;
         }
-        let now = windows::maximised(w);
+        let now = self.busy(w);
         if now != self.zoomed.contains(&w) {
             if now {
                 self.zoomed.insert(w);

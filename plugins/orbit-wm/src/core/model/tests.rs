@@ -311,3 +311,29 @@ fn how_small_a_window_gets_is_learned_and_forgotten() {
     assert!(m.learn(1, [half - 50, 700], [half - 50, 700], 4));
     assert_eq!(rect(&m, 1).w, half);
 }
+
+#[test]
+fn hidden_workspaces_are_laid_out_as_they_will_be_seen() {
+    let mut m = desk("");
+    open(&mut m, 1..=3);
+    m.run(&parse_line("layout tabbed").unwrap()[0]);
+    let (here, titles) = (m.plan().show, m.plan().titles);
+    assert_eq!((here.len(), titles.iter().map(|t| (t.0, t.2)).collect::<Vec<_>>()), (1, vec![(1, false), (2, false), (3, true)]));
+    m.run(&parse_line("workspace number 2").unwrap()[0]);
+    let p = m.plan();
+    assert_eq!((p.show.len(), p.later[0].win, p.later[0].rect, p.titles), (0, 3, here[0].rect, titles));
+}
+
+#[test]
+fn windows_that_get_no_smaller_stay_on_the_screen() {
+    let mut m = desk("");
+    open(&mut m, 1..=4);
+    let told = |m: &Model, w| [rect(m, w).w, rect(m, w).h];
+    for w in 1..=4 {
+        let now = told(&m, w);
+        m.learn(w, now, [400, now[1]], 4);
+    }
+    let work = m.monitors[0].work;
+    assert!((1..=4).all(|w| rect(&m, w).w == 400 && work.covers(&rect(&m, w))));
+    assert!(rect(&m, 1).x < rect(&m, 2).x && rect(&m, 2).x < rect(&m, 3).x);
+}

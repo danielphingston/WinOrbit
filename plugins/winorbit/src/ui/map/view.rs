@@ -52,13 +52,11 @@ impl Map {
         true
     }
 
-    /// Glides to the nearest view, preferring those in the direction of travel.
+    /// Glides on to the next view in the direction of travel, or back if it was hardly left.
     pub fn settle_view(&mut self, p: V2, inward: bool) {
-        let here = self.cam.lz;
-        let far = |f: &(V2, f64)| (f.1 - here).abs() + if (f.1 < here) == inward { 0.35 } else { 0.0 };
-        if let Some(f) = self.views(p).into_iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
-            self.cam.fly(f);
-        }
+        let v = self.views(p);
+        let levels: Vec<f64> = v.iter().map(|f| f.1).collect();
+        self.cam.fly(v[next_level(&levels, self.cam.lz, inward)]);
     }
 
     /// What is under this point, if it can be opened and there is nothing left to zoom into.
@@ -87,7 +85,8 @@ impl Map {
             return;
         };
         let fill = if matches!(thing, Thing::Folder(_)) { 1.6 } else { 1.05 };
-        self.cam.max_lz = self.cam.framing(self.cam.to_world(r), fill).1.max(self.cam.home_lz() + 0.5);
+        let r = self.world.picture_of(thing).unwrap_or(self.cam.to_world(r));
+        self.cam.max_lz = self.cam.framing(r, fill).1.max(self.cam.home_lz() + 0.5);
     }
 
     /// Flies to a thing already on screen (at any depth) or known to the world. If it is
@@ -105,8 +104,36 @@ impl Map {
         self.cam.fly(self.framing_of(t, r));
     }
 
+    /// A window on a workspace is never shown alone, but with all that is around it.
     pub fn framing_of(&self, t: &Thing, r: R) -> (V2, f64) {
+        if let Some(all) = self.world.picture_of(t) {
+            return self.cam.framing(all, 0.86);
+        }
         let fill = if matches!(t, Thing::Cluster(_) | Thing::Shelf(_)) { 0.93 } else { 0.86 };
         self.cam.framing(r, fill)
+    }
+}
+
+/// Which of these zoom levels, from far to near, to come to rest at. A single notch of the wheel has to be enough to get on,
+/// however far apart they are: it goes a fifth of the way to the workspaces.
+fn next_level(levels: &[f64], here: f64, inward: bool) -> usize {
+    let above = levels.iter().position(|l| *l > here).unwrap_or(levels.len());
+    if above == 0 || above == levels.len() {
+        return above.min(levels.len() - 1);
+    }
+    let gone = (here - levels[above - 1]) / (levels[above] - levels[above - 1]);
+    if gone >= if inward { 0.2 } else { 0.8 } { above } else { above - 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_level;
+
+    #[test]
+    fn a_notch_of_the_wheel_is_enough() {
+        let levels = [0.0, 1.0, 2.6];
+        let at = |here, inward| next_level(&levels, here, inward);
+        assert_eq!((at(1.4, true), at(1.1, true), at(2.2, false), at(2.5, false)), (2, 1, 1, 2));
+        assert_eq!((at(-0.3, true), at(3.0, true), at(0.0, false)), (0, 2, 0));
     }
 }

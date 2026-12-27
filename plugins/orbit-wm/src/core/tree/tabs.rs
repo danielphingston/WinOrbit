@@ -43,12 +43,12 @@ impl Tree {
         }
     }
 
-    /// The window to go to for a tab, and how many there are behind it.
-    pub(in crate::core) fn behind(&self, id: Id) -> (Option<Win>, usize) {
+    /// The window to go to for a tab, and all that are behind it.
+    pub(in crate::core) fn behind(&self, id: Id) -> (Option<Win>, Vec<Win>) {
         let mut wins = vec![];
         self.below(id, &mut wins);
-        let Kind::Win(w) = self.nodes[&self.deepest(id)].kind else { return (None, 0) };
-        (Some(w), wins.len())
+        let Kind::Win(w) = self.nodes[&self.deepest(id)].kind else { return (None, wins) };
+        (Some(w), wins)
     }
 
     /// Every window below `id` that no other tab covers.

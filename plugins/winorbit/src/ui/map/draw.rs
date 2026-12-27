@@ -1,5 +1,5 @@
 //! Draws a frame: wallpaper, backdrop, clusters and their cards.
-use orbit_core::layout::{shelf_title, TITLE_H};
+use orbit_core::layout::{shelf_body, shelf_title, TITLE_H};
 use orbit_core::{lerp, smooth, Theme, R, V2};
 
 use super::Map;
@@ -9,7 +9,7 @@ use crate::sys::windows::ThumbReq;
 use crate::ui::a;
 use crate::ui::cards::{Hit, Painter};
 use crate::ui::hud::Action;
-use crate::ui::world::{Cluster, Thing};
+use crate::ui::world::{Cluster, Item, Thing};
 
 impl Map {
     pub fn draw(&mut self, g: &mut Gfx, thumbs: &mut Vec<ThumbReq>) {
@@ -113,7 +113,18 @@ impl Map {
                 let px = (th * 0.5).min(26.0 * self.s);
                 let (x, y) = (r.x + th * 0.35, r.y + th * 0.5 - px * 0.68);
                 let w = p.g.text(&s.title, Font::Bold, px, x, y, r.w * 0.75, Align::Left, t.text);
-                let count = s.count.to_string();
+                if let Some(all) = s.screen.map(|m| shelf_body(s.place.get()).fit(m.w / m.h)) {
+                    let all = self.cam.to_screen(all);
+                    p.g.fill(&all, 0.0, a(t.bg, 0.6));
+                    p.g.stroke(&all.inset(-self.s), 0.0, self.s, a(t.border, 0.6));
+                }
+                // The windows in the picture of a workspace have no captions.
+                let pointed = |i: &&Item| match (&i.spec.thing, p.selected) {
+                    (Thing::Window(h), Some(on)) => *h == on,
+                    (t, _) => p.hover == Some(t),
+                };
+                let name = c.items.iter().filter(|i| s.screen.is_some() && i.spec.shelf.as_ref() == Some(&s.id)).find(pointed);
+                let count = name.map_or(s.count.to_string(), |i| i.spec.title.clone());
                 p.g.text(&count, Font::Body, px * 0.86, r.right() - th * 0.35, y + px * 0.1, r.w - w - th, Align::Right, t.muted);
             }
             for i in &c.items {

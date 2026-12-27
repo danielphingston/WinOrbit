@@ -41,6 +41,17 @@ pub struct Space {
     pub name: Arc<str>,
     /// It is on the screen now.
     pub shown: bool,
+    /// The whole monitor it is on.
+    pub screen: R,
+    /// For a tab: where its title is, and whether it is the one in front.
+    pub tab: Option<(R, bool)>,
+}
+
+impl Win {
+    /// The place on the screen that stands for it on its workspace: for a tab behind others only the title.
+    pub fn seen(&self) -> R {
+        self.space.as_ref().and_then(|s| s.tab).filter(|t| !t.1).map_or(self.rect, |t| t.0)
+    }
 }
 
 fn h(raw: isize) -> HWND {
@@ -90,7 +101,6 @@ impl WindowList {
             if cloaked != 0 && space.is_none() {
                 return None;
             }
-            let space = space.map(|name| Space { name, shown: cloaked == 0 });
             let mut buf = [0u16; 256];
             let n = GetWindowTextW(hwnd, &mut buf);
             if n == 0 {
@@ -104,6 +114,10 @@ impl WindowList {
             }
             let (app, exe) = self.app_of(hwnd, pid);
             let minimized = IsIconic(hwnd).as_bool();
+            let space = space.filter(|_| !minimized).map(|name| {
+                let tab = unpacked(GetPropW(hwnd, w!("OrbitWmTab")).0 as u64);
+                Space { name, shown: cloaked == 0, screen: monitor_rects(hwnd).0, tab }
+            });
             let rect = if minimized { restored_rect(hwnd) } else { frame_rect(hwnd) }?;
             (rect.w >= 40.0 && rect.h >= 40.0).then_some(Win { hwnd: hwnd.0 as isize, title, app, exe, rect, minimized, space })
         }
@@ -144,6 +158,13 @@ impl WindowList {
         self.apps.insert(key, v.clone());
         v
     }
+}
+
+/// How orbit-wm notes the title of a tab: x, y, width and height, and whether it is in front.
+fn unpacked(v: u64) -> Option<(R, bool)> {
+    let at = |shift: u32| (v >> shift) as u16;
+    let r = R::new(at(0) as i16 as f64, at(16) as i16 as f64, at(32) as f64, (at(48) & 0x7FFF) as f64);
+    (v != 0).then_some((r, v >> 63 == 1))
 }
 
 /// orbit-wm marks its windows with the number of their workspace, or with an atom that holds its name.
@@ -266,4 +287,17 @@ pub fn activate(raw: isize) {
 pub fn close(raw: isize) -> bool {
     let sent = unsafe { PostMessageW(h(raw), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok();
     sent || !out_of_reach(h(raw)) || keys::close(h(raw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_of_a_tab_is_read_as_orbit_wm_wrote_it() {
+        // -1920, 35, 640 by 24
+        let v = 0xF880 | 35 << 16 | 640 << 32 | 24 << 48;
+        let r = R::new(-1920.0, 35.0, 640.0, 24.0);
+        assert_eq!((unpacked(0), unpacked(v), unpacked(v | 1 << 63)), (None, Some((r, false)), Some((r, true))));
+    }
 }

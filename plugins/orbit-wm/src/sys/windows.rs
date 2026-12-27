@@ -1,4 +1,5 @@
 //! Looking at the windows of other programs, and moving them.
+use std::collections::HashSet;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 
@@ -8,15 +9,12 @@ use orbit_wm::core::tree::Win;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-use windows_sys::Win32::System::DataExchange::GlobalAddAtomW;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::{from_wide, wide};
-
-/// On every window we manage: the number of its workspace. WinOrbit and WinRust's bar look for it.
-pub const SPACE_PROP: &str = "OrbitWmSpace";
+pub use super::notes::{label, mark, marked};
+use super::{from_wide, screens, wide};
 
 /// What a new window is to us.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,6 +65,31 @@ pub fn minimised(w: Win) -> bool {
 
 pub fn maximised(w: Win) -> bool {
     unsafe { IsZoomed(h(w)) != 0 }
+}
+
+/// Whether nothing of this screen is left beside it.
+pub fn covers(w: Win, full: &Rect) -> bool {
+    frame(w).is_some_and(|f| f.covers(full))
+}
+
+/// Whether a window that is not in `ours` and fills the screen, as a game does, lies above this one.
+pub fn buried(w: Win, ours: &HashSet<Win>) -> bool {
+    let Some(at) = frame(w) else { return false };
+    let mut up = h(w);
+    // the order can change on the way, so not without an end
+    for _ in 0..2000 {
+        up = unsafe { GetWindow(up, GW_HWNDPREV) };
+        let o = up as Win;
+        if o == 0 {
+            break;
+        }
+        let top = || unsafe { GetWindowLongW(up, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 };
+        let large = || maximised(o) || (screens::of(o) == screens::of(w) && screens::full(o).is_some_and(|s| covers(o, &s)));
+        if shown(o) && !ours.contains(&o) && !minimised(o) && !top() && !cloaked(o) && frame(o).is_some_and(|f| f.contains(at.middle())) && large() {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn owner(w: Win) -> Win {
@@ -198,28 +221,6 @@ pub fn stack(w: Win, below: Win) {
 
 pub fn close(w: Win) {
     unsafe { PostMessageW(h(w), WM_CLOSE, 0, 0) };
-}
-
-/// Notes the workspace on the window; None takes the note off.
-pub fn mark(w: Win, space: Option<&str>) {
-    let name = wide(SPACE_PROP);
-    unsafe {
-        match space {
-            Some(s) => _ = SetPropW(h(w), name.as_ptr(), space_value(s) as _),
-            None => _ = RemovePropW(h(w), name.as_ptr()),
-        }
-    }
-}
-
-/// WinOrbit's map reads this: the number of the workspace, or an atom (0xC000 and up) with its name.
-fn space_value(space: &str) -> usize {
-    let number = space.parse().ok().filter(|n| (1..1000).contains(n));
-    // no atom is left, or the name is too long for one: any value that is not 0 still says that the window is ours
-    number.unwrap_or_else(|| (unsafe { GlobalAddAtomW(wide(space).as_ptr()) } as usize).max(1000))
-}
-
-pub fn marked(w: Win) -> bool {
-    unsafe { !GetPropW(h(w), wide(SPACE_PROP).as_ptr()).is_null() }
 }
 
 const TITLED: u32 = WS_CAPTION | WS_THICKFRAME;

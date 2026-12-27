@@ -1,8 +1,26 @@
 //! Placing the items and shelves inside one cluster.
-use orbit_core::layout::{self, Cards, TITLE_H};
+use orbit_core::layout::{self, Cards, COVER, TITLE_H};
 use orbit_core::{Spring, SpringRect, R};
 
-use super::{Cluster, Fill, Item, Shelf, Spec, Thing};
+use super::{Body, Cluster, Fill, Item, Shelf, Spec, Thing};
+use crate::sys::windows::{Space, Win};
+
+fn window(s: &Spec) -> Option<&Win> {
+    match &s.body {
+        Body::Window(w) => Some(w),
+        _ => None,
+    }
+}
+
+fn space(s: &Spec) -> Option<&Space> {
+    window(s)?.space.as_ref()
+}
+
+/// Where a part `r` of the screen is in a picture of that screen.
+pub fn reduced(r: R, screen: R, picture: R) -> R {
+    let k = picture.w / screen.w;
+    R::new(picture.x + (r.x - screen.x) * k, picture.y + (r.y - screen.y) * k, r.w * k, r.h * k)
+}
 
 impl Cluster {
     pub(super) fn sync_items(&mut self, specs: Vec<Spec>) {
@@ -63,12 +81,18 @@ impl Cluster {
             let id = g[0].shelf.clone().unwrap_or_default();
             let place = old.iter().find(|s| s.id == id).map_or(SpringRect::at(goal), |s| s.place);
             let title = id.split_once(':').map_or(&*id, |p| p.1).to_string();
-            self.shelves.push(Shelf { id, title, count: g.len(), place, goal });
-            let body = layout::shelf_body(goal);
-            let (aspect, gap) = (cards.aspect(), body.w * 0.012);
+            let screen = space(&g[0]).map(|s| s.screen);
+            let shelf = Shelf { id, title, count: g.len(), place, goal, screen };
+            let (body, picture) = (layout::shelf_body(goal), shelf.picture());
+            self.shelves.push(shelf);
+            if let Some((from, to)) = screen.zip(picture) {
+                cells.extend(g.iter().map(|s| window(s).map_or(to, |w| reduced(w.seen(), from, to))));
+                continue;
+            }
+            let gap = body.w * 0.012;
             cells.extend(match cards {
-                Cards::Covers => layout::grid(g.len(), body, aspect, gap, body.h * aspect),
-                Cards::Windows => layout::wide_grid(g.len(), body, aspect, gap, body.h * aspect, 1.35),
+                Cards::Covers => layout::grid(g.len(), body, COVER, gap, body.h * COVER),
+                Cards::Screens(_) => layout::wide_grid(g.len(), body, 1.6, gap, body.h * 1.6, 1.35),
             });
         }
         cells

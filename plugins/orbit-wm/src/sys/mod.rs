@@ -6,6 +6,7 @@ pub mod focus;
 pub mod frames;
 pub mod hook;
 mod wheel;
+pub mod notes;
 pub mod restore;
 pub mod screens;
 pub mod shell;

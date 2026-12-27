@@ -5,7 +5,7 @@ mod shelves;
 use crate::config::{Side, View};
 use crate::geom::*;
 pub use drag::{place, Grip, Placed};
-pub use shelves::{shelf_body, shelf_title, shelves, Cards};
+pub use shelves::{shelf_body, shelf_title, shelves, Cards, COVER};
 
 pub const WORLD_H: f64 = 900.0;
 /// Height of a cluster's title strip in world units.
@@ -318,7 +318,7 @@ mod tests {
     fn shelves_fill_the_area_without_overlap() {
         let area = R::new(5.0, 5.0, 430.0, 380.0);
         let counts = [&[3][..], &[5, 23, 32, 2, 4, 2, 60], &[1; 14]];
-        for (counts, cards) in counts.into_iter().flat_map(|c| [(c, Cards::Covers), (c, Cards::Windows)]) {
+        for (counts, cards) in counts.into_iter().flat_map(|c| [(c, Cards::Covers), (c, Cards::Screens(1.78))]) {
             let s = shelves(counts, area, 8.0, cards);
             assert_eq!(s.len(), counts.len());
             for (i, x) in s.iter().enumerate() {

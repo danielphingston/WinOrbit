@@ -221,7 +221,7 @@ fn a_split_can_be_a_tab_and_tabs_part_of_a_split() {
     t.split(Some(Axis::Down));
     t.insert(3); // tab 1, tab 2 over 3
     let l = t.arrange(SCREEN, 0, 20, &|_| [0, 0]);
-    assert_eq!((t.seen(), l.strips[0].tabs[1].win, l.strips[0].tabs[1].count), (vec![2, 3], 3, 2));
+    assert_eq!((t.seen(), l.strips[0].tabs[1].win, l.strips[0].tabs[1].all.clone()), (vec![2, 3], 3, vec![2, 3]));
     t.focus(1);
     assert_eq!(t.seen(), [1]);
     // back to the window of the split that had the focus

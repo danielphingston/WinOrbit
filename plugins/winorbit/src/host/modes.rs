@@ -175,17 +175,17 @@ impl Host {
     /// and grow the whole screen for little to see.
     fn goes_instantly(&self, hwnd: isize) -> bool {
         let win = self.map.world.window_preview(hwnd).filter(|_| self.map.cfg.small_instant);
-        win.is_some_and(|(_, w)| is_small(&w.rect, &self.mon))
+        win.is_some_and(|(_, w)| w.space.is_none() && is_small(&w.rect, &self.mon))
     }
 
     /// Camera for which a window's preview covers the window itself. With `dock`, the preview
     /// beside home is used if the window has one.
     fn window_camera(&self, hwnd: isize, dock: bool) -> Option<((V2, f64), Dive)> {
         let world = &self.map.world;
-        let beside = world.dock_of(hwnd).filter(|_| dock).map(|(i, w)| (preview_rect(i.goal, w), w));
+        let beside = world.dock_of(hwnd).filter(|_| dock).map(|(i, w)| (preview_rect(i.goal, &i.spec.thing, w), w));
         let dive = Dive { hwnd, dock: beside.is_some() };
         let (world, win) = beside.or_else(|| world.window_preview(hwnd))?;
-        let r = win.rect;
+        let r = if dive.dock { win.rect } else { win.seen() };
         let local = R::new(r.x - self.mon.x, r.y - self.mon.y, r.w, r.h);
         (!win.minimized && local.intersects(&self.map.vp)).then(|| (self.map.cam.aligning(world, local), dive))
     }

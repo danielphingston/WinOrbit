@@ -14,11 +14,15 @@ use super::h;
 pub struct Thumbs {
     dest: HWND,
     live: HashMap<(isize, bool), Thumb>,
+    /// How many were registered so far.
+    count: u64,
 }
 
 struct Thumb {
     id: isize,
     shown: Option<(RECT, u8)>,
+    /// Windows draws those registered later over the others.
+    nth: u64,
 }
 
 pub struct ThumbReq {
@@ -32,7 +36,7 @@ pub struct ThumbReq {
 
 impl Thumbs {
     pub fn new(dest: HWND) -> Self {
-        Self { dest, live: HashMap::new() }
+        Self { dest, live: HashMap::new(), count: 0 }
     }
 
     /// True if syncing `want` will update any thumbnail's visibility, bounds or opacity.
@@ -48,12 +52,18 @@ impl Thumbs {
         })
     }
 
-    /// Makes exactly `want` visible. Unchanged thumbnails are not touched.
+    /// Makes exactly `want` visible, later ones over earlier ones. Unchanged thumbnails are not touched.
     pub fn sync(&mut self, want: &[ThumbReq]) {
-        for q in want {
-            let t = self.live.entry((q.hwnd, q.dock)).or_insert_with(|| Thumb {
-                id: unsafe { DwmRegisterThumbnail(self.dest, h(q.hwnd)) }.unwrap_or(0),
-                shown: None,
+        for (i, q) in want.iter().enumerate() {
+            let nth = |q: &ThumbReq| self.live.get(&(q.hwnd, q.dock)).map(|t| t.nth);
+            let mine = nth(q);
+            if mine.is_some() && want[..i].iter().any(|o| o.rect.intersects(&q.rect) && nth(o) > mine) {
+                self.live.remove(&(q.hwnd, q.dock)).into_iter().for_each(|t| t.end());
+            }
+            let t = self.live.entry((q.hwnd, q.dock)).or_insert_with(|| {
+                self.count += 1;
+                let id = unsafe { DwmRegisterThumbnail(self.dest, h(q.hwnd)) }.unwrap_or(0);
+                Thumb { id, shown: None, nth: self.count }
             });
             let state = Some(thumb_state(q));
             if t.id != 0 && t.shown != state {
@@ -69,23 +79,27 @@ impl Thumbs {
                 set(t.id, None);
             }
             let alive = unsafe { IsWindow(h(*hwnd)).as_bool() };
-            if !alive && t.id != 0 {
-                unsafe {
-                    let _ = DwmUnregisterThumbnail(t.id);
-                }
+            if !alive {
+                t.end();
             }
             alive
         });
     }
 }
 
-impl Drop for Thumbs {
-    fn drop(&mut self) {
-        for t in self.live.values().filter(|t| t.id != 0) {
+impl Thumb {
+    fn end(&self) {
+        if self.id != 0 {
             unsafe {
-                let _ = DwmUnregisterThumbnail(t.id);
+                let _ = DwmUnregisterThumbnail(self.id);
             }
         }
+    }
+}
+
+impl Drop for Thumbs {
+    fn drop(&mut self) {
+        self.live.values().for_each(Thumb::end);
     }
 }
 

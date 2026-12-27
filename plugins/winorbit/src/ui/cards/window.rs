@@ -6,14 +6,17 @@ use crate::sys::gfx::{Align, Font};
 use crate::sys::windows::{ThumbReq, Win};
 use crate::ui::bytes;
 use crate::ui::hud::Action;
-use crate::ui::world::{preview_rect, Spec, Thing, CAPTION};
+use crate::ui::world::{in_place, preview_rect, Spec, Thing, CAPTION};
 
 impl Painter<'_> {
     // ---- windows ----------------------------------------------------------------------
 
     pub(super) fn window(&mut self, sr: R, spec: &Spec, win: &Win) {
         let s = self.s;
-        let live = preview_rect(sr, win);
+        if in_place(&spec.thing, win) {
+            return self.tile(sr, spec, win);
+        }
+        let live = preview_rect(sr, &spec.thing, win);
         let dock = matches!(spec.thing, Thing::Dock(_));
         let on = (self.selected == Some(win.hwnd) && !dock) || (self.selected.is_none() && self.hovered(&spec.thing));
         let cap = sr.h * CAPTION;

@@ -7,6 +7,7 @@ mod contents;
 mod game;
 mod parts;
 mod plain;
+mod tile;
 mod window;
 
 use std::collections::HashMap;

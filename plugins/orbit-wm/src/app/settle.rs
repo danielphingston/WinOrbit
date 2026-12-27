@@ -20,7 +20,7 @@ fn fills(now: &Rect, to: &Rect) -> bool {
 impl App {
     /// The tiles on the screen, and where they really are.
     fn tiles(&self, plan: &Plan) -> Vec<(Placed, Rect)> {
-        let ours = |p: &&Placed| !p.floating && !self.hidden.contains(&p.win) && !windows::maximised(p.win) && !self.model.full(p.win);
+        let ours = |p: &&Placed| !p.floating && !self.hidden.contains(&p.win) && !self.busy(p.win) && !self.model.full(p.win);
         plan.show.iter().filter(ours).filter_map(|p| Some((*p, windows::frame(p.win)?))).collect()
     }
 
@@ -37,7 +37,12 @@ impl App {
                 late.push(p.win);
             } else if !fills(&now, &p.rect) && (before != Some(now) || !windows::answers(p.win)) {
                 wait = true; // it may still be on its way to that size
+            } else if !fills(&now, &p.rect) && self.retries > 0 && self.pushed.insert(p.win, (p.rect, now)) != Some((p.rect, now)) {
+                late.push(p.win); // did it choose that size by itself, as players do for a video, or does it get no smaller?
             } else {
+                if fills(&now, &p.rect) {
+                    self.pushed.remove(&p.win);
+                }
                 news |= self.model.learn(p.win, [p.rect.w, p.rect.h], [now.w, now.h], SLACK);
             }
         }

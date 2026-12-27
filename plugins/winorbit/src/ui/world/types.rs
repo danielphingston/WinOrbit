@@ -1,6 +1,7 @@
 //! The things on the map and the data they are built from.
 use std::sync::Arc;
 
+use orbit_core::layout::shelf_body;
 use orbit_core::{Spring, SpringRect, Target, R};
 
 use crate::data::files::Recent;
@@ -19,7 +20,7 @@ pub enum Thing {
     Folder(Arc<str>),
     File(Arc<str>),
     Game(u32),
-    /// A group of games.
+    /// A group of games, or a workspace.
     Shelf(Arc<str>),
     Link(Target),
     /// An app that lives beside home, by its launch command.
@@ -61,11 +62,20 @@ pub struct Item {
 
 /// A titled group inside a cluster.
 pub struct Shelf {
+    /// The monitor that a workspace is on. Its windows stand here as they do there.
+    pub screen: Option<R>,
     pub id: Arc<str>,
     pub title: String,
     pub count: usize,
     pub place: SpringRect,
     pub goal: R,
+}
+
+impl Shelf {
+    /// Where the picture of its screen goes.
+    pub fn picture(&self) -> Option<R> {
+        self.screen.map(|s| shelf_body(self.goal).fit(s.w / s.h))
+    }
 }
 
 pub struct Cluster {

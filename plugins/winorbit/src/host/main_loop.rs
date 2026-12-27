@@ -225,7 +225,9 @@ impl Host {
         };
         let fading = self.soft || matches!(self.mode, Mode::Leaving { .. });
         for t in want.iter_mut().filter(|_| fading) {
-            if diving != Some(Dive { hwnd: t.hwnd, dock: t.dock }) {
+            // The other windows of a workspace land together with the one that is flown into.
+            let along = |d: Dive| !d.dock && !t.dock && self.map.world.share_space(d.hwnd, t.hwnd);
+            if diving != Some(Dive { hwnd: t.hwnd, dock: t.dock }) && !diving.is_some_and(along) {
                 t.alpha *= self.fade;
             }
         }
