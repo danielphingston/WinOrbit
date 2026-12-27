@@ -60,14 +60,31 @@ A pin counts for more than the last workspace, and that for more than the defaul
 workspace in use, unless it is pinned. When tiling starts, windows that are pinned or remembered go to their workspaces, and the others
 stay. `%APPDATA%\WinOrbit\wm-last.txt` has the names of the programs that are remembered, and their workspaces.
 
+## The menu of a window
+
+`Win`+right-click opens it for the window under the pointer: where the window goes, where its program opens from now on, floating, full
+screen, the layout of its group, leaving its program alone, closing. On the desktop it only has what is for tiling as a whole.
+`bindsym $mod+Shift+x menu` puts it on a key as well, `window_menu no` takes it away.
+
+What is chosen there for a program is kept in `%APPDATA%\WinOrbit\orbitwm-menu.conf`. It is read after `orbitwm.conf`, and so counts for
+more. Delete it to forget all of that.
+
+## Games
+
+A window that fills the screen by itself, as a game does, has a workspace to itself, without a number: nothing else opens there or can
+be sent there. Starting the game leads there, and so do Alt+Tab, the map and `games show`, which goes on to the next game if there are
+several, and then back. When a game ends, what was there before is back. A game that opens as a window and fills the screen within a minute
+counts as well. It is never moved or resized.
+
+- A program that is pinned with `assign` opens on that workspace, also if it fills the screen.
+- `Win`+right-click is left to the game, unless `menu_in_games yes`.
+- `game_workspace no`: games are on the workspaces like all others, over or behind the tiles.
+- One that stays above all other windows is left alone, and is seen on every workspace.
+
 ## Limits
 
 - Administrator windows are left alone, and shortcuts do not work while one is in front.
 - `Win+L` always locks the PC.
-- A window that fills the screen by itself, as a game does, has a workspace to itself, without a number: nothing else opens or can be sent there. Going to the game leads there (Alt+Tab, the map, `games show`), and when it ends, what was there before is back. A pin (`assign`) counts for more. In it Win+right-click is the game's, unless `menu_in_games yes`.
-- What is chosen in the menu for a program is kept in `orbitwm-menu.conf` next to `orbitwm.conf`. It is read last, and so counts for more.
-- A window that fills the screen by itself, as a game does, is hidden and shown with its workspace, but never moved, and lies over or
-  behind the tiles. One that stays above all other windows is left alone, and is seen on every workspace.
 - With the dock of PowerToys' Command Palette, the workspaces are on it (without that dock nothing is shown, and all else works): a click or the wheel switches. `dock_workspaces` in the
   settings file moves them or turns them off.
 - The drop-down terminal (``Win+` ``) is left alone. Other terminal windows are tiled.

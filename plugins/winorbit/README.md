@@ -13,7 +13,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 
 | Input | Does |
 |---|---|
-| `Alt+Tab` | Shows all windows. Tab, Shift+Tab or arrows pick, releasing Alt switches, Esc cancels. Hold Alt without picking until the map settles and it stays open |
+| `Alt+Tab` | Shows all windows. Tab, Shift+Tab or arrows pick, releasing Alt switches, Esc cancels. The next `Win` flies back out to the block with the windows. Only a window that was entered through its preview beside home goes back there. Hold Alt without picking until the map settles and it stays open |
 | `Win` | Opens the map at home. On the map it goes back home first, then closes it. Options > Behaviour > Windows key opens home gives the key back to Start |
 | `` Alt+` `` or tray icon | Open or close the map |
 | Wheel | Zoom at the cursor. Zooming far enough into a window enters it |

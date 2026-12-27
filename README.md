@@ -47,7 +47,7 @@ To remove it, uninstall **WinOrbit** in the same installer. Your settings stay i
 | Input | Does |
 |---|---|
 | `Win` | Home |
-| `Alt+Tab` | All windows. Release Alt to switch |
+| `Alt+Tab` | All windows. Release Alt to switch. `Win` leads back to the block with the windows, or to the preview beside home if you came from there |
 | Wheel | Zoom at the cursor |
 | Drag | Move the map. A block's title moves the block, its edge resizes it |
 | Click, double-click | Go to it, open it |
@@ -84,7 +84,8 @@ Its default shortcuts:
 | `Win+Z` | Resize with the arrows, `Esc` ends it |
 | `Win+Y` | Title bars on or off |
 | `Win+Enter`, `Win+Shift+Q` | Terminal, close the window |
-| `Win`+right-click a window | Its menu: send it to a workspace, always open its program there or where it was last, float, tabs, leave it alone, close |
+| `Win`+right-click a window | [Its menu](#the-menu-of-a-window) |
+| Drag a tile, drag its edge | Swap it with another one, resize it |
 | `Win+Shift+P` | Pause tiling: all windows go back where they were |
 
 They take the place of what Windows does with the same keys. All of them, the gaps, borders, colours and rules are in `%APPDATA%\WinOrbit\orbitwm.conf`, and `Win+F5` reads it again. More in **[plugins/orbit-wm/README.md](plugins/orbit-wm/README.md)**.
@@ -97,9 +98,26 @@ remember_workspace yes
 follow_new_windows yes
 ```
 
-The menu under `Win`+right-click does the same without a file.
+### The menu of a window
 
-A game that fills the screen gets a workspace to itself, where nothing else opens. `Alt+Tab` or the map lead back to it, or a shortcut of your own: `bindsym $mod+Shift+g games show`. `game_workspace no` puts games on the workspaces like everything else.
+`Win`+right-click on a window does the same without a file. It can:
+
+- move the window to another workspace, or put it aside
+- let its program always open on a certain workspace, or where it was last
+- let it float, fill the screen, or show its group side by side, as tabs or stacked
+- leave its program out of tiling, and take it back in
+
+What you choose for a program is kept in `orbitwm-menu.conf`, next to your own file. `window_menu no` turns the menu off.
+
+### Games
+
+A game that fills the screen gets a workspace to itself. You go there when it starts, nothing else opens there, and when it ends you are back where you were. `Alt+Tab` and the map lead to it. It has no number, but you can give it a shortcut in `orbitwm.conf`:
+
+```
+bindsym $mod+Shift+g games show
+```
+
+`game_workspace no` puts games on the workspaces like everything else. In a game `Win`+right-click belongs to the game, unless you set `menu_in_games yes`.
 
 ## Development
 
