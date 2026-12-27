@@ -152,40 +152,29 @@ impl IconTiles {
         }
     }
 
-    /// Those on the screen now.
-    pub fn tiles(&self) -> Vec<(Win, Rect)> {
-        self.live.iter().filter_map(|&w| Some((w as Win, shown(w)?.rect))).collect()
-    }
-
-    /// Shows exactly these, or with `keep` those that were there as well. `above` is the tile that they go behind, 0 if there is
-    /// none. `buried` says whether a game or the like covers one of ours that should be seen.
-    pub fn sync(&mut self, want: Vec<IconTile>, above: Win, buried: &dyn Fn(Win) -> bool, keep: bool) {
-        // a tile stays the same window as long as it stays at its place
-        let (stay, other): (Vec<HWND>, Vec<HWND>) = self.live.iter().partition(|&&w| shown(w).is_some_and(|t| want.iter().any(|n| n.rect == t.rect)));
-        for &w in other.iter().filter(|_| !keep) {
+    /// Shows exactly these. `above` is the tile that they go behind, 0 if there is none. `buried` says whether a game or the
+    /// like covers one of ours that should be seen.
+    pub fn sync(&mut self, want: Vec<IconTile>, above: Win, buried: &dyn Fn(Win) -> bool) {
+        while self.live.len() < want.len() {
+            self.live.push(self.create());
+        }
+        for &w in &self.live[want.len()..] {
             if SHOWN.with(|s| s.borrow_mut().remove(&(w as isize))).is_some() {
                 unsafe { ShowWindow(w, SW_HIDE) };
             }
         }
-        let mut free: Vec<HWND> = other.into_iter().filter(|&w| shown(w).is_none()).collect();
         ICONS.with(|all| all.borrow_mut().retain(|w, icon| {
-            let kept = keep || want.iter().any(|t| t.wins.iter().any(|i| i.0 == *w));
+            let kept = want.iter().any(|t| t.wins.iter().any(|i| i.0 == *w));
             if !kept {
                 unsafe { DestroyIcon(*icon) };
             }
             kept
         }));
-        for t in want {
-            let same = stay.iter().copied().find(|&w| shown(w).is_some_and(|s| s.rect == t.rect));
-            let w = same.or_else(|| free.pop()).unwrap_or_else(|| {
-                let w = self.create();
-                self.live.push(w);
-                w
-            });
+        for (&w, t) in self.live.iter().zip(want) {
             let before = SHOWN.with(|all| all.borrow_mut().insert(w as isize, t.clone()));
             let r = t.rect;
             unsafe {
-                if before.is_none() || buried(w as Win) {
+                if before.as_ref().is_none_or(|b| b.rect != r) || buried(w as Win) {
                     SetWindowPos(w, h(above), r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
                 }
                 if before.as_ref() != Some(&t) {

@@ -1,36 +1,32 @@
-//! The zoom as it is seen: live previews of the windows fly over the screen, while the windows themselves change size once,
-//! below. A thread of its own draws, so that keys are taken in the meantime. It has a window only while something flies.
+//! The zoom as it is seen: a picture of the screen as it was moves and fades, while the windows change size once, below. Live
+//! previews would not do: they lack the blur behind windows, and show programs that have not drawn themselves yet.
+//! A thread of its own draws, so that keys are taken in the meantime. It has windows only while something flies.
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use orbit_wm::core::flight::Flyer;
+use orbit_wm::core::flight::Flight;
 use orbit_wm::core::geom::Rect;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
+use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::wide;
-use super::windows::h;
 
 const CLASS: &str = "OrbitWmFlight";
-/// Sent to our main window: everything has landed.
-pub const WM_LANDED: u32 = WM_APP + 4;
+const PICTURE: &str = "OrbitWmPicture";
 
-enum Job {
-    /// Over this part of the screen. Answers once the first picture is seen, so that nothing shows of what happens below.
-    Start { area: Rect, flyers: Vec<Flyer>, time: Duration, seen: Sender<()> },
-    /// Those that were not there yet at the start.
-    More(Vec<Flyer>),
+struct Job {
+    flight: Flight,
+    time: Duration,
+    /// Told once the picture is on the screen, so that nothing shows of what happens below.
+    seen: Sender<()>,
 }
 
-pub struct Flights {
-    to: Sender<Job>,
-    /// Until `WM_LANDED`.
-    pub on: bool,
-}
+pub struct Flights(Sender<Job>);
 
 /// Whether the user wants things to move, in the settings of Windows.
 fn wanted() -> bool {
@@ -40,169 +36,145 @@ fn wanted() -> bool {
 }
 
 impl Flights {
-    pub fn new(main: HWND) -> Self {
+    pub fn new() -> Self {
         let (to, jobs) = channel();
-        let main = main as isize;
-        std::thread::spawn(move || run(&jobs, main));
-        Self { to, on: false }
+        std::thread::spawn(move || run(&jobs));
+        Self(to)
     }
 
-    /// False if nothing flies.
-    pub fn start(&mut self, area: Rect, flyers: Vec<Flyer>, ms: i32) -> bool {
+    /// To be called before anything moves.
+    pub fn start(&self, flight: Flight, ms: i32) {
         if ms <= 0 || !wanted() {
-            return false;
+            return;
         }
         let (seen, answer) = channel();
-        self.on = self.to.send(Job::Start { area, flyers, time: Duration::from_millis(ms as u64), seen }).is_ok();
-        // Windows may be busy: then the zoom comes first
-        self.on && answer.recv_timeout(Duration::from_millis(100)).is_ok()
-    }
-
-    pub fn more(&self, flyers: Vec<Flyer>) {
-        if self.on && !flyers.is_empty() {
-            _ = self.to.send(Job::More(flyers));
+        if self.0.send(Job { flight, time: Duration::from_millis(ms as u64), seen }).is_ok() {
+            // Windows may be busy: then the zoom comes first
+            _ = answer.recv_timeout(Duration::from_millis(150));
         }
     }
 }
 
-/// A live preview on the stage.
-struct Preview(isize);
-
-impl Preview {
-    fn new(stage: HWND, of: HWND) -> Option<Self> {
-        let mut id = 0;
-        (unsafe { DwmRegisterThumbnail(stage, of, &mut id) } == S_OK).then_some(Self(id))
-    }
-
-    /// `part` of what it is a preview of; None: all of it.
-    fn show(&self, at: Rect, alpha: u8, part: Option<Rect>) {
-        let rect = |r: Rect| RECT { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
-        let mut p: DWM_THUMBNAIL_PROPERTIES = unsafe { zeroed() };
-        p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE;
-        (p.rcDestination, p.opacity, p.fVisible) = (rect(at), alpha, 1);
-        if let Some(r) = part {
-            p.dwFlags |= DWM_TNP_RECTSOURCE;
-            p.rcSource = rect(r);
-        }
-        unsafe { DwmUpdateThumbnailProperties(self.0, &p) };
+fn window(class: &str, ex: u32, r: Rect) -> HWND {
+    unsafe {
+        let w = CreateWindowExW(ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wide(class).as_ptr(), null(), WS_POPUP, r.x, r.y, r.w, r.h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+        let on = 1i32;
+        DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
+        w
     }
 }
 
-impl Drop for Preview {
-    fn drop(&mut self) {
-        unsafe { DwmUnregisterThumbnail(self.0) };
-    }
-}
-
-struct Stage {
+/// Part of the screen as it was. It is on a hidden window of its own, so that Windows does the scaling, on the graphics card.
+struct Picture {
     window: HWND,
-    area: Rect,
-    desk: Option<Preview>,
-    flyers: Vec<(Flyer, Option<Preview>)>,
+    size: (i32, i32),
+    preview: isize,
+}
+
+impl Picture {
+    fn take(r: Rect, stage: HWND) -> Self {
+        unsafe {
+            let w = window(PICTURE, 0, r);
+            let on = 1i32;
+            DwmSetWindowAttribute(w, DWMWA_CLOAK as u32, &on as *const i32 as _, 4);
+            let round = DWMWCP_DONOTROUND;
+            DwmSetWindowAttribute(w, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &round as *const i32 as _, 4);
+            ShowWindow(w, SW_SHOWNOACTIVATE);
+            let (screen, to) = (GetDC(null_mut()), GetDC(w));
+            BitBlt(to, 0, 0, r.w, r.h, screen, r.x, r.y, SRCCOPY);
+            ReleaseDC(w, to);
+            ReleaseDC(null_mut(), screen);
+            GdiFlush();
+            let mut preview = 0;
+            DwmRegisterThumbnail(stage, w, &mut preview);
+            Self { window: w, size: (r.w, r.h), preview }
+        }
+    }
+
+    /// Puts it at `r` on a stage of that size. Only the part that is seen there is given to Windows, which draws a picture that
+    /// goes beyond the stage in the wrong place.
+    fn show(&self, r: Rect, stage: (i32, i32), alpha: u8) {
+        let part = |at: i32, long: i32, stage: i32, own: i32| {
+            let (a, b) = (at.max(0), (at + long).min(stage));
+            let of = |v: i32| ((v - at) as f64 * own as f64 / long as f64).round() as i32;
+            (a, b, of(a), of(b))
+        };
+        let (left, right, l, r2) = part(r.x, r.w, stage.0, self.size.0);
+        let (top, bottom, t, b) = part(r.y, r.h, stage.1, self.size.1);
+        let mut p: DWM_THUMBNAIL_PROPERTIES = unsafe { zeroed() };
+        p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE;
+        p.rcDestination = RECT { left, top, right, bottom };
+        p.rcSource = RECT { left: l, top: t, right: r2, bottom: b };
+        (p.opacity, p.fVisible) = (alpha, 1);
+        unsafe { DwmUpdateThumbnailProperties(self.preview, &p) };
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        unsafe {
+            DwmUnregisterThumbnail(self.preview);
+            DestroyWindow(self.window);
+        }
+    }
+}
+
+/// What the picture moves over. There is nothing on it but the picture, so that the windows below are seen around it.
+struct Stage(HWND, Rect);
+
+impl Stage {
+    fn new(area: Rect) -> Self {
+        Self(window(CLASS, WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP, area), area)
+    }
+
+    fn show(&self, f: &Flight, picture: &Picture, t: f64) {
+        let (r, alpha) = f.at(t);
+        picture.show(Rect::new(r.x - self.1.x, r.y - self.1.y, r.w, r.h), (self.1.w, self.1.h), alpha);
+    }
 }
 
 impl Drop for Stage {
     fn drop(&mut self) {
-        self.flyers.clear();
-        self.desk = None;
-        unsafe { DestroyWindow(self.window) };
+        unsafe { DestroyWindow(self.0) };
     }
 }
 
-impl Stage {
-    fn new(area: Rect) -> Self {
-        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED;
-        let window = unsafe {
-            let w = CreateWindowExW(ex, wide(CLASS).as_ptr(), null(), WS_POPUP, area.x, area.y, area.w, area.h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-            SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA);
-            let on = 1i32;
-            DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
-            w
-        };
-        Self { window, area, desk: None, flyers: vec![] }
-    }
-
-    /// Later previews lie over earlier ones, so all are made anew.
-    fn cast(&mut self, mut flyers: Vec<Flyer>) {
-        flyers.sort_by_key(|f| f.layer);
-        let shell = unsafe { GetShellWindow() };
-        let desk = Preview::new(self.window, shell);
-        if let Some(d) = &desk {
-            let mut all: RECT = unsafe { zeroed() };
-            unsafe { GetWindowRect(shell, &mut all) };
-            let a = self.area;
-            d.show(Rect::new(0, 0, a.w, a.h), 255, Some(Rect::new(a.x - all.left, a.y - all.top, a.w, a.h)));
-        }
-        let new = flyers.into_iter().map(|f| (f, Preview::new(self.window, h(f.win)))).collect();
-        // the old ones go only now, or the stage would be empty for a moment
-        (self.desk, self.flyers) = (desk, new);
-    }
-
-    fn show(&self, t: f64) {
-        for (f, preview) in &self.flyers {
-            let (r, alpha) = f.at(t);
-            if let Some(p) = preview {
-                p.show(Rect::new(r.x - self.area.x, r.y - self.area.y, r.w, r.h), alpha, None);
-            }
-        }
-    }
-}
-
-fn run(jobs: &Receiver<Job>, main: isize) {
-    unsafe {
-        let name = wide(CLASS);
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: name.as_ptr(), ..zeroed() });
+fn run(jobs: &Receiver<Job>) {
+    for name in [CLASS, PICTURE] {
+        let name = wide(name);
+        unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: name.as_ptr(), ..zeroed() }) };
     }
     while let Ok(job) = jobs.recv() {
         let mut next = Some(job);
-        let mut stage: Option<Stage> = None;
-        let (mut begun, mut time) = (Instant::now(), Duration::ZERO);
+        // both, with the time it began
+        let mut now: Option<(Job, Stage, Picture, Instant)> = None;
         loop {
-            let t = if time.is_zero() { 1.0 } else { begun.elapsed().as_secs_f64() / time.as_secs_f64() };
-            let mut answer = None;
-            match next.take().or_else(|| jobs.try_recv().ok()) {
-                Some(Job::Start { area, mut flyers, time: long, seen }) => {
-                    let mut s = stage.take().filter(|s| s.area == area).unwrap_or_else(|| Stage::new(area));
-                    // zoomed again on the way: on from where they are
-                    for f in &mut flyers {
-                        if let Some((old, _)) = s.flyers.iter().find(|o| o.0.win == f.win) {
-                            f.from = old.at(t).0;
-                        }
-                    }
-                    s.cast(flyers);
-                    (begun, time, answer) = (Instant::now(), long, Some(seen));
-                    stage = Some(s);
+            if let Some(job) = next.take().or_else(|| jobs.try_recv().ok()) {
+                let stage = Stage::new(job.flight.area);
+                // if one is on its way, its present state is in the picture
+                let picture = Picture::take(job.flight.from, stage.0);
+                stage.show(&job.flight, &picture, 0.0);
+                unsafe {
+                    ShowWindow(stage.0, SW_SHOWNOACTIVATE);
+                    DwmFlush();
+                    DwmFlush();
                 }
-                Some(Job::More(new)) => {
-                    if let Some(s) = &mut stage {
-                        let old: Vec<Flyer> = s.flyers.iter().map(|f| f.0).filter(|f| !new.iter().any(|n| n.win == f.win)).collect();
-                        s.cast(old.into_iter().chain(new).collect());
-                    }
-                }
-                None if t >= 1.0 => break,
-                None => {}
+                _ = job.seen.send(());
+                now = Some((job, stage, picture, Instant::now())); // the old one goes only now
             }
-            let Some(s) = &stage else { break };
-            s.show(if answer.is_some() { 0.0 } else { begun.elapsed().as_secs_f64() / time.as_secs_f64() });
+            let Some((job, stage, picture, begun)) = &now else { break };
+            let t = begun.elapsed().as_secs_f64() / job.time.as_secs_f64();
+            stage.show(&job.flight, picture, t);
             unsafe {
-                if answer.is_some() {
-                    ShowWindow(s.window, SW_SHOWNOACTIVATE);
-                }
                 let mut m: MSG = zeroed();
                 while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
                     DispatchMessageW(&m);
                 }
                 DwmFlush(); // the next picture of the screen
             }
-            if let Some(a) = answer {
-                unsafe { DwmFlush() };
-                _ = a.send(());
-                begun = Instant::now();
+            if t >= 1.0 {
+                break;
             }
         }
-        unsafe { PostMessageW(main as HWND, WM_LANDED, 0, 0) };
-        // what was below comes into view with borders and icons in place
-        unsafe { DwmFlush() };
-        drop(stage);
     }
 }

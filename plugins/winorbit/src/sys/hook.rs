@@ -8,6 +8,8 @@ use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use super::win_used;
+
 /// wParam: +1 / -1 selection step.
 pub const WM_ALTTAB: u32 = WM_APP + 1;
 /// wParam: 1 = switch to the selection, 0 = cancelled.
@@ -97,6 +99,13 @@ fn post(msg: u32, w: isize) {
     }
 }
 
+/// Win is held for something else, so that letting go of it opens neither the map nor Start.
+pub(super) fn win_used() {
+    if WIN_ALONE.swap(false, Relaxed) {
+        nudge();
+    }
+}
+
 /// Injects a no-op key. It stops Windows from treating Alt/Win as pressed on its own (which
 /// would open a menu) and gives this process the right to change the foreground window.
 pub fn nudge() {
@@ -145,9 +154,18 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         return false;
     }
     if matches!(vk, VK_LWIN | VK_RWIN) {
+        // While it is held the keyboard presses it again and again, which says nothing new.
         if down {
-            WIN_ALONE.store(WIN.load(Relaxed), Relaxed);
-        } else if WIN_ALONE.swap(false, Relaxed) && release_win(vk) {
+            if !held(vk) {
+                WIN_ALONE.store(WIN.load(Relaxed), Relaxed);
+                if WIN.load(Relaxed) {
+                    win_used::watch();
+                }
+            }
+            return false;
+        }
+        win_used::stop();
+        if WIN_ALONE.swap(false, Relaxed) && release_win(vk) {
             post(WM_TOGGLE, 1);
             return true;
         }

@@ -1,7 +1,6 @@
 //! From the model's answer to the screen.
 use orbit_wm::core::arrange::Tab;
 use orbit_wm::core::config::Tone;
-use orbit_wm::core::flight::Flight;
 use orbit_wm::core::model::SCRATCHPAD;
 use orbit_wm::core::plan::{Placed, Plan};
 
@@ -18,7 +17,7 @@ impl App {
             return;
         }
         let plan = self.model.plan();
-        let flight = self.take_off(&plan);
+        self.take_off();
         self.mark(&plan);
         self.label(&plan);
         let mut moved = false;
@@ -52,12 +51,6 @@ impl App {
             }
         }
         self.borders(&plan);
-        if let Some((flight, before)) = flight {
-            // the tiles with icons that are new, too
-            let new = self.icons.tiles().into_iter().filter(|t| plan.icons.iter().any(|i| i.rect == t.1));
-            let old = |w: Win| before.iter().find(|b| b.0 == w).map(|b| b.1);
-            self.flights.more(new.filter_map(|(w, r)| flight.tile(w, old(w), Some(r))).collect());
-        }
         self.spaces_on_dock();
         if moved {
             self.retries = 2;
@@ -67,27 +60,14 @@ impl App {
         }
     }
 
-    /// Starts to show the way there, if this is a zoom. Also returns the tiles with icons as they were.
-    fn take_off(&mut self, plan: &Plan) -> Option<(Flight, Vec<(Win, Rect)>)> {
-        let next = self.model.scene(plan);
+    /// Shows the way there, if this is a zoom. Never over a game, or whatever else is in front.
+    fn take_off(&mut self) {
+        let next = self.model.scene();
         let before = std::mem::replace(&mut self.scene, next);
-        let next = self.scene.as_ref()?;
-        let flight = before?.fly(next)?;
-        // never over a game, or whatever else is in front
-        if !(self.model.knows(focus::front()) || focus::nobody()) {
-            return None;
-        }
-        let tiles = self.icons.tiles();
-        let leaving = tiles.iter().filter_map(|&(w, r)| flight.tile(w, Some(r), None));
-        let flyers = flight.flyers.iter().copied().chain(leaving).collect();
-        self.flights.start(next.area, flyers, self.model.look.zoom_ms).then_some((flight, tiles))
-    }
-
-    /// The windows below are to be seen again.
-    pub(super) fn landed(&mut self) {
-        self.flights.on = false;
-        if !self.paused && !self.away {
-            self.borders(&self.model.plan());
+        if let Some(flight) = before.zip(self.scene.as_ref()).and_then(|(a, b)| a.fly(b)) {
+            if self.model.knows(focus::front()) || focus::nobody() {
+                self.flights.start(flight, self.model.look.zoom_ms);
+            }
         }
     }
 
@@ -206,8 +186,7 @@ impl App {
         let ours: HashSet<Win> = self.model.known().into_iter().collect();
         // over a game only along with the other tiles
         let buried = |w: Win| plan.focus == Some(front) && windows::buried(w, &ours);
-        // those that go are still part of the picture while it moves
-        self.icons.sync(plan.icons.clone(), last.map_or(0, |p| self.frames.behind(p.win)), &buried, self.flights.on);
+        self.icons.sync(plan.icons.clone(), last.map_or(0, |p| self.frames.behind(p.win)), &buried);
     }
 
     /// The strips over tabs. Also brings titles up to date that programs have changed.
@@ -242,7 +221,7 @@ impl App {
     pub(super) fn undress(&mut self) {
         self.frames.sync(&[]);
         self.strips.sync(vec![], &|w| w);
-        self.icons.sync(vec![], 0, &|_| false, false);
+        self.icons.sync(vec![], 0, &|_| false);
         self.scene = None;
         self.dock.hide();
     }
