@@ -17,6 +17,7 @@ impl Model {
             (Command::SwapWithMark(name), _) => return self.swap_with_mark(win, name),
             (Command::Floating(set), true) if !set.of(true) => self.fetch(win),
             (Command::Fullscreen(_), true) => return,
+            (Command::Fullscreen(_) | Command::Floating(_), _) if self.whole(win) => return,
             _ => {}
         }
         let Some(name) = self.space_of(win).map(str::to_string) else { return };
@@ -77,6 +78,7 @@ impl Model {
                 let s = self.space();
                 s.lifted = !lifted && !s.floating.is_empty();
             }
+            Command::Move(..) | Command::Resize { .. } if win.is_some_and(|w| self.whole(w)) => {}
             Command::Move(dir, px) => match win.filter(|_| lifted) {
                 Some(w) => self.nudge(w, *dir, *px),
                 None => {

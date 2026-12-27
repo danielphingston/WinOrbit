@@ -29,13 +29,16 @@ impl App {
                 self.hidden.remove(&p.win);
                 self.uncloak_tries.remove(&p.win);
             }
+            if p.whole {
+                continue;
+            }
             self.title(p);
             moved |= self.held.is_none_or(|h| h.0 != p.win) && self.send(p);
         }
         if focus {
             focus::give(plan.focus);
             // i3 keeps floating windows above the tiles
-            let floats: Vec<Win> = plan.show.iter().filter(|p| p.floating).map(|p| p.win).collect();
+            let floats: Vec<Win> = plan.show.iter().filter(|p| p.floating && !p.whole).map(|p| p.win).collect();
             if floats.last().is_some_and(|&w| Some(w) == plan.focus) {
                 floats.windows(2).rev().for_each(|w| windows::stack(w[0], w[1]));
             } else {
@@ -64,7 +67,13 @@ impl App {
 
     /// Nothing is over the tiles: no game, no WinOrbit map, which still covers the screen while it flies into a window.
     fn in_sight(&self) -> bool {
-        (self.model.knows(focus::front()) || focus::nobody()) && !windows::map_is_open()
+        let front = focus::front();
+        ((self.model.knows(front) && !self.model.whole(front)) || focus::nobody()) && !windows::map_is_open()
+    }
+
+    /// All that a window which fills the screen can bury: ours, but for those that do so themselves.
+    fn small(&self) -> HashSet<Win> {
+        self.model.known().into_iter().filter(|&w| !self.model.whole(w)).collect()
     }
 
     /// Shows the way there, if this is a zoom.
@@ -107,11 +116,11 @@ impl App {
     /// Brings all tiles out from behind a game, or whatever else fills the screen, along with the one that has the focus.
     fn raise(&self, plan: &Plan) {
         let front = focus::front();
-        if plan.focus != Some(front) {
+        if plan.focus != Some(front) || self.model.whole(front) {
             return;
         }
-        let ours: HashSet<Win> = self.model.known().into_iter().collect();
-        let mut rest: Vec<&Placed> = plan.show.iter().filter(|p| p.win != front && !self.hidden.contains(&p.win)).collect();
+        let ours = self.small();
+        let mut rest: Vec<&Placed> = plan.show.iter().filter(|p| p.win != front && !p.whole && !self.hidden.contains(&p.win)).collect();
         if rest.iter().any(|p| windows::buried(p.win, &ours)) {
             rest.sort_by_key(|p| !p.floating);
             rest.iter().fold(front, |above, p| {
@@ -190,9 +199,9 @@ impl App {
     fn crowded(&mut self, plan: &Plan) {
         let front = focus::front();
         let last = plan.show.iter().rev().find(|p| !p.floating && !self.hidden.contains(&p.win));
-        let ours: HashSet<Win> = self.model.known().into_iter().collect();
+        let ours = self.small();
         // over a game only along with the other tiles
-        let buried = |w: Win| plan.focus == Some(front) && windows::buried(w, &ours);
+        let buried = |w: Win| plan.focus == Some(front) && !self.model.whole(front) && windows::buried(w, &ours);
         self.icons.sync(plan.icons.clone(), last.map_or(0, |p| self.frames.behind(p.win)), &buried);
     }
 

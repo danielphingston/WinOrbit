@@ -117,7 +117,10 @@ impl Dock {
             // whatever covers the dock covers this too, as a game does
             let above = GetWindow(dock, GW_HWNDPREV);
             if above == window {
-                ShowWindow(window, SW_SHOWNA);
+                // not if it is seen already: Windows then puts it right below the window in front, and so over a game
+                if IsWindowVisible(window) == 0 {
+                    SetWindowPos(window, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
             } else {
                 let top = |w: HWND| GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
                 let after = match (above.is_null() || top(above) != top(dock), top(dock)) {

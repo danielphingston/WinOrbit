@@ -46,6 +46,8 @@ regular expressions. Marks are on windows, not on splits. Not supported yet: `ba
 
 - Administrator windows are left alone, and shortcuts do not work while one is in front.
 - `Win+L` always locks the PC.
+- A window that fills the screen by itself, as a game does, is hidden and shown with its workspace, but never moved, and lies over or
+  behind the tiles. One that stays above all other windows is left alone, and is seen on every workspace.
 - With the dock of PowerToys' Command Palette, the workspaces are on it (without that dock nothing is shown, and all else works): a click or the wheel switches. `dock_workspaces` in the
   settings file moves them or turns them off.
 - The drop-down terminal (``Win+` ``) is left alone. Other terminal windows are tiled.

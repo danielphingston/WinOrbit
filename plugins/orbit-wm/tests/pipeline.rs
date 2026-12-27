@@ -228,6 +228,36 @@ fn windows_without_room_become_icons_and_come_back() {
 }
 
 #[test]
+fn a_game_has_a_workspace_and_is_never_moved() {
+    let mut d = Desk::usual();
+    let a = d.opens([0, 0]);
+    let full = d.model.monitors[0].full;
+    let game = d.next;
+    d.next += 1;
+    d.open.insert(game, [0, 0]);
+    d.model.add(Arrival { win: game, rect: full, whole: true, ..Arrival::default() });
+    let seen = |d: &Desk| d.model.plan().show.iter().find(|p| p.win == game).map(|p| (p.rect, p.border.0, p.whole));
+    assert_eq!((d.model.focused_window(), seen(&d)), (Some(game), Some((full, 0, true))));
+    assert!(d.rect(a).w > 2500, "it takes no room from the tiles");
+    for key in ["Mod4+Shift+Left", "Mod4+f", "Mod4+Shift+space", "Mod4+h"] {
+        d.press(key);
+        assert_eq!(seen(&d), Some((full, 0, true)), "{key}");
+    }
+    d.press("Mod4+2");
+    assert_eq!((d.shown(), d.model.plan().hide.contains(&game)), (vec![], true));
+    d.press("Mod4+1");
+    assert_eq!((d.shown(), d.model.focused_window()), (vec![a, game], Some(game)));
+    // back to the tiles, where the wheel finds the window under the pointer although the game fills the screen behind it
+    d.press("Mod4+Left");
+    assert_eq!((d.model.focused_window(), d.model.under((900, 700))), (Some(a), Some(a)));
+    d.model.focused(game);
+    assert_eq!(d.model.under((900, 700)), None);
+    d.press("Mod4+Shift+3");
+    assert_eq!((d.shown(), d.model.space_of(game)), (vec![a], Some("3")));
+    d.check("sending it away");
+}
+
+#[test]
 fn a_screen_that_goes_leaves_no_window_behind() {
     let two = || vec![screen(1, 0, 2560, 1440, 96), screen(2, 2560, 1920, 1080, 144)];
     let mut d = Desk::new(DEFAULT, two());

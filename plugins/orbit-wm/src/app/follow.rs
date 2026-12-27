@@ -145,15 +145,22 @@ impl App {
         screen.map_or(Sort::No, |m| windows::sort(w, m.full))
     }
 
+    fn fills(&self, w: Win) -> bool {
+        let on = screens::of(w);
+        windows::frame(w).is_none_or(|f| self.model.monitors.iter().any(|m| m.id == on && f.inset(-1).covers(&m.full)))
+    }
+
     fn adopt(&mut self, w: Win, sort: Sort) {
-        let (Some(rect), Some(before)) = (windows::frame(w), restore::look(w)) else { return };
+        let whole = sort == Sort::Whole;
+        let before = if whole { Some(restore::untouched(w)) } else { restore::look(w) };
+        let (Some(rect), Some(before)) = (windows::frame(w), before) else { return };
         let floating = sort == Sort::Floating;
         self.kept.entry(w).or_insert(before);
-        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, owner: windows::owner(w), monitor: None });
-        if floating {
+        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, owner: windows::owner(w), monitor: None });
+        if floating || whole {
             self.sent.insert(w, rect); // it stays where it opened
         }
-        if self.config.look.round.is_some() {
+        if self.config.look.round.is_some() && !whole {
             windows::corners(w, self.config.look.round);
         }
     }
@@ -217,7 +224,16 @@ impl App {
             }
             return;
         }
-        let now = self.busy(w);
+        // a game that went from a window to the whole screen, or back, is another sort of window now
+        // one that has come above all others while it is played is still the same
+        let whole = self.model.whole(w);
+        let other = if whole { !self.fills(w) } else { self.model.floats(w) && !self.model.full(w) && self.sort(w) == Sort::Whole };
+        if other {
+            self.forget(w);
+            self.kept.remove(&w);
+            return self.look(false);
+        }
+        let now = !whole && self.busy(w);
         if now != self.zoomed.contains(&w) {
             if now {
                 self.zoomed.insert(w);

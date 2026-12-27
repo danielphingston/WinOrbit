@@ -24,10 +24,18 @@ pub struct Before {
 
 pub type Kept = HashMap<Win, Before>;
 
+/// As `show`: we never moved it, so there is nothing to put back.
+const AS_IT_IS: u32 = 99;
+
 pub fn look(w: Win) -> Option<Before> {
     let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..unsafe { zeroed() } };
     let r = (unsafe { GetWindowPlacement(h(w), &mut p) } != 0).then_some(p.rcNormalPosition)?;
     Some(Before { pid: pid(w), show: p.showCmd, normal: [r.left, r.top, r.right, r.bottom], style: style(w) })
+}
+
+/// For a window that is only shown and hidden.
+pub fn untouched(w: Win) -> Before {
+    Before { pid: pid(w), show: AS_IT_IS, normal: [0; 4], style: 0 }
 }
 
 fn file() -> PathBuf {
@@ -63,6 +71,9 @@ pub fn give_back(kept: &Kept, cloak: &mut Cloak) {
         // without our mark it was minimised by the user, or is on another virtual desktop, and stays that way
         let ours = marked(w);
         mark(w, None);
+        if b.show == AS_IT_IS {
+            continue;
+        }
         corners(w, None);
         restyle(w, b.style, false);
         let show = match b.show as i32 {

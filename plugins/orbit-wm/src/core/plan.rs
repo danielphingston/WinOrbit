@@ -13,6 +13,8 @@ pub struct Placed {
     /// Width in pixels and colour (0xRRGGBB). Width 0: none.
     pub border: (i32, u32),
     pub floating: bool,
+    /// It fills the screen by itself: only shown and hidden, never moved.
+    pub whole: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,7 +94,7 @@ impl Model {
             }
             let place = |(win, r): (Win, Rect)| {
                 let least = self.wins.get(&win).map_or([0, 0], |k| k.min);
-                Placed { win, rect: on_screen(r.inset(border), least, self.area(s).0.inset(border)), border: (border, colour(win)), floating: false }
+                Placed { win, rect: on_screen(r.inset(border), least, self.area(s).0.inset(border)), border: (border, colour(win)), floating: false, whole: false }
             };
             if m.shown != *name {
                 plan.hide.extend(s.windows());
@@ -114,7 +116,9 @@ impl Model {
             plan.show.extend(layout.wins.into_iter().map(place));
             for &win in &s.floating {
                 let rect = self.wins.get(&win).map_or(m.work, |k| k.rect);
-                plan.show.push(Placed { win, rect, border: (m.px(self.look.floating_border), colour(win)), floating: true });
+                let whole = self.whole(win);
+                let border = if whole { 0 } else { m.px(self.look.floating_border) };
+                plan.show.push(Placed { win, rect, border: (border, colour(win)), floating: true, whole });
             }
             if let Some(p) = plan.show.iter_mut().find(|p| Some(p.win) == s.full) {
                 (p.rect, p.border.0) = (m.full, 0);

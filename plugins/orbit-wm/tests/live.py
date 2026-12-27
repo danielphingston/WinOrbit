@@ -419,6 +419,59 @@ def outside():
     ok('it is still there', manager() and msg('focus right').returncode == 0 and soon(lambda: front() == 'B'))
 
 
+def above(a, b):
+    """Whether window a lies over window b. None if one of them is not there."""
+    seen = []
+    u.EnumWindows(EACH(lambda h, _: seen.append(h) or 1), 0)
+    return seen.index(a) < seen.index(b) if a in seen and b in seen else None
+
+
+def game():
+    """A window that fills the screen by itself: it is hidden with its workspace and otherwise left alone."""
+    global running
+    screen = (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+    full = lambda: R('C') == screen
+    form('A')
+    form('B')
+    tiles = R('A'), R('B')
+    # told to close, it becomes a window instead
+    small = "$f.Add_FormClosing({$_.Cancel=$true; $f.FormBorderStyle='Sizable'; $f.Bounds=New-Object Drawing.Rectangle 300,200,900,600})"
+    like = "$f.FormBorderStyle='None'; $f.StartPosition='Manual'; $f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; " + small
+    form('C', like)
+    ok('it is left as it is', full() and front() == 'C' and (R('A'), R('B')) == tiles, (R('C'), tiles))
+    dock, seen = top('OrbitWmDock'), set()
+    for _ in range(100 if dock else 0):
+        seen.add(above(dock[0], find('C')))
+        time.sleep(.025)
+    ok('the workspaces on the dock stay below it', seen <= {False}, seen)
+    k('Win+7')
+    ok('another workspace: hidden', soon(lambda: vis() == '') and front() is None, vis())
+    k('Win+8')
+    ok('back: in front, as it was', soon(lambda: front() == 'C') and full() and vis() == 'ABC', vis())
+    k('Win+Left')
+    ok('to the tiles: all above it', soon(lambda: front() in ('A', 'B') and above(find('A'), find('C')) and above(find('B'), find('C'))), front())
+    k('Win+Ctrl+Space')
+    ok('to it again: above the tiles', soon(lambda: front() == 'C' and above(find('C'), find('A'))) and full())
+    k('Win+Shift+Left', 'Win+F')
+    ok('nothing moves it', full())
+    k('Win+Shift+7')
+    ok('sent away', soon(lambda: vis() == 'AB'), vis())
+    k('Win+7')
+    ok('and there it is', soon(lambda: vis() == 'C') and full())
+    k('Win+8')
+    tell('--stop')
+    ok('after the end it is as before', soon(lambda: on('C') and full() and not space('C'), 5), R('C'))
+    soon(lambda: not manager(), 5)
+    running = start()
+    msg('workspace 8')
+    time.sleep(.5)
+    form('D', like)
+    ok('a second one', R('D') == screen and vis() == 'D', vis())
+    close('D')
+    ok('as a window it is a tile', soon(lambda: wide('D') > 2400 and Y('D') > 0), R('D'))
+
+
+
 def ends():
     """However it ends, all windows are back where they were."""
     global running
@@ -470,7 +523,7 @@ def guard_late():
     return pid and tell('--guard', str(gone)).returncode == 0
 
 
-PARTS = [keys, titles, sizes, spiral, crowd, zoom, start_menu, outside, ends]
+PARTS = [keys, titles, sizes, spiral, crowd, zoom, start_menu, outside, game, ends]
 
 
 def main():

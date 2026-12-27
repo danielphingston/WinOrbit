@@ -22,6 +22,8 @@ use super::{from_wide, screens, wide};
 pub enum Sort {
     Tile,
     Floating,
+    /// It fills the screen by itself, as a game does. It is hidden along with its workspace, and else left alone.
+    Whole,
     /// Not ours to touch.
     No,
 }
@@ -166,15 +168,19 @@ pub fn sort(w: Win, screen: Rect) -> Sort {
     if ex & (WS_EX_TOPMOST | WS_EX_NOACTIVATE) != 0 || (ex & WS_EX_TOOLWINDOW != 0 && !app) || style & WS_CHILD != 0 {
         return Sort::No;
     }
-    // no frame at all: splash screens, overlays and games
     let framed = style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0;
-    let covers = frame(w).is_none_or(|f| f.w < 40 || f.h < 40 || (!maximised(w) && f.inset(-1).w > screen.w && f.inset(-1).h > screen.h));
-    if !framed || covers || title(w).is_empty() {
+    let Some(f) = frame(w).filter(|f| f.w >= 40 && f.h >= 40) else { return Sort::No };
+    let whole = f.inset(-1).covers(&screen) && !(framed && maximised(w));
+    // no frame at all: splash screens and overlays. Those that clicks go through can fill the screen, too
+    if !(framed || whole) || (whole && ex & WS_EX_TRANSPARENT != 0) || title(w).is_empty() {
         return Sort::No;
     }
     let cls = class(w);
     if NEVER.contains(&cls.as_str()) || out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 || drop_down(w, &cls) {
         return Sort::No;
+    }
+    if whole {
+        return Sort::Whole;
     }
     // what cannot be maximised is not made to fill a tile either, as the popups of browser extensions
     let fixed = style & WS_THICKFRAME == 0 || style & WS_MAXIMIZEBOX == 0;

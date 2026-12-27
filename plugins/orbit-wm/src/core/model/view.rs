@@ -119,7 +119,9 @@ impl Model {
     }
 
     fn covered(&self, s: &Space, point: (i32, i32)) -> bool {
-        s.floating.iter().any(|w| self.wins.get(w).is_some_and(|k| k.rect.contains(point)))
+        // one that fills the screen lies behind the tiles, unless it has the focus
+        let over = |w: &Win| !self.whole(*w) || (s.lifted && s.floating.last() == Some(w));
+        s.floating.iter().filter(|w| over(w)).any(|w| self.wins.get(w).is_some_and(|k| k.rect.contains(point)))
     }
 
     /// The tile there, unless a floating window lies over it.

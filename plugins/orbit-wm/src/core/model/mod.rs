@@ -54,6 +54,8 @@ pub(in crate::core) struct Known {
     pub(in crate::core) min: [i32; 2],
     /// It belongs to the scratchpad, shown or not.
     scratch: bool,
+    /// It fills the screen by itself, as a game does: it has its workspace, but nobody moves it. Among the floating ones.
+    pub(in crate::core) whole: bool,
     marks: Vec<String>,
     about: About,
     /// How many opened before it.
@@ -67,6 +69,8 @@ pub struct Arrival {
     pub about: About,
     pub rect: Rect,
     pub floating: bool,
+    /// It fills the screen by itself and stays as it is.
+    pub whole: bool,
     /// The window it belongs to, as a dialog does. It opens on the same workspace.
     pub owner: Win,
     /// The screen it is on. None: it goes where the focus is.
@@ -133,6 +137,11 @@ impl Model {
         self.space_of(win).and_then(|s| self.spaces.get(s)).is_some_and(|s| s.floating.contains(&win))
     }
 
+    /// Whether it fills the screen by itself.
+    pub fn whole(&self, win: Win) -> bool {
+        self.wins.get(&win).is_some_and(|k| k.whole)
+    }
+
     /// Empty workspaces exist only while they are on the screen.
     pub(in crate::core) fn prune(&mut self) {
         let shown: Vec<&String> = self.monitors.iter().map(|m| &m.shown).collect();
@@ -148,9 +157,9 @@ impl Model {
         let name = owner.unwrap_or_else(|| self.monitors[screen].shown.clone());
         self.opened += 1;
         let (about, nth) = (a.about.clone(), self.opened);
-        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false, marks: vec![], about, nth });
+        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false, whole: a.whole, marks: vec![], about, nth });
         self.spaces.entry(name.clone()).or_insert_with(|| Space::on(screen));
-        self.put(&name, a.win, a.floating);
+        self.put(&name, a.win, a.floating || a.whole);
         let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
         run.iter().for_each(|c| self.run_on(a.win, c));
         if let Some(name) = self.space_of(a.win).map(str::to_string) {
