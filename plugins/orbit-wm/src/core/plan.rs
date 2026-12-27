@@ -1,5 +1,5 @@
 //! What the screen should look like: the outcome of every change to the model.
-use super::arrange::Layout;
+use super::arrange::{Layout, Strip};
 use super::geom::Rect;
 use super::model::{Model, Space};
 use super::monitors::Monitor;
@@ -18,9 +18,14 @@ pub struct Placed {
 #[derive(Debug, Default)]
 pub struct Plan {
     pub show: Vec<Placed>,
+    /// The titles of tabs. Each strip belongs right above the tile of its tab that is seen.
+    pub strips: Vec<Strip>,
     pub hide: Vec<Win>,
     pub focus: Option<Win>,
 }
+
+/// The height of a title in a strip, at 100 %.
+const TITLE: i32 = 24;
 
 impl Model {
     fn alone(&self, s: &Space) -> bool {
@@ -39,7 +44,7 @@ impl Model {
         let (inner, outer) = if none { (0, 0) } else { (m.px(self.look.inner), m.px(self.look.outer)) };
         let border = self.tile_border(s, m);
         let min = |w: Win| self.wins.get(&w).map_or([0, 0], |k| k.min.map(|v| if v > 0 { v + 2 * border } else { 0 }));
-        s.tree.arrange(m.work.inset(inner + outer), inner, &min)
+        s.tree.arrange(m.work.inset(inner + outer), inner, m.px(TITLE), &min)
     }
 
     pub fn plan(&self) -> Plan {
@@ -54,7 +59,11 @@ impl Model {
             let seen = s.tree.seen();
             plan.hide.extend(s.tree.windows().into_iter().filter(|w| !seen.contains(w)));
             let border = self.tile_border(s, m);
-            for (win, r) in self.layout(s).wins {
+            let layout = self.layout(s);
+            if s.full.is_none() {
+                plan.strips.extend(layout.strips);
+            }
+            for (win, r) in layout.wins {
                 plan.show.push(Placed { win, rect: r.inset(border), border: (border, colour(win)), floating: false });
             }
             for &win in &s.floating {

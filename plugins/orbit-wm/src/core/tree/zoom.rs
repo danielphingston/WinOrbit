@@ -18,10 +18,10 @@ impl Tree {
         }
     }
 
-    /// The windows that are not zoomed away.
+    /// The windows that are not zoomed away or behind another tab.
     pub fn seen(&self) -> Vec<Win> {
         let mut out = vec![];
-        self.below(self.zoom, &mut out);
+        self.uncovered(self.zoom, &mut out);
         out
     }
 

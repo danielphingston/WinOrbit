@@ -1,6 +1,6 @@
 //! i3's commands, as they stand after a shortcut in the config file or on the command line.
 use super::geom::{Axis, Dir};
-use super::tree::Amount;
+use super::tree::{Amount, Reshape, Shape, Tabs};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Set {
@@ -55,7 +55,7 @@ pub enum Command {
     MoveTo(Where),
     Go(Where),
     Split(Option<Axis>),
-    Layout(Option<Axis>),
+    Layout(Reshape),
     Floating(Set),
     Fullscreen(Set),
     /// `either`: that side, or the opposite one if nothing lies there (`width` and `height`).
@@ -99,6 +99,17 @@ fn dir(s: &str) -> Option<Dir> {
         "right" => Dir::Right,
         "up" => Dir::Up,
         "down" => Dir::Down,
+        _ => return None,
+    })
+}
+
+fn shape(s: &str) -> Option<Shape> {
+    Some(match s {
+        "splith" => Shape::Split(Some(Axis::Across)),
+        "splitv" => Shape::Split(Some(Axis::Down)),
+        "split" | "default" => Shape::Split(None),
+        "tabbed" => Shape::Tabs(Tabs::Tabbed),
+        "stacking" | "stacked" => Shape::Tabs(Tabs::Stacked),
         _ => return None,
     })
 }
@@ -169,10 +180,12 @@ fn one(s: &str) -> Option<Command> {
             "t" | "toggle" => None,
             _ => return None,
         }),
-        "layout" => Command::Layout(match rest {
-            "splith" => Some(Axis::Across),
-            "splitv" => Some(Axis::Down),
-            "toggle" | "toggle split" => None,
+        "layout" => Command::Layout(match (arg?, &words[1..]) {
+            ("toggle", []) => Reshape::Next(["stacking", "tabbed", "split"].into_iter().filter_map(shape).collect()),
+            ("toggle", ["split"]) => Reshape::Turn,
+            ("toggle", ["all"]) => Reshape::Next(["stacking", "tabbed", "splith", "splitv"].into_iter().filter_map(shape).collect()),
+            ("toggle", some) => Reshape::Next(some.iter().map(|s| shape(s)).collect::<Option<_>>()?),
+            (one, []) => Reshape::To(shape(one)?),
             _ => return None,
         }),
         "floating" => Command::Floating(set(arg)?),
@@ -257,7 +270,9 @@ mod tests {
             ("workspace \"2: web\"", Command::Go(name("2: web"))),
             ("workspace back_and_forth", Command::Go(Where::Back)),
             ("split v", Command::Split(Some(Axis::Down))),
-            ("layout toggle split", Command::Layout(None)),
+            ("layout toggle split", Command::Layout(Reshape::Turn)),
+            ("layout stacking", Command::Layout(Reshape::To(Shape::Tabs(Tabs::Stacked)))),
+            ("layout toggle tabbed split", Command::Layout(Reshape::Next(vec![Shape::Tabs(Tabs::Tabbed), Shape::Split(None)]))),
             ("fullscreen toggle", Command::Fullscreen(Set::Toggle)),
             ("mode \"resize\"", Command::Mode("resize".into())),
             ("exec --no-startup-id wt.exe -d .", Command::Exec("wt.exe -d .".into())),
@@ -278,6 +293,6 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert_eq!(parse_line("exec \"a, b; c\"").unwrap(), [Command::Exec("a, b; c".into())]);
         assert!(parse_line("kill; dance").unwrap_err().contains("dance"));
-        assert!(parse("layout tabbed").is_err() && parse("focus").is_err());
+        assert!(parse("layout toggle round").is_err() && parse("focus").is_err());
     }
 }

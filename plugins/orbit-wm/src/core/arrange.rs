@@ -2,14 +2,35 @@
 use std::collections::HashMap;
 
 use super::geom::{Axis, Rect};
-use super::tree::{Id, Kind, Tree, Win};
+use super::tree::{Id, Kind, Tabs, Tree, Win};
 
 /// Where everything is, splits included.
 #[derive(Debug, Default)]
 pub struct Layout {
     nodes: HashMap<Id, Rect>,
     gap: i32,
+    /// The height of a title in a strip of tabs.
+    title: i32,
     pub wins: Vec<(Win, Rect)>,
+    pub strips: Vec<Strip>,
+}
+
+/// The titles above tabs, or above stacked windows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strip {
+    pub rect: Rect,
+    pub tabs: Vec<Tab>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tab {
+    /// The window to go to.
+    pub win: Win,
+    /// How many windows are behind it: more than one for a split.
+    pub count: usize,
+    pub rect: Rect,
+    /// It is the one that is seen.
+    pub on: bool,
 }
 
 impl Layout {
@@ -20,9 +41,9 @@ impl Layout {
 }
 
 impl Tree {
-    /// Fills `area` with what is zoomed into, with `gap` between neighbours. `min` is the smallest size a window is known to take, zeros if unknown.
-    pub fn arrange(&self, area: Rect, gap: i32, min: &dyn Fn(Win) -> [i32; 2]) -> Layout {
-        let mut out = Layout { gap, ..Layout::default() };
+    /// Fills `area` with what is zoomed into, with `gap` between neighbours and titles `title` high over tabs. `min` is the smallest size a window is known to take, zeros if unknown.
+    pub fn arrange(&self, area: Rect, gap: i32, title: i32, min: &dyn Fn(Win) -> [i32; 2]) -> Layout {
+        let mut out = Layout { gap, title, ..Layout::default() };
         self.put(self.zoom, area, min, &mut out);
         out
     }
@@ -31,11 +52,18 @@ impl Tree {
         out.nodes.insert(id, r);
         let (axis, kids) = match self.nodes.get(&id).map(|n| &n.kind) {
             Some(Kind::Win(w)) => return out.wins.push((*w, r)),
+            Some(Kind::Split { tabs: Some(t), kids, .. }) => {
+                let Some(on) = self.current(id) else { return };
+                let strip = self.strip(*t, kids, on, r, out.title);
+                let below = strip.rect.h;
+                out.strips.push(strip);
+                return self.put(on, Rect::new(r.x, r.y + below, r.w, (r.h - below).max(1)), min, out);
+            }
             Some(Kind::Split { axis, kids, .. }) if !kids.is_empty() => (*axis, kids),
             _ => return,
         };
         let shares: Vec<f64> = kids.iter().map(|k| self.nodes[k].share).collect();
-        let least: Vec<i32> = kids.iter().map(|&k| self.need(k, out.gap, min)[axis as usize]).collect();
+        let least: Vec<i32> = kids.iter().map(|&k| self.need(k, out, min)[axis as usize]).collect();
         let room = r.along(axis) - out.gap * (kids.len() as i32 - 1);
         let mut at = 0;
         for (&k, len) in kids.iter().zip(lengths(room, &shares, &least)) {
@@ -48,16 +76,39 @@ impl Tree {
         }
     }
 
+    fn strip(&self, tabs: Tabs, kids: &[Id], on: Id, r: Rect, title: i32) -> Strip {
+        let n = kids.len() as i32;
+        let part = |i: i32| (r.w as i64 * i as i64 / n as i64) as i32;
+        let place = |i: i32| match tabs {
+            Tabs::Tabbed => Rect::new(r.x + part(i), r.y, part(i + 1) - part(i), title.min(r.h / 2)),
+            Tabs::Stacked => {
+                let high = title.min(r.h / 2 / n); // never more than half of the room
+                Rect::new(r.x, r.y + high * i, r.w, high)
+            }
+        };
+        let high = if tabs == Tabs::Stacked { place(0).h * n } else { place(0).h };
+        let tab = |(i, &k): (usize, &Id)| {
+            let (win, count) = self.behind(k);
+            Some(Tab { win: win?, count, rect: place(i as i32), on: k == on })
+        };
+        Strip { rect: Rect::new(r.x, r.y, r.w, high), tabs: kids.iter().enumerate().filter_map(tab).collect() }
+    }
+
     /// The smallest width and height everything below `id` fits into.
-    fn need(&self, id: Id, gap: i32, min: &dyn Fn(Win) -> [i32; 2]) -> [i32; 2] {
+    fn need(&self, id: Id, of: &Layout, min: &dyn Fn(Win) -> [i32; 2]) -> [i32; 2] {
         match self.nodes.get(&id).map(|n| &n.kind) {
             Some(Kind::Win(w)) => min(*w),
+            // the tabs behind count too, or everything would move with each change of tabs
+            Some(Kind::Split { tabs: Some(t), kids, .. }) => {
+                let all = kids.iter().map(|&k| self.need(k, of, min)).fold([0, 0], |a, n| [a[0].max(n[0]), a[1].max(n[1])]);
+                [all[0], all[1] + of.title * if *t == Tabs::Stacked { kids.len() as i32 } else { 1 }]
+            }
             Some(Kind::Split { axis, kids, .. }) => {
                 let (along, across) = (*axis as usize, axis.other() as usize);
                 let mut sum = [0, 0];
-                sum[along] = gap * kids.len().saturating_sub(1) as i32;
+                sum[along] = of.gap * kids.len().saturating_sub(1) as i32;
                 for &k in kids {
-                    let n = self.need(k, gap, min);
+                    let n = self.need(k, of, min);
                     sum[along] += n[along];
                     sum[across] = sum[across].max(n[across]);
                 }
@@ -114,7 +165,7 @@ mod tests {
     fn the_gap_lies_between_neighbours_only() {
         let mut t = Tree::default();
         (1..=2).for_each(|w| t.insert(w));
-        let l = t.arrange(Rect::new(10, 20, 1010, 500), 10, &|_| [0, 0]);
+        let l = t.arrange(Rect::new(10, 20, 1010, 500), 10, 0, &|_| [0, 0]);
         assert_eq!(l.wins, [(1, Rect::new(10, 20, 500, 500)), (2, Rect::new(520, 20, 500, 500))]);
         assert_eq!(l.room(ROOT, Axis::Across, 2), 1000);
     }
@@ -125,7 +176,7 @@ mod tests {
         (1..=2).for_each(|w| t.insert(w));
         t.split(Some(Axis::Down));
         t.insert(3);
-        let l = t.arrange(Rect::new(0, 0, 1000, 800), 0, &|w| if w == 3 { [600, 500] } else { [0, 0] });
+        let l = t.arrange(Rect::new(0, 0, 1000, 800), 0, 0, &|w| if w == 3 { [600, 500] } else { [0, 0] });
         assert_eq!(l.wins[0].1.w, 400);
         assert_eq!((l.wins[1].1.h, l.wins[2].1.h), (300, 500));
     }

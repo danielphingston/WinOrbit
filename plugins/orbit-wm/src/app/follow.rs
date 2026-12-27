@@ -52,6 +52,14 @@ impl App {
         self.apply(elsewhere);
     }
 
+    /// A click on a title, or the wheel over them.
+    pub(super) fn picked(&mut self, w: Win) {
+        if !self.paused && !self.away && self.model.knows(w) {
+            self.model.focused(w);
+            self.apply(true);
+        }
+    }
+
     fn released(&mut self, w: Win) {
         let Some((held, was)) = self.held.take() else { return };
         let Some(now) = windows::frame(held).filter(|_| held == w && self.model.knows(w)) else { return self.apply(false) };
@@ -76,7 +84,7 @@ impl App {
         // all of them hidden at once, but not by us: another virtual desktop. They stay where they are until it is over
         self.away = !on.is_empty() && on.iter().all(|&w| windows::exists(w) && windows::shown(w) && windows::cloaked(w));
         if self.away {
-            return self.frames.sync(&[]);
+            return self.undress();
         }
         let focused = self.model.focused_window();
         for w in known {
@@ -166,6 +174,9 @@ impl App {
         if self.hidden.iter().any(|&w| self.model.visible(w)) {
             // Windows did not bring it back at the first try
             return self.apply(self.model.knows(focus::front()) || focus::nobody());
+        }
+        if self.strips.any() {
+            self.titles(&self.model.plan());
         }
         let w = focus::front();
         if !self.model.visible(w) {

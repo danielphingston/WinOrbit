@@ -72,6 +72,7 @@ impl App {
         config.start.iter().filter(|s| start || s.always).for_each(|s| shell::start(&s.line));
         if config.look.round != self.config.look.round {
             self.frames.round(config.look.round);
+            self.strips.round(config.look.round);
             self.sent.clear(); // sent again, with their new corners
         }
         self.config = config;
@@ -93,7 +94,7 @@ impl App {
 
     /// Gives all windows back and forgets them.
     fn release(&mut self) {
-        self.frames.sync(&[]);
+        self.undress();
         restore::give_back(&self.kept, &mut self.cloak);
         self.model.known().into_iter().for_each(|w| self.model.remove(w));
         self.kept.clear();

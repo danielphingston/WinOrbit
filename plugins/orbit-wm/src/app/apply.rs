@@ -1,8 +1,11 @@
 //! From the model's answer to the screen.
+use orbit_wm::core::arrange::Tab;
+use orbit_wm::core::config::Tone;
 use orbit_wm::core::plan::{Placed, Plan};
 
 use super::*;
 use crate::sys::frames::Frame;
+use crate::sys::strips::{Face, Strip};
 use crate::sys::{focus, windows};
 
 /// Windows stretches programs that know nothing of scaling, and rounds their places to whole pixels of theirs.
@@ -116,6 +119,28 @@ impl App {
             Frame { win: p.win, rect: r.inset(-p.border.0), colour: p.border.1 }
         }).collect();
         self.frames.sync(&frames);
+        self.titles(plan);
+    }
+
+    /// The strips over tabs. Also brings titles up to date that programs have changed.
+    pub(super) fn titles(&mut self, plan: &Plan) {
+        let strip = |s: &orbit_wm::core::arrange::Strip| {
+            let face = |t: &Tab| {
+                let tone = if !t.on { Tone::Behind } else if plan.focus == Some(t.win) { Tone::Focused } else { Tone::Front };
+                let (back, ink) = self.model.look.title(tone);
+                let more = if t.count > 1 { format!("  +{}", t.count - 1) } else { String::new() };
+                Face { win: t.win, text: windows::title(t.win) + &more, rect: t.rect, on: t.on, back, ink }
+            };
+            Strip { rect: s.rect, faces: s.tabs.iter().map(face).collect() }
+        };
+        let all = plan.strips.iter().map(strip).collect();
+        self.strips.sync(all, &|w| self.frames.behind(w));
+    }
+
+    /// Takes borders and titles off the screen.
+    pub(super) fn undress(&mut self) {
+        self.frames.sync(&[]);
+        self.strips.sync(vec![], &|w| w);
     }
 
     /// Shortly after windows were sent somewhere: sends again those that did not go, and learns which ones need more room.

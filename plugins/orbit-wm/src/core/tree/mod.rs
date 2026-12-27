@@ -1,10 +1,12 @@
 //! The windows of one workspace as i3 keeps them: a tree of splits with windows as its leaves.
 mod moves;
+mod tabs;
 mod zoom;
 
 use std::collections::BTreeMap;
 
 use super::geom::Axis;
+pub use tabs::{Reshape, Shape, Tabs};
 
 pub type Win = isize;
 pub type Id = u32;
@@ -18,8 +20,8 @@ const LEAST: f64 = 0.05;
 #[derive(Debug, Clone)]
 pub(in crate::core) enum Kind {
     Win(Win),
-    /// `last` is the child that had the focus last.
-    Split { axis: Axis, kids: Vec<Id>, last: Id },
+    /// `last` is the child that had the focus last. `axis` is how it is split, or was before it had tabs.
+    Split { axis: Axis, tabs: Option<Tabs>, kids: Vec<Id>, last: Id },
 }
 
 #[derive(Debug, Clone)]
@@ -48,7 +50,7 @@ pub struct Tree {
 
 impl Default for Tree {
     fn default() -> Self {
-        let root = Node { parent: NONE, share: 1.0, kind: Kind::Split { axis: Axis::Across, kids: vec![], last: NONE } };
+        let root = Node { parent: NONE, share: 1.0, kind: Kind::Split { axis: Axis::Across, tabs: None, kids: vec![], last: NONE } };
         Self { nodes: BTreeMap::from([(ROOT, root)]), next: ROOT + 1, focus: ROOT, zoom: ROOT }
     }
 }
@@ -61,8 +63,11 @@ impl Tree {
         }
     }
 
+    /// The way from one child to the next. That between tabs is the one their titles run.
     pub(super) fn axis(&self, id: Id) -> Option<Axis> {
         match self.nodes.get(&id)?.kind {
+            Kind::Split { tabs: Some(Tabs::Tabbed), .. } => Some(Axis::Across),
+            Kind::Split { tabs: Some(Tabs::Stacked), .. } => Some(Axis::Down),
             Kind::Split { axis, .. } => Some(axis),
             Kind::Win(_) => None,
         }
@@ -70,7 +75,7 @@ impl Tree {
 
     fn split_mut(&mut self, id: Id) -> Option<(&mut Axis, &mut Vec<Id>, &mut Id)> {
         match &mut self.nodes.get_mut(&id)?.kind {
-            Kind::Split { axis, kids, last } => Some((axis, kids, last)),
+            Kind::Split { axis, kids, last, .. } => Some((axis, kids, last)),
             Kind::Win(_) => None,
         }
     }
@@ -120,9 +125,8 @@ impl Tree {
 
     /// The window that had the focus last below `id`, or `id` itself if there is none.
     fn deepest(&self, mut id: Id) -> Id {
-        while let Some(Kind::Split { kids, last, .. }) = self.nodes.get(&id).map(|n| &n.kind) {
-            let Some(&first) = kids.first() else { break };
-            id = if kids.contains(last) { *last } else { first };
+        while let Some(k) = self.current(id) {
+            id = k;
         }
         id
     }
@@ -162,10 +166,8 @@ impl Tree {
     }
 
     pub fn focus_child(&mut self) {
-        if let Some(Kind::Split { kids, last, .. }) = self.nodes.get(&self.focus).map(|n| &n.kind) {
-            if let Some(&id) = kids.iter().find(|k| *k == last).or(kids.first()) {
-                self.focus = id;
-            }
+        if let Some(id) = self.current(self.focus) {
+            self.focus = id;
         }
     }
 
@@ -232,8 +234,12 @@ impl Tree {
             self.nodes.remove(&id);
             id = p;
         }
+        if self.is_empty() {
+            self.nodes.insert(ROOT, Tree::default().nodes[&ROOT].clone()); // the next window does not open as a tab
+        }
         if let [only] = *self.kids(ROOT) {
-            if self.axis(only).is_some() {
+            // one tab with a split in it is not the same as the split
+            if self.axis(only).is_some() && self.tabs(ROOT).is_none() {
                 let Some(node) = self.nodes.remove(&only) else { return };
                 if let Some(root) = self.nodes.get_mut(&ROOT) {
                     root.kind = node.kind;

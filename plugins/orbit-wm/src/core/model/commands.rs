@@ -87,7 +87,7 @@ impl Model {
                 }
             }
             Command::Split(axis) => self.space().tree.split(*axis),
-            Command::Layout(axis) => self.space().tree.layout(*axis),
+            Command::Layout(how) => self.space().tree.layout(how),
             Command::Resize { dir, either, px, by } => {
                 if let Some(w) = win {
                     self.resize(w, lifted, *dir, *either, *px, *by);

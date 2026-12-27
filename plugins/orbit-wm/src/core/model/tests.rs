@@ -160,7 +160,7 @@ fn no_window_is_lost_whatever_is_pressed() {
         "focus left", "focus down", "move up", "move right", "move left", "split v", "split h", "layout toggle", "workspace 1",
         "workspace 2", "workspace 3", "workspace prev", "move container to workspace 2", "move container to workspace 1",
         "floating toggle", "fullscreen", "focus parent", "focus mode_toggle", "resize grow width 10 px", "resize shrink height 30 px",
-        "zoom in", "zoom in", "zoom out", "title_bars toggle",
+        "zoom in", "zoom in", "zoom out", "title_bars toggle", "layout tabbed", "layout stacking", "layout toggle all",
     ];
     let mut m = desk("gaps inner 4\ndefault_border pixel 2");
     let (mut seed, mut next, mut open) = (3u64, 1, vec![]);
@@ -201,4 +201,17 @@ fn zoomed_away_windows_are_hidden_and_come_back() {
     assert_eq!((m.full(1), m.plan().hide), (false, vec![2]));
     run(&mut m, "zoom off");
     assert!(m.visible(2));
+}
+
+#[test]
+fn tabs_behind_are_hidden_until_they_are_picked() {
+    let mut m = desk("default_border pixel 3");
+    open(&mut m, 1..=2);
+    run(&mut m, "layout tabbed");
+    let p = m.plan();
+    assert_eq!((p.hide, p.strips[0].rect, rect(&m, 2)), (vec![1], Rect::new(0, 24, 1000, 24), Rect::new(3, 51, 994, 746)));
+    m.focused(1); // a click on its title
+    assert_eq!((m.plan().hide, m.visible(1)), (vec![2], true));
+    run(&mut m, "fullscreen toggle");
+    assert!(m.plan().strips.is_empty());
 }

@@ -79,6 +79,11 @@ impl Frames {
         }
     }
 
+    /// The border shown behind this window, or else the window itself.
+    pub fn behind(&self, win: Win) -> Win {
+        self.live.get(&win).filter(|f| f.1.is_some()).map_or(win, |f| f.0 as Win)
+    }
+
     /// Shows exactly these, each right behind its window.
     pub fn sync(&mut self, want: &[Frame]) {
         self.live.retain(|win, (w, shown)| {

@@ -12,7 +12,8 @@ On its own, built with `cargo build --release -p orbit-wm`, it is `target\releas
 | `Win+Page Up` / `Page Down` | Previous, next workspace |
 | `Win`+arrows, `Win+Shift`+arrows | Focus, move |
 | `Win+H`, `Win+B` | The next window opens beside this one, or below it |
-| `Win+T` | Turns the split around |
+| `Win+T` | Turns the split around, or makes one of tabs again |
+| `Win+W`, `Win+Shift+W` | Tabbed, stacked: one window at a time under the titles of all. A click or the wheel on the titles changes it, as do the arrows |
 | `Win+F` | Full screen |
 | `Win`+wheel, `Win+Ctrl+Up` / `Down` | Zooms into the group of tiles under the pointer, then a smaller one, then one window; and out again |
 | `Win+Y` | Title bars of the tiles off and on |
@@ -33,12 +34,13 @@ Tiles can be dragged with the mouse: onto another one to trade places, by an edg
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
 Not in i3: `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
-regular expressions. Not supported yet: `layout tabbed` and `stacking`, scratchpad, marks, `bar { }`, moving the mouse to focus.
+regular expressions. Not supported yet: scratchpad, marks, `bar { }`, moving the mouse to focus.
 
 ## Limits
 
 - Administrator windows are left alone, and shortcuts do not work while one is in front.
 - `Win+L` always locks the PC.
+- The drop-down terminal (``Win+` ``) is left alone. Other terminal windows are tiled.
 - Title bars can only be taken off if Windows draws them. Browsers, terminals and many new programs draw their own.
   Without them, tiles cannot be dragged with the mouse, only with the arrows.
 - Programs with a minimum size get that room from their neighbours. If there is not enough, they overlap.

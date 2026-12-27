@@ -6,16 +6,18 @@ use crate::core::geom::Dir;
 impl Tree {
     /// The next window opens beside (`Across`) or below (`Down`) the selected one. None: the other way than now.
     pub fn split(&mut self, axis: Option<Axis>) {
-        let Some((p, i)) = self.seat(self.focus) else { return self.layout(axis) };
+        let Some((p, i)) = self.seat(self.focus) else {
+            return self.layout(&axis.map_or(Reshape::Turn, |a| Reshape::To(Shape::Split(Some(a)))));
+        };
         let axis = axis.or(self.axis(p).map(Axis::other)).unwrap_or(Axis::Across);
-        if self.kids(p).len() == 1 {
+        if self.kids(p).len() == 1 && self.tabs(p).is_none() {
             if let Some((a, ..)) = self.split_mut(p) {
                 *a = axis;
             }
             return;
         }
         let (inner, share) = (self.focus, self.nodes[&self.focus].share);
-        let outer = self.add(Kind::Split { axis, kids: vec![inner], last: inner });
+        let outer = self.add(Kind::Split { axis, tabs: None, kids: vec![inner], last: inner });
         if let Some(n) = self.nodes.get_mut(&outer) {
             (n.parent, n.share) = (p, share);
         }
@@ -26,14 +28,6 @@ impl Tree {
             kids[i] = outer;
         }
         self.select(inner);
-    }
-
-    /// Turns the split that holds the selected window. None: the other way than now.
-    pub fn layout(&mut self, axis: Option<Axis>) {
-        let p = self.seat(self.focus).map_or(ROOT, |s| s.0);
-        if let Some((a, ..)) = self.split_mut(p) {
-            *a = axis.unwrap_or(a.other());
-        }
     }
 
     /// The child `dir` of the one at `i`, if the split runs that way.
@@ -63,7 +57,8 @@ impl Tree {
             let kids = self.kids(id);
             let near = if dir.forward() { kids.first() } else { kids.last() };
             match near {
-                Some(&near) if axis == dir.axis() => id = near,
+                // of tabs the one that is seen
+                Some(&near) if axis == dir.axis() && self.tabs(id).is_none() => id = near,
                 _ => {
                     id = self.deepest(id);
                     break;
@@ -106,7 +101,7 @@ impl Tree {
             if let Some((up, at)) = outside {
                 self.detach(id);
                 self.attach(up, at, id);
-            } else if self.axis(ROOT) == Some(dir.axis()) || self.kids(ROOT) == [id] {
+            } else if self.axis(ROOT) == Some(dir.axis()) || self.selected() == self.windows() {
                 return false;
             } else {
                 self.detach(id);
@@ -133,7 +128,7 @@ impl Tree {
             n.parent = ROOT;
         }
         if let Some(n) = self.nodes.get_mut(&ROOT) {
-            n.kind = Kind::Split { axis, kids: vec![inner], last: inner };
+            n.kind = Kind::Split { axis, tabs: None, kids: vec![inner], last: inner };
         }
         inner
     }
@@ -151,14 +146,25 @@ impl Tree {
 
     /// Moves the edge of `win` on that side outwards (or inwards). False if nothing lies there.
     pub fn resize(&mut self, win: Win, dir: Dir, by: Amount, now: &Layout) -> bool {
-        let Some((id, n)) = self.find(win).and_then(|id| self.neighbour(id, dir)) else { return false };
-        let Some((p, _)) = self.seat(id) else { return false };
+        let Some(mut from) = self.find(win) else { return false };
+        // there is no edge between tabs
+        let (id, n, p) = loop {
+            let Some((id, n)) = self.neighbour(from, dir) else { return false };
+            let Some((p, _)) = self.seat(id) else { return false };
+            if self.tabs(p).is_none() {
+                break (id, n, p);
+            }
+            from = p;
+        };
         if !self.holds(self.zoom, p) {
             return false; // zoomed in, its edge is that of the screen
         }
         let by = match by {
             Amount::Percent(p) => p as f64 / 100.0,
-            Amount::Pixels(px) => px as f64 / now.room(p, dir.axis(), self.kids(p).len()).max(1) as f64,
+            Amount::Pixels(px) => match now.room(p, dir.axis(), self.kids(p).len()) {
+                ..=0 => return false, // it is behind another tab
+                room => px as f64 / room as f64,
+            },
         };
         let (mine, theirs) = (self.nodes[&id].share, self.nodes[&n].share);
         let both = mine + theirs;

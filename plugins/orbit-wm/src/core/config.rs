@@ -19,6 +19,8 @@ pub struct Look {
     pub floating_border: i32,
     pub focused: u32,
     pub unfocused: u32,
+    /// Background and text of the titles of tabs: with the focus, in front without it, and behind. None: from the two above.
+    pub titles_of: [Option<(u32, u32)>; 3],
     /// None: as Windows has them.
     pub round: Option<bool>,
     /// Tiles keep their title bars.
@@ -36,10 +38,39 @@ impl Default for Look {
             floating_border: 2,
             focused: 0x4C7899,
             unfocused: 0x333333,
+            titles_of: [None; 3],
             round: None,
             titles: true,
         }
     }
+}
+
+/// The state of a tab, as an index into `Look::titles_of`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Tone {
+    Focused,
+    Front,
+    Behind,
+}
+
+impl Look {
+    /// The background and the text of a title.
+    pub fn title(&self, tone: Tone) -> (u32, u32) {
+        let part = |c: u32, shift: u32| c >> shift & 0xFF;
+        let mix = |shift| ((part(self.focused, shift) + 2 * part(self.unfocused, shift)) / 3) << shift;
+        let back = match tone {
+            Tone::Focused => self.focused,
+            Tone::Front => mix(16) | mix(8) | mix(0),
+            Tone::Behind => self.unfocused,
+        };
+        self.titles_of[tone as usize].unwrap_or((back, readable_on(back)))
+    }
+}
+
+/// Black or white.
+fn readable_on(back: u32) -> u32 {
+    let bright = 299 * (back >> 16 & 0xFF) + 587 * (back >> 8 & 0xFF) + 114 * (back & 0xFF);
+    if bright > 140_000 { 0x000000 } else { 0xFFFFFF }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,8 +103,8 @@ pub struct Config {
 pub const MAIN_MODE: &str = "default";
 
 /// Fine in i3, without a meaning here.
-const IGNORED: [&str; 9] = [
-    "font", "floating_modifier", "popup_during_fullscreen", "title_align", "client.focused_inactive", "client.urgent",
+const IGNORED: [&str; 8] = [
+    "font", "floating_modifier", "popup_during_fullscreen", "title_align", "client.urgent",
     "client.placeholder", "client.background", "focus_on_window_activation",
 ];
 
@@ -136,8 +167,9 @@ impl Config {
             "default_border" | "new_window" => look.border = border(rest)?,
             "default_floating_border" | "new_float" => look.floating_border = border(rest)?,
             // i3's order: title border, background, text, indicator, border of the window. The last one is what ours is
-            "client.focused" => look.focused = colours(rest)?,
-            "client.unfocused" => look.unfocused = colours(rest)?,
+            "client.focused" => (look.focused, look.titles_of[Tone::Focused as usize]) = colours(rest)?,
+            "client.focused_inactive" => look.titles_of[Tone::Front as usize] = colours(rest)?.1,
+            "client.unfocused" => (look.unfocused, look.titles_of[Tone::Behind as usize]) = colours(rest)?,
             "corners" => {
                 look.round = match rest {
                     "round" => Some(true),
@@ -250,11 +282,15 @@ fn yes(s: &str) -> Result<bool, String> {
     }
 }
 
-fn colours(s: &str) -> Result<u32, String> {
-    let all: Vec<&str> = s.split_whitespace().collect();
-    let one = all.get(4).or(all.first()).ok_or("a colour is missing")?;
-    let hex = one.strip_prefix('#').filter(|h| h.len() == 6);
-    hex.and_then(|h| u32::from_str_radix(h, 16).ok()).ok_or_else(|| format!("not a colour like #4c7899: {one}"))
+/// That of the border, and background and text of the title if there is more than one.
+fn colours(s: &str) -> Result<(u32, Option<(u32, u32)>), String> {
+    let one = |c: &str| {
+        let hex = c.strip_prefix('#').filter(|h| h.len() == 6);
+        hex.and_then(|h| u32::from_str_radix(h, 16).ok()).ok_or_else(|| format!("not a colour like #4c7899: {c}"))
+    };
+    let all: Vec<u32> = s.split_whitespace().map(one).collect::<Result<_, _>>()?;
+    let border = all.get(4).or(all.first()).ok_or("a colour is missing")?;
+    Ok((*border, all.get(1).copied().zip(all.get(2).copied())))
 }
 
 #[cfg(test)]
@@ -301,6 +337,7 @@ mod tests {
     fn looks_are_read_as_i3_writes_them() {
         let c = Config::parse("client.focused #000001 #000002 #000003 #000004 #abcdef\nclient.unfocused #123456\ndefault_border none\ncorners square\ntitle_bars hide");
         assert_eq!((c.look.focused, c.look.unfocused, c.look.border, c.look.round), (0xabcdef, 0x123456, 0, Some(false)));
+        assert_eq!((c.look.title(Tone::Focused), c.look.title(Tone::Behind)), ((2, 3), (0x123456, 0xFFFFFF)));
         assert!(!c.look.titles && Look::default().titles);
         assert_eq!(Config::parse("client.focused red").problems.len(), 1);
     }

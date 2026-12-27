@@ -8,6 +8,7 @@ mod wheel;
 pub mod restore;
 pub mod screens;
 pub mod shell;
+pub mod strips;
 pub mod windows;
 
 /// UTF-16 with the NUL that Windows expects.

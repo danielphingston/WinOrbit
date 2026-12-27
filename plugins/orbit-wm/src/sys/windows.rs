@@ -95,7 +95,7 @@ pub fn class(w: Win) -> String {
     from_wide(&b)
 }
 
-fn title(w: Win) -> String {
+pub fn title(w: Win) -> String {
     let mut b = [0u16; 512];
     // answered by Windows itself, so a program that hangs does not hold us up
     unsafe { InternalGetWindowText(h(w), b.as_mut_ptr(), b.len() as i32) };
@@ -143,11 +143,20 @@ pub fn sort(w: Win, screen: Rect) -> Sort {
     if !framed || covers || title(w).is_empty() || NEVER.contains(&class(w).as_str()) {
         return Sort::No;
     }
-    if out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 {
+    if out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 || drop_down(w) {
         return Sort::No;
     }
     let dialog = class(w) == "#32770" || owner(w) != 0 || style & WS_THICKFRAME == 0;
     if dialog { Sort::Floating } else { Sort::Tile }
+}
+
+/// The drop-down terminal (Win+`): a window like any other of Windows Terminal, except that only its lower edge can be dragged.
+fn drop_down(w: Win) -> bool {
+    let Some(r) = outer(w).filter(|_| class(w) == "CASCADIA_HOSTING_WINDOW_CLASS" && !maximised(w)) else { return false };
+    let (x, y) = (r.x + 3, r.y + r.h / 2);
+    let at = (y as u16 as isize) << 16 | x as u16 as isize;
+    let mut hit = 0;
+    unsafe { SendMessageTimeoutW(h(w), WM_NCHITTEST, 0, at, SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &mut hit) != 0 && hit == HTCLIENT as usize }
 }
 
 /// Whether Windows keeps our messages from it, as it runs with administrator rights: then we could not move it either.

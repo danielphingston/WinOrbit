@@ -23,6 +23,7 @@ use crate::sys::cloak::Cloak;
 use crate::sys::events::{self, Event};
 use crate::sys::frames::Frames;
 use crate::sys::hook::{self, WM_KEY};
+use crate::sys::strips::{Strips, WM_TAB};
 use crate::sys::{from_wide, restore, screens, shell, wide};
 
 /// Looks for new and closed windows, shortly after the last report: a program that opens causes many.
@@ -51,6 +52,7 @@ pub struct App {
     zoomed: HashSet<Win>,
     cloak: Cloak,
     frames: Frames,
+    strips: Strips,
     guard: Option<Child>,
     /// The window in the user's hand, and where it was.
     held: Option<(Win, Rect)>,
@@ -88,6 +90,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 with(|a| a.key(wp));
                 hook::answered();
             }
+            WM_TAB => _ = with(|a| a.picked(wp as Win)),
             WM_TIMER => {
                 if wp != TICK {
                     KillTimer(w, wp);
@@ -148,6 +151,7 @@ pub fn run() -> Result<(), String> {
         zoomed: HashSet::new(),
         cloak,
         frames: Frames::new(),
+        strips: Strips::new(),
         guard: None,
         held: None,
         lost_focus: None,
