@@ -60,11 +60,7 @@ impl App {
                 }
                 Command::Tiling(set) => match (self.paused, set.of(!self.paused)) {
                     (false, false) => self.pause(),
-                    (true, true) => {
-                        self.paused = false;
-                        self.set_keys();
-                        self.look(true);
-                    }
+                    (true, true) => self.resume(),
                     _ => {}
                 },
                 _ if self.paused || self.away => {}
@@ -104,14 +100,14 @@ impl App {
         hook::set(self.window, keys);
     }
 
-    /// Gives all windows back and forgets them.
+    /// Gives all windows back. Which workspace each is on is kept, for after a pause.
     fn release(&mut self) {
         self.undress();
         restore::give_back(&self.kept, &mut self.cloak);
-        self.model.known().into_iter().for_each(|w| self.model.remove(w));
-        self.kept.clear();
         self.hidden.clear();
         self.sent.clear();
+        self.seen.clear();
+        self.odd.clear();
         self.marks.clear();
         self.bare.clear();
         self.zoomed.clear();
@@ -122,6 +118,26 @@ impl App {
         self.paused = true;
         self.release();
         self.set_keys();
+    }
+
+    /// Everything back to its workspace, as far as it is still there.
+    fn resume(&mut self) {
+        self.paused = false;
+        self.set_keys();
+        for (&w, b) in self.kept.iter_mut().filter(|(w, b)| windows::exists(**w) && windows::pid(**w) == b.pid) {
+            // it may have been moved in the meantime
+            if let Some(now) = restore::look(w) {
+                *b = now;
+            }
+            if self.config.look.round.is_some() {
+                windows::corners(w, self.config.look.round);
+            }
+        }
+        if !restore::write(&self.kept) {
+            crate::log("the places of the windows could not be saved: tiling is off");
+            return self.pause();
+        }
+        self.look(self.model.known().is_empty());
     }
 
     pub(super) fn end(&mut self) {

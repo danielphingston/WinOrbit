@@ -297,3 +297,17 @@ fn brackets_choose_windows_by_what_they_are() {
     run(&mut m, "[title=\"news\"] move scratchpad; [title=\"news\"] scratchpad show");
     assert_eq!((m.space_of(2), m.focused_window()), (Some("1"), Some(2)));
 }
+
+#[test]
+fn how_small_a_window_gets_is_learned_and_forgotten() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    let half = rect(&m, 1).w;
+    // larger than its tile: it gets that much, from the other one
+    assert!(m.learn(1, [half, 700], [half + 200, 700], 4));
+    assert!(rect(&m, 1).w >= half + 200 && rect(&m, 2).w < half);
+    assert!(!m.learn(1, [half + 200, 700], [half + 202, 700], 4), "that is no news");
+    // it was only slow, and does get smaller
+    assert!(m.learn(1, [half - 50, 700], [half - 50, 700], 4));
+    assert_eq!(rect(&m, 1).w, half);
+}

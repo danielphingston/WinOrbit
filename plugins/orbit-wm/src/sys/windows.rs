@@ -169,6 +169,12 @@ fn out_of_reach(w: Win) -> bool {
     }
 }
 
+/// Whether the program has got to all that was sent to the window before.
+pub fn answers(w: Win) -> bool {
+    let mut got = 0;
+    unsafe { SendMessageTimeoutW(h(w), WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &mut got) != 0 }
+}
+
 /// Moves a window so that what is seen of it fills `to`.
 pub fn place(w: Win, to: Rect) {
     let (Some(o), Some(f)) = (outer(w), frame(w)) else { return };

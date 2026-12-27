@@ -25,7 +25,7 @@ On its own, built with `cargo build --release -p orbit-wm`, it is `target\releas
 | `Win+Ctrl+=`, `Win+Ctrl+-` | Wider and narrower gaps |
 | `Win+Enter`, `Win+Shift+Q` | Terminal, close the window |
 | `Win+F5` | Reads the config file again |
-| `Win+Shift+P` | Pauses: all windows go back where they were. Again: tiles them |
+| `Win+Shift+P` | Pauses: all windows go back where they were. Again: tiles them, each on its workspace |
 | `Win+Shift+E` | Ends it, windows go back too. It is there again after the next sign-in, unless turned off on the map |
 
 Tiles can be dragged with the mouse: onto another one to trade places, by an edge to resize.
@@ -42,7 +42,7 @@ regular expressions. Marks are on windows, not on splits. Not supported yet: `ba
 
 - Administrator windows are left alone, and shortcuts do not work while one is in front.
 - `Win+L` always locks the PC.
-- With the dock of PowerToys' Command Palette, the workspaces are on it: a click or the wheel switches. `dock_workspaces` in the
+- With the dock of PowerToys' Command Palette, the workspaces are on it (without that dock nothing is shown, and all else works): a click or the wheel switches. `dock_workspaces` in the
   settings file moves them or turns them off.
 - The drop-down terminal (``Win+` ``) is left alone. Other terminal windows are tiled.
 - Title bars can only be taken off if Windows draws them. Browsers, terminals and many new programs draw their own.

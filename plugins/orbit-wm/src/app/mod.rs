@@ -2,6 +2,7 @@
 mod apply;
 mod commands;
 mod follow;
+mod settle;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -47,8 +48,10 @@ pub struct App {
     /// Where each window was last sent. It is sent again only when that changes, so that one that refuses is not fought.
     sent: HashMap<Win, Rect>,
     marks: HashMap<Win, String>,
-    /// Tiles that do not fill their place, as they have a largest size. Their border goes around what there is.
-    short: HashSet<Win>,
+    /// Tiles that are not as large as their place. Their border goes around what there is.
+    odd: HashSet<Win>,
+    /// Where each tile was when we last looked.
+    seen: HashMap<Win, Rect>,
     /// Without their title bars.
     bare: HashSet<Win>,
     /// Maximised by the user: left alone until it no longer is.
@@ -152,7 +155,8 @@ pub fn run() -> Result<(), String> {
         hidden: HashSet::new(),
         sent: HashMap::new(),
         marks: HashMap::new(),
-        short: HashSet::new(),
+        odd: HashSet::new(),
+        seen: HashMap::new(),
         bare: HashSet::new(),
         zoomed: HashSet::new(),
         cloak,

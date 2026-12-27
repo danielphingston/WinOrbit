@@ -10,9 +10,6 @@ use crate::sys::frames::Frame;
 use crate::sys::strips::{Face, Strip};
 use crate::sys::{focus, windows};
 
-/// Windows stretches programs that know nothing of scaling, and rounds their places to whole pixels of theirs.
-const SLACK: i32 = 4;
-
 impl App {
     /// Makes the screen look as the model says. `focus`: also gives the focus to the window that should have it.
     pub(super) fn apply(&mut self, focus: bool) {
@@ -115,20 +112,14 @@ impl App {
         }
     }
 
-    /// Which tiles stay smaller than their place.
-    pub(super) fn measure(&mut self, plan: &Plan) {
-        let short = |p: &&Placed| !p.floating && windows::frame(p.win).is_some_and(|f| f.w < p.rect.w - SLACK || f.h < p.rect.h - SLACK);
-        self.short = plan.show.iter().filter(short).map(|p| p.win).collect();
-    }
-
     pub(super) fn borders(&mut self, plan: &Plan) {
         let held = self.held.map(|h| h.0);
         let there = |p: &&Placed| p.border.0 > 0 && !self.hidden.contains(&p.win);
         let wanted = plan.show.iter().filter(there).filter(|p| Some(p.win) != held && !windows::maximised(p.win));
         let frames: Vec<Frame> = wanted.map(|p| {
             // a floating window may have moved by itself
-            let r = if p.floating || self.short.contains(&p.win) { windows::frame(p.win).unwrap_or(p.rect) } else { p.rect };
-            Frame { win: p.win, rect: r.inset(-p.border.0), colour: p.border.1 }
+            let r = if p.floating || self.odd.contains(&p.win) { windows::frame(p.win).unwrap_or(p.rect) } else { p.rect };
+            Frame { win: p.win, rect: r.inset(-p.border.0), width: p.border.0, colour: p.border.1 }
         }).collect();
         self.frames.sync(&frames);
         self.titles(plan);
@@ -167,35 +158,5 @@ impl App {
         self.frames.sync(&[]);
         self.strips.sync(vec![], &|w| w);
         self.dock.hide();
-    }
-
-    /// Shortly after windows were sent somewhere: sends again those that did not go, and learns which ones need more room.
-    pub(super) fn settle(&mut self) {
-        if self.paused || self.away || self.held.is_some() {
-            return;
-        }
-        let plan = self.model.plan();
-        let (mut late, mut news) = (vec![], false);
-        for p in plan.show.iter().filter(|p| !p.floating && !windows::maximised(p.win)) {
-            let Some(now) = windows::frame(p.win) else { continue };
-            let there = (now.x - p.rect.x).abs() <= SLACK && (now.y - p.rect.y).abs() <= SLACK;
-            let (wide, high) = (now.w > p.rect.w + SLACK, now.h > p.rect.h + SLACK);
-            if there && (wide || high) && !self.model.full(p.win) {
-                news |= self.model.set_min(p.win, [if wide { now.w } else { 0 }, if high { now.h } else { 0 }]);
-            } else if !there {
-                late.push(p.win);
-            }
-        }
-        if !late.is_empty() && self.retries > 0 {
-            let left = self.retries - 1;
-            late.iter().for_each(|w| _ = self.sent.remove(w));
-            self.apply(false);
-            self.retries = left;
-        } else if news {
-            self.apply(false);
-        } else {
-            self.measure(&plan);
-            self.borders(&plan);
-        }
     }
 }

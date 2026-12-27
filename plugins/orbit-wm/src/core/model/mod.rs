@@ -231,11 +231,17 @@ impl Model {
         self.prune();
     }
 
-    /// The window would not get smaller than this. False if that is not news.
-    pub fn set_min(&mut self, win: Win, size: [i32; 2]) -> bool {
+    /// A window that was told to be `told` large is `is` large: learns how small it gets. False if that is not news.
+    pub fn learn(&mut self, win: Win, told: [i32; 2], is: [i32; 2], slack: i32) -> bool {
         let Some(k) = self.wins.get_mut(&win) else { return false };
-        let new = [k.min[0].max(size[0]), k.min[1].max(size[1])];
-        std::mem::replace(&mut k.min, new) != new
+        let before = k.min;
+        for i in 0..2 {
+            // larger than told: it goes no further. Smaller than we thought it could get: then it can
+            if is[i] > told[i] + slack || is[i] + slack < k.min[i] {
+                k.min[i] = is[i];
+            }
+        }
+        k.min != before
     }
 
     pub fn full(&self, win: Win) -> bool {

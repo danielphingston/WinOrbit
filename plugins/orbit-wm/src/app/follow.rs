@@ -162,6 +162,7 @@ impl App {
         self.model.remove(w);
         self.sent.remove(&w);
         self.zoomed.remove(&w);
+        self.seen.remove(&w);
         self.marks.remove(&w);
         let bare = self.bare.remove(&w);
         if self.held.is_some_and(|h| h.0 == w) {
@@ -189,12 +190,8 @@ impl App {
             // Windows did not bring it back at the first try
             return self.apply(self.model.knows(focus::front()) || focus::nobody());
         }
-        if !self.short.is_empty() {
-            // or it was only slow to grow
-            let plan = self.model.plan();
-            self.measure(&plan);
-            self.borders(&plan);
-        } else if self.strips.any() {
+        self.drifted();
+        if self.strips.any() {
             self.titles(&self.model.plan());
         }
         let w = focus::front();
