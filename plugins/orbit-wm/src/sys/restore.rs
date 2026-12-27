@@ -11,7 +11,7 @@ use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCH
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::cloak::Cloak;
-use super::windows::{corners, exists, h, mark, marked, minimised, pid, restyle, style};
+use super::windows::{corners, exists, h, mark, marked, minimised, pid, restyle, shown, style};
 
 /// Process, show state, normal place and style of a window before we first moved it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -77,6 +77,8 @@ pub fn give_back(kept: &Kept, cloak: &mut Cloak) {
         corners(w, None);
         restyle(w, b.style, false);
         let show = match b.show as i32 {
+            // closed to the tray: it must not open by itself
+            _ if !shown(w) => SW_HIDE,
             _ if !ours && minimised(w) => SW_SHOWMINNOACTIVE,
             SW_SHOWMAXIMIZED => SW_SHOWMAXIMIZED,
             _ => SW_SHOWNOACTIVATE,

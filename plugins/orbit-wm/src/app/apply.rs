@@ -22,6 +22,11 @@ impl App {
         let mut moved = false;
         for p in &plan.show {
             if self.hidden.contains(&p.win) {
+                // Win+D minimises those of other workspaces too
+                if windows::minimised(p.win) {
+                    self.desk = Desk::Rising(Instant::now());
+                    self.look_soon();
+                }
                 if !self.cloak.show(p.win) {
                     continue; // `tick` tries again
                 }

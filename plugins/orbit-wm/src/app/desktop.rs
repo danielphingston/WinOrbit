@@ -63,7 +63,7 @@ impl App {
     }
 
     fn raise_all(&self, on: &[Win]) -> Desk {
-        on.iter().copied().filter(|&w| windows::minimised(w)).for_each(unminimise);
+        on.iter().copied().filter(|&w| windows::minimised(w) && windows::shown(w)).for_each(unminimise);
         Desk::Rising(Instant::now())
     }
 

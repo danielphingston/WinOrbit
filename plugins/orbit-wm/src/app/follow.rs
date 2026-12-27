@@ -17,6 +17,12 @@ impl App {
         match what {
             Event::Front if w != focus::front() => {} // old news: the focus has moved on since
             Event::Front if ours && !self.away => self.fronted(w),
+            // picked on WinOrbit's map or the taskbar while the desktop shows
+            Event::Front if ours && self.desk != Desk::No && self.hidden.contains(&w) => {
+                self.leave_desk();
+                self.model.focused(w);
+                self.apply(true);
+            }
             Event::Grabbed if ours => {
                 self.held = windows::frame(w).map(|r| (w, r));
                 self.borders(&self.model.plan());

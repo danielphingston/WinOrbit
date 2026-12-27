@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED,
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::GUID;
 
-use super::windows::{cloaked, h, minimised};
+use super::windows::{cloaked, h, minimised, shown};
 
 const IMMERSIVE_SHELL: GUID = GUID::from_u128(0xc2f03a33_21f5_47fa_b4bb_156362a2f239);
 const SERVICE_PROVIDER: GUID = GUID::from_u128(0x6d5140c1_7436_11ce_8034_00aa006009fa);
@@ -127,7 +127,7 @@ impl Cloak {
                 return false;
             }
         }
-        if minimised(w) {
+        if minimised(w) && shown(w) {
             unsafe { ShowWindowAsync(h(w), SW_SHOWNOACTIVATE) };
         }
         true
@@ -147,7 +147,7 @@ impl Cloak {
                         return true;
                     }
                 }
-                if minimised(w) {
+                if minimised(w) && shown(w) {
                     unsafe { ShowWindowAsync(h(w), SW_SHOWNOACTIVATE) };
                 }
                 false

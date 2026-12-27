@@ -710,6 +710,28 @@ def desktop():
             k('Win+D')
         ok(f'all are back with {how}', as_before(was), (was, places()))
         ok('with borders', soon(lambda: top('OrbitWmBorder')))
+    # those of another workspace, which Windows minimises as well: by shortcut, and picked on WinOrbit's map
+    k('Win+7')
+    form('D')
+    form('E')
+    there = {n: R(n) for n in 'DE'}
+    def both(): return soon(lambda: vis() == 'DE' and not any(small(n) for n in 'DE') and {n: R(n) for n in 'DE'} == there, 4)
+    for how in ('Win+7', 'the map'):
+        k('Win+8', t=.8)
+        k('Win+D', t=1)
+        ok('they are minimised too', small('D') and small('E'))
+        if how == 'the map':
+            u.ShowWindowAsync(P(find('D')), 9)
+            key(0xE8); key(0xE8, True)
+            u.SetForegroundWindow(P(find('D')))
+        else:
+            k('Win+7')
+        ok(f'the other workspace is whole with {how}', both(), (vis(), there, {n: (small(n), R(n)) for n in 'DE'}))
+        ok('and has the focus', soon(lambda: front() in ('D', 'E')), front())
+        ok('with its borders', soon(lambda: top('OrbitWmBorder')))
+        k('Win+8', t=1)
+        ok(f'and so is the first, after {how}', vis() == 'ABC' and as_before(was), (vis(), was, places()))
+    close('D', 'E')
     k('Win+D')
     soon(lambda: all(small(n) for n in 'ABC'))
     form('D')
@@ -718,6 +740,30 @@ def desktop():
     ok('and they fill its place', as_before(was), (was, places()))
     u.ShowWindow(P(find('B')), 6)
     ok('one minimised by itself makes room', soon(lambda: high('C') > was['C'][3] - was['C'][1] + 50 or wide('C') > was['C'][2] - was['C'][0] + 50), (was, places()))
+
+
+def tray():
+    """A program that was closed to the tray stays there, however often tiling starts and ends."""
+    global running
+    form('A', '[Windows.Forms.Application]::Run($f)')
+    form('B')
+    a = find('A')
+    u.ShowWindow(P(a), 0)
+    ok('the other one fills its place', soon(lambda: wide('B') > u.GetSystemMetrics(0) * .9), R('B'))
+    seen = lambda: bool(u.IsWindowVisible(P(a)))
+    k('Win+7', 'Win+8')
+    ok('not opened by a change of workspace', not seen())
+    tell('--stop')
+    soon(lambda: not manager(), 5)
+    ok('not opened when tiling ends', not soon(seen, 1.5))
+    running = start()
+    ok('nor when it starts', not soon(seen, 1.5))
+    running.kill()
+    ok('nor when it is killed', not soon(seen, 2))
+    running = start()
+    msg('workspace 8')
+    u.ShowWindow(P(a), 5)
+    ok('it is tiled once it is opened', soon(lambda: on('A') and space('A')), R('A'))
 
 
 def ends():
@@ -771,7 +817,7 @@ def guard_late():
     return pid and tell('--guard', str(gone)).returncode == 0
 
 
-PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, play, bars, menu, game, desktop, ends]
+PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, play, bars, menu, game, desktop, tray, ends]
 
 
 def main():
