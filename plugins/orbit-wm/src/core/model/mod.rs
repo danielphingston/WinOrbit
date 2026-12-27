@@ -1,5 +1,6 @@
 //! The whole desktop: workspaces, their windows, and what the commands do to them.
 mod commands;
+mod homes;
 mod marks;
 mod scratch;
 mod view;
@@ -12,6 +13,7 @@ use super::geom::Rect;
 use super::monitors::Monitor;
 use super::rules::{About, Criteria, Rule};
 use super::tree::{Tree, Win};
+pub use homes::{Came, Remember};
 pub use scratch::SCRATCHPAD;
 pub(in crate::core) use view::Seek;
 
@@ -73,6 +75,7 @@ pub struct Arrival {
     pub whole: bool,
     /// The window it belongs to, as a dialog does. It opens on the same workspace.
     pub owner: Win,
+    pub came: Came,
     /// The screen it is on. None: it goes where the focus is.
     pub monitor: Option<isize>,
 }
@@ -90,6 +93,10 @@ pub struct Model {
     own: Look,
     rules: Vec<Rule>,
     back_and_forth: bool,
+    home: Option<String>,
+    remember: Remember,
+    /// The workspace that each of those programs was on last.
+    last: BTreeMap<String, String>,
     pub split: Split,
     opened: u64,
 }
@@ -104,7 +111,7 @@ impl Model {
     pub fn configure(&mut self, c: &Config) {
         (self.look, self.own) = (c.look.clone(), c.look.clone());
         (self.rules, self.back_and_forth) = (c.rules.clone(), c.back_and_forth);
-        self.split = c.split;
+        (self.split, self.home, self.remember) = (c.split, c.home.clone(), c.remember.clone());
     }
 
     pub fn here(&self) -> &str {
@@ -154,7 +161,7 @@ impl Model {
         }
         let screen = a.monitor.and_then(|id| self.monitors.iter().position(|m| m.id == id)).unwrap_or(self.at);
         let owner = self.space_of(a.owner).filter(|s| *s != SCRATCHPAD).map(str::to_string);
-        let name = owner.unwrap_or_else(|| self.monitors[screen].shown.clone());
+        let name = owner.or_else(|| self.home_of(&a)).unwrap_or_else(|| self.monitors[screen].shown.clone());
         self.opened += 1;
         let (about, nth) = (a.about.clone(), self.opened);
         self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false, whole: a.whole, marks: vec![], about, nth });
@@ -162,12 +169,14 @@ impl Model {
         self.put(&name, a.win, a.floating || a.whole);
         let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
         run.iter().for_each(|c| self.run_on(a.win, c));
+        self.note(a.win);
         if let Some(name) = self.space_of(a.win).map(str::to_string) {
             self.seek(&name);
         }
     }
 
     pub fn remove(&mut self, win: Win) {
+        self.note(win);
         let Some(k) = self.wins.remove(&win) else { return };
         if let Some(s) = self.spaces.get_mut(&k.space) {
             s.tree.remove(win);
@@ -240,6 +249,7 @@ impl Model {
         }
         let at = self.at;
         self.spaces.entry(to.to_string()).or_insert_with(|| Space::on(at));
+        self.note(win);
         self.put(to, win, floating);
         self.seek(to);
         self.prune();

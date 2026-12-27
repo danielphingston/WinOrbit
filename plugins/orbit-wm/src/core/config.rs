@@ -1,6 +1,7 @@
 //! i3's config file. What is not understood is reported and skipped, so that one typo does not leave you without shortcuts.
 use super::command::{Command, Set, Split, Where, parse_line, titles, unquote};
 use super::keys;
+use super::model::Remember;
 pub use super::look::{Look, Tone};
 use super::rules::{Criteria, Rule};
 
@@ -30,6 +31,11 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub start: Vec<Start>,
     pub back_and_forth: bool,
+    /// Where a program opens that has no window yet. None: on the workspace in use.
+    pub home: Option<String>,
+    pub remember: Remember,
+    /// Goes along with a window that opens on another workspace.
+    pub follow: bool,
     pub split: Split,
     /// Line number and what is wrong with it.
     pub problems: Vec<(usize, String)>,
@@ -142,6 +148,10 @@ impl Config {
             "zoom_animation" => look.zoom_ms = if rest == "no" { 0 } else { rest.trim_end_matches("ms").trim_end().parse().ok().filter(|n| (0..=2000).contains(n)).ok_or("zoom_animation is a number of milliseconds, or no")? },
             "show_marks" => look.marks = yes(rest)?,
             "dock_workspaces" => look.dock = Look::read_dock(rest)?,
+            "default_workspace" => self.home = if rest == "current" { None } else { Some(workspace(rest)?) },
+            "remember_workspace" if rest.starts_with('[') => self.remember.too(rest)?,
+            "remember_workspace" => self.remember = if yes(rest)? { Remember::All } else { Remember::No },
+            "follow_new_windows" => self.follow = yes(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,
             "for_window" => {
                 let (when, run) = Criteria::parse(rest)?;
@@ -157,11 +167,7 @@ impl Config {
             }
             "assign" => {
                 let (when, to) = Criteria::parse(rest)?;
-                let to = to.trim_start_matches(['→', ' ']).trim_start_matches("workspace ").trim_start_matches("number ");
-                if to.is_empty() {
-                    return Err("assign needs a workspace".into());
-                }
-                self.rules.push(Rule { when, run: vec![Command::MoveTo(Where::Name(unquote(to).to_string()))] });
+                self.rules.push(Rule { when, run: vec![Command::MoveTo(Where::Name(workspace(to)?))] });
             }
             "exec" | "exec_always" => match &parse_line(&format!("exec {rest}"))?[..] {
                 [Command::Exec(line)] => self.start.push(Start { line: line.clone(), always: word == "exec_always" }),
@@ -246,6 +252,15 @@ fn fill(line: &str, vars: &[(String, String)]) -> Option<String> {
     Some(out)
 }
 
+/// `2`, `number 2`, `workspace number 2` or a name.
+fn workspace(s: &str) -> Result<String, String> {
+    let name = unquote(s.trim_start_matches(['→', ' ']).trim_start_matches("workspace ").trim_start_matches("number ").trim());
+    if name.is_empty() || name.starts_with("__") {
+        return Err("this needs a workspace, as 2".into());
+    }
+    Ok(name.to_string())
+}
+
 fn pixels(s: &str) -> Result<i32, String> {
     let n = s.trim().trim_end_matches("px").trim().parse::<i32>();
     n.ok().filter(|n| (0..=200).contains(n)).ok_or_else(|| format!("not a length from 0 to 200: {s}"))
@@ -325,6 +340,21 @@ mod tests {
         assert_eq!((c.look.title(Tone::Focused), c.look.title(Tone::Behind)), ((2, 3), (0x123456, 0xFFFFFF)));
         assert!(!c.look.titles && Look::default().titles);
         assert_eq!(Config::parse("client.focused red").problems.len(), 1);
+    }
+
+    #[test]
+    fn the_workspace_for_new_programs() {
+        let read = |s: &str| (Config::parse(s).home, Config::parse(s).problems.len());
+        for s in ["default_workspace 5", "default_workspace number 5", "default_workspace workspace \"5\""] {
+            assert_eq!(read(s), (Some("5".into()), 0), "{s}");
+        }
+        assert_eq!((read("default_workspace 5\ndefault_workspace current"), read("default_workspace")), ((None, 0), (None, 1)));
+        assert!(Config::parse("follow_new_windows yes").follow && !Config::parse(DEFAULT).follow && Config::parse(DEFAULT).home.is_none());
+        let kept = |s: &str| (Config::parse(s).remember, Config::parse(s).problems.len());
+        assert_eq!((kept("remember_workspace yes"), kept(DEFAULT)), ((Remember::All, 0), (Remember::No, 0)));
+        assert!(matches!(kept("remember_workspace [exe=\"a\"]\nremember_workspace [exe=\"b\"]"), (Remember::These(all), 0) if all.len() == 2));
+        assert_eq!(kept("remember_workspace [exe=\"a\"] 5"), (Remember::No, 1));
+        assert_eq!(Config::parse("assign [exe=\"x\"]").problems.len(), 1);
     }
 
     #[test]

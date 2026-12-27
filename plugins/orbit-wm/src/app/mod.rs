@@ -40,6 +40,9 @@ const TICK: usize = 3;
 /// The screens, or the bars on them, have changed.
 const SCREENS: usize = 4;
 
+/// The file with the workspaces that programs were on last.
+const LAST: &str = "wm-last.txt";
+
 pub struct App {
     window: HWND,
     model: Model,
@@ -50,6 +53,10 @@ pub struct App {
     hidden: HashSet<Win>,
     /// Where each window was last sent. It is sent again only when that changes, so that one that refuses is not fought.
     sent: HashMap<Win, Rect>,
+    /// All that are open, also those that are minimised.
+    met: HashSet<Win>,
+    /// What is in the file with the workspaces that programs were on last.
+    noted: String,
     marks: HashMap<Win, String>,
     /// The titles of tabs, as noted on their windows.
     labels: HashMap<Win, (Rect, bool)>,
@@ -185,6 +192,8 @@ pub fn run() -> Result<(), String> {
         kept: HashMap::new(),
         hidden: HashSet::new(),
         sent: HashMap::new(),
+        met: HashSet::new(),
+        noted: std::fs::read_to_string(crate::folder().join(LAST)).unwrap_or_default(),
         marks: HashMap::new(),
         labels: HashMap::new(),
         pushed: HashMap::new(),
@@ -216,6 +225,7 @@ pub fn run() -> Result<(), String> {
     if !restore::guarded(&mut app.guard) {
         return Err("the guard that gives windows back could not start".into());
     }
+    app.model.read_notes(&app.noted);
     app.configure(config, true);
     app.look(true);
     APP.with(|a| *a.borrow_mut() = Some(app));

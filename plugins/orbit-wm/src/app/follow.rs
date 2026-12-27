@@ -1,7 +1,7 @@
 //! Follows what the user and the programs do to the windows.
 
 use orbit_wm::core::command::{Command, Split, Where};
-use orbit_wm::core::model::Arrival;
+use orbit_wm::core::model::{Arrival, Came, SCRATCHPAD};
 use windows_sys::Win32::Foundation::POINT;
 
 use super::*;
@@ -112,6 +112,11 @@ impl App {
         }
         let mut new: Vec<(Win, Sort)> = windows::all().into_iter().filter(|w| !self.model.knows(*w)).map(|w| (w, self.sort(w))).collect();
         new.retain(|n| n.1 != Sort::No);
+        // one that went to the tray opens anew when it comes back
+        self.met.retain(|&w| windows::exists(w) && windows::shown(w));
+        if first {
+            self.met.extend(windows::all());
+        }
         new.reverse(); // from the back, so that the one in front comes last and has the focus
         let mut tiles = 0;
         // Prune dead / recycled-PID entries before adopting new windows so recycled HWNDs keep their fresh `Before`.
@@ -124,14 +129,15 @@ impl App {
                 }
                 tiles += 1;
             }
-            self.adopt(w, sort);
+            self.adopt(w, sort, first);
         }
         if !new.is_empty() && !restore::write(&self.kept) {
             crate::log("the places of the windows could not be saved: tiling is off");
             return self.pause();
         }
         let front = focus::front();
-        if self.model.visible(front) {
+        let along = self.config.follow && !first && new.iter().any(|n| n.0 == front) && self.model.space_of(front) != Some(SCRATCHPAD);
+        if self.model.visible(front) || along {
             self.model.focused(front);
         }
         // not away from WinOrbit's map, a game or anything else we do not manage
@@ -150,13 +156,14 @@ impl App {
         windows::frame(w).is_none_or(|f| self.model.monitors.iter().any(|m| m.id == on && f.inset(-1).covers(&m.full)))
     }
 
-    fn adopt(&mut self, w: Win, sort: Sort) {
+    fn adopt(&mut self, w: Win, sort: Sort, first: bool) {
         let whole = sort == Sort::Whole;
         let before = if whole { Some(restore::untouched(w)) } else { restore::look(w) };
         let (Some(rect), Some(before)) = (windows::frame(w), before) else { return };
         let floating = sort == Sort::Floating;
         self.kept.entry(w).or_insert(before);
-        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, owner: windows::owner(w), monitor: None });
+        let came = if first { Came::Before } else if self.met.insert(w) { Came::New } else { Came::Back };
+        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, came, owner: windows::owner(w), monitor: None });
         if floating || whole {
             self.sent.insert(w, rect); // it stays where it opened
         }
@@ -192,7 +199,20 @@ impl App {
         }
     }
 
+    /// Writes down where programs were last, if that has changed.
+    pub(super) fn note(&mut self) {
+        let now = self.model.notes();
+        if now != self.noted {
+            let (to, new) = (crate::folder().join(LAST), crate::folder().join("wm-last.tmp"));
+            if let Err(e) = std::fs::write(&new, &now).and_then(|_| std::fs::rename(&new, &to)) {
+                crate::log(&format!("{LAST} could not be written: {e}"));
+            }
+            self.noted = now; // not again and again if that fails
+        }
+    }
+
     pub(super) fn tick(&mut self) {
+        self.note();
         if self.paused || self.away || self.held.is_some() {
             return;
         }

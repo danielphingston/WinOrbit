@@ -39,8 +39,25 @@ folds it up again. The zoom is animated; `zoom_animation` sets how many millisec
 `%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
-Not in i3: `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+Not in i3: `remember_workspace yes|no|[exe="..."]`, `default_workspace 5|current`, `follow_new_windows yes|no`, `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
 regular expressions. Marks are on windows, not on splits. Not supported yet: `bar { }`, moving the mouse to focus.
+
+Where programs open:
+
+```
+# pinned to workspace 9. The name is in the Task Manager, under Details
+assign [exe="^discord"] 9
+# opens where it was last, also after a restart of the PC. A line for each program, or yes for all
+remember_workspace [exe="^zen"]
+# all others that have no window yet. "current" is the workspace in use
+default_workspace 5
+# goes to the workspace on which a window opens
+follow_new_windows yes
+```
+
+A pin counts for more than the last workspace, and that for more than the default one. A second window of a program opens on the
+workspace in use, unless it is pinned. When tiling starts, windows that are pinned or remembered go to their workspaces, and the others
+stay. `%APPDATA%\WinOrbit\wm-last.txt` has the names of the programs that are remembered, and their workspaces.
 
 ## Limits
 

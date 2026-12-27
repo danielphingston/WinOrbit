@@ -127,6 +127,51 @@ fn rules_place_new_windows() {
     assert_eq!((m.space_of(1), m.floats(2), m.space_of(3)), (Some("9"), true, Some("9")));
 }
 
+fn comes(m: &mut Model, win: Win, exe: &str, came: Came) -> String {
+    let about = About { exe: exe.into(), title: "t".into(), ..About::default() };
+    m.add(Arrival { win, about, came, ..Arrival::default() });
+    m.space_of(win).unwrap().to_string()
+}
+
+#[test]
+fn new_programs_open_on_the_default_workspace() {
+    let mut m = desk("default_workspace 5\nassign [exe=\"discord\"] 9");
+    assert_eq!(comes(&mut m, 1, "a.exe", Came::Before), "1");
+    assert_eq!(comes(&mut m, 2, "b.exe", Came::New), "5");
+    assert_eq!(comes(&mut m, 3, "A.EXE", Came::New), "1", "a second window of a program opens in sight");
+    assert_eq!(comes(&mut m, 4, "Discord.exe", Came::New), "9", "a pin counts for more");
+    assert_eq!(comes(&mut m, 5, "c.exe", Came::Back), "1");
+    m.add(Arrival { win: 6, about: About { exe: "e.exe".into(), ..About::default() }, came: Came::New, owner: 4, ..Arrival::default() });
+    assert_eq!(m.space_of(6), Some("9"), "a dialog opens with its window");
+    m.configure(&Config::parse(""));
+    assert_eq!(comes(&mut m, 7, "d.exe", Came::New), "1");
+}
+
+#[test]
+fn programs_open_where_they_were_last() {
+    let mut m = desk("remember_workspace [exe=\"^zen\"]\ndefault_workspace 5\nassign [exe=\"discord\"] 9");
+    assert_eq!(comes(&mut m, 1, "zen.exe", Came::New), "5", "never seen before");
+    m.run_on(1, &Command::MoveTo(Where::Name("3".into())));
+    m.remove(1);
+    assert_eq!(comes(&mut m, 1, "Zen.exe", Came::New), "3");
+    // the one that closes last counts, and the scratchpad does not
+    assert_eq!(comes(&mut m, 2, "zen.exe", Came::New), "1");
+    m.remove(2);
+    m.remove(1);
+    assert_eq!(m.notes(), "zen.exe\t3\n", "others are not written down");
+    comes(&mut m, 1, "zen.exe", Came::New);
+    m.run_on(1, &Command::Stash);
+    m.remove(1);
+    // also after a new start, for those that are open by then
+    let mut n = desk("remember_workspace yes\nassign [exe=\"discord\"] 9");
+    n.read_notes(&(m.notes() + "discord.exe\t4\nbad\nx\t__i3_scratch\n"));
+    assert_eq!((comes(&mut n, 1, "zen.exe", Came::Before), comes(&mut n, 2, "discord.exe", Came::New)), ("3".into(), "9".into()));
+    assert_eq!(n.notes(), "discord.exe\t9\nzen.exe\t3\n");
+    n.remove(1);
+    n.configure(&Config::parse("remember_workspace no"));
+    assert_eq!(comes(&mut n, 1, "zen.exe", Came::New), "1");
+}
+
 #[test]
 fn the_mouse_swaps_and_resizes_tiles() {
     let mut m = desk("");

@@ -419,6 +419,50 @@ def outside():
     ok('it is still there', manager() and msg('focus right').returncode == 0 and soon(lambda: front() == 'B'))
 
 
+def homes():
+    """Where programs open: pinned, on the default workspace, or in sight."""
+    def add(*lines):
+        config(False)
+        with open(os.path.join(home, 'WinOrbit', 'orbitwm.conf'), 'a', encoding='utf8') as f:
+            f.write('\n'.join(('', *lines, '')))
+        ok('the config is read again', msg('reload').returncode == 0)
+    add('default_workspace 7')
+    form('A')
+    ok('a new program opens on the default workspace, out of sight', soon(lambda: space('A') and not on('A')), vis())
+    form('B')
+    ok('its second window opens in sight', on('B'), vis())
+    k('Win+7')
+    ok('there it is', soon(lambda: vis() == 'A'), vis())
+    k('Win+8')
+    u.ShowWindow(P(find('B')), 6)
+    time.sleep(.6)
+    close('A')
+    u.ShowWindow(P(find('B')), 9)
+    ok('one that was only minimised comes back in sight', soon(lambda: vis() == 'B'), vis())
+    add('remember_workspace [exe="^powershell"]')
+    k('Win+Shift+6')
+    time.sleep(.3)
+    close('B')
+    form('D')
+    ok('a program opens where it was last', soon(lambda: space('D') and not on('D')), vis())
+    k('Win+6')
+    ok('namely there', soon(lambda: on('D')), vis())
+    time.sleep(.6)
+    tell('--stop')
+    soon(lambda: not manager(), 5)
+    global running
+    running = start()
+    ok('also after a new start', soon(lambda: space('D') and not on('D')), vis())
+    k('Win+6')
+    ok('namely there, too', soon(lambda: on('D')), vis())
+    k('Win+8')
+    add('assign [title="^live C$"] 7', 'follow_new_windows yes')
+    form('C')
+    ok('a pinned one opens on its workspace, which is shown', soon(lambda: vis() == 'C' and front() == 'C'), vis())
+    k('Win+8')
+    ok('and stays there', soon(lambda: vis() == ''), vis())
+
+
 def above(a, b):
     """Whether window a lies over window b. None if one of them is not there."""
     seen = []
@@ -523,7 +567,7 @@ def guard_late():
     return pid and tell('--guard', str(gone)).returncode == 0
 
 
-PARTS = [keys, titles, sizes, spiral, crowd, zoom, start_menu, outside, game, ends]
+PARTS = [keys, titles, sizes, spiral, crowd, zoom, start_menu, outside, homes, game, ends]
 
 
 def main():

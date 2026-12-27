@@ -146,6 +146,7 @@ impl App {
     }
 
     pub(super) fn end(&mut self) {
+        self.note();
         if !self.paused {
             self.pause();
         }
