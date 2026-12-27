@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::process::Child;
 use std::ptr::{null, null_mut};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use orbit_wm::core::command::parse_line;
 use orbit_wm::core::config::{Config, MAIN_MODE};
@@ -26,7 +26,7 @@ use crate::sys::dock::{Dock, WM_SPACE};
 use crate::sys::events::{self, Event};
 use crate::sys::flight::Flights;
 use crate::sys::frames::Frames;
-use crate::sys::hook::{self, WM_KEY};
+use crate::sys::hook::{self, WM_HELD, WM_KEY};
 use crate::sys::icons::IconTiles;
 use crate::sys::strips::{Strips, WM_TAB};
 use crate::sys::{from_wide, restore, screens, shell, wide};
@@ -108,6 +108,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 with(|a| a.key(wp));
                 hook::answered();
             }
+            WM_HELD => _ = with(|a| a.likely(wp != 0, Duration::ZERO)),
             WM_TAB => _ = with(|a| a.picked(wp as Win)),
             WM_SPACE => _ = with(|a| a.space_picked(wp)),
             WM_TIMER => {

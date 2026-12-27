@@ -1,7 +1,7 @@
 //! Looking at the windows of other programs, and moving them.
 use std::collections::HashSet;
 use std::mem::zeroed;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use orbit_wm::core::geom::Rect;
 use orbit_wm::core::rules::About;
@@ -224,6 +224,14 @@ pub fn close(w: Win) {
 }
 
 const TITLED: u32 = WS_CAPTION | WS_THICKFRAME;
+
+/// Whether WinOrbit's map is over the windows. As the desktop it is below them.
+pub fn map_is_open() -> bool {
+    unsafe {
+        let map = FindWindowW(wide("WinOrbitMap").as_ptr(), null());
+        !map.is_null() && IsWindowVisible(map) != 0 && GetWindowLongW(map, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0
+    }
+}
 
 pub fn style(w: Win) -> u32 {
     unsafe { GetWindowLongW(h(w), GWL_STYLE) as u32 }

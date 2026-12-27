@@ -39,7 +39,7 @@ folds it up again. The zoom is animated; `zoom_animation` sets how many millisec
 `%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
-Not in i3: `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 250|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+Not in i3: `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
 regular expressions. Marks are on windows, not on splits. Not supported yet: `bar { }`, moving the mouse to focus.
 
 ## Limits

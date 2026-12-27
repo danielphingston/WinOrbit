@@ -3,6 +3,7 @@ pub mod cloak;
 pub mod dock;
 pub mod events;
 pub mod flight;
+pub mod picture;
 pub mod focus;
 pub mod frames;
 pub mod hook;

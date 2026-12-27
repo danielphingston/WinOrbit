@@ -1,5 +1,4 @@
 //! Follows what the user and the programs do to the windows.
-use std::time::Duration;
 
 use orbit_wm::core::command::{Command, Split, Where};
 use orbit_wm::core::model::Arrival;

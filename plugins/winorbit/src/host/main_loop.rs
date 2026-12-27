@@ -120,6 +120,15 @@ impl Host {
         if self.mode == Mode::Shown && self.last_poll.elapsed().as_millis() >= 500 {
             self.refresh_windows();
         }
+        // The window flown into can change where the others are, as when tiles zoom out for it. The picture lands on that.
+        if matches!(self.mode, Mode::Leaving { .. }) && self.last_poll.elapsed().as_millis() >= 40 {
+            let before = std::mem::replace(&mut self.dirty, false);
+            self.refresh_windows();
+            if self.dirty {
+                self.map.world.snap();
+            }
+            self.dirty |= before;
+        }
         if self.map.next_change() == Some(0.0) {
             self.dirty = true;
         }

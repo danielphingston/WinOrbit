@@ -15,6 +15,8 @@ use super::{wheel, wide};
 
 /// wParam: the `id` of the [`Key`].
 pub const WM_KEY: u32 = WM_APP + 1;
+/// wParam: 1 when all keys are held down that make the wheel a shortcut, with others or not, 0 when they no longer are.
+pub const WM_HELD: u32 = WM_APP + 4;
 
 #[derive(Clone, Copy)]
 pub struct Key {
@@ -29,6 +31,7 @@ static KEYS: RwLock<Vec<Key>> = RwLock::new(Vec::new());
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 /// Keys whose press we took: their release is ours too.
 static TAKEN: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
+static HELD: AtomicBool = AtomicBool::new(false);
 /// When the oldest key was posted that has not been dealt with, 0 for none.
 static WAITING: AtomicU32 = AtomicU32::new(0);
 
@@ -114,6 +117,26 @@ fn post(id: usize) {
     }
 }
 
+fn bit_of(vk: u16) -> u8 {
+    match vk {
+        VK_LWIN | VK_RWIN => WIN,
+        VK_LSHIFT | VK_RSHIFT => SHIFT,
+        VK_LCONTROL | VK_RCONTROL => CTRL,
+        _ => ALT,
+    }
+}
+
+fn hold(on: bool) {
+    if HELD.swap(on, Relaxed) != on {
+        unsafe { PostMessageW(TARGET.load(Relaxed) as HWND, WM_HELD, on as usize, 0) };
+    }
+}
+
+/// Whether a zoom is likely to come.
+pub fn held() -> bool {
+    HELD.load(Relaxed)
+}
+
 /// The wheel, which has shortcuts like a key. True if it is one.
 pub(super) fn turned(vk: u16, whole: bool) -> bool {
     let Ok(keys) = KEYS.try_read() else { return false };
@@ -130,8 +153,11 @@ fn handle(down: bool, k: &KBDLLHOOKSTRUCT) -> bool {
     if matches!(vk, VK_LWIN | VK_RWIN | VK_LMENU | VK_RMENU | VK_LCONTROL | VK_RCONTROL | VK_LSHIFT | VK_RSHIFT) {
         if !down {
             wheel::release();
+            hold(false);
         } else if KEYS.try_read().is_ok_and(|keys| keys.iter().any(|k| is_wheel(k.vk))) {
             wheel::listen();
+            let all = mods() | bit_of(vk);
+            hold(KEYS.try_read().is_ok_and(|keys| keys.iter().any(|k| is_wheel(k.vk) && k.mods & all == k.mods)));
         }
     }
     let Some(taken) = TAKEN.get(vk as usize) else { return false };

@@ -15,7 +15,7 @@ use super::hook;
 /// A full notch. Touchpads and smooth wheels send many small steps.
 const NOTCH: i32 = 120;
 /// Windows have to move after every notch: a quick spin counts as fewer.
-const REST: u32 = 120;
+const REST: u32 = 80;
 
 thread_local! {
     static HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };

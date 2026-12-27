@@ -48,7 +48,7 @@ impl Default for Look {
             titles_of: [None; 3],
             round: None,
             titles: true,
-            zoom_ms: 250,
+            zoom_ms: 200,
             marks: true,
             dock: Some((DockSide::Left, 130)),
         }
