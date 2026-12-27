@@ -47,6 +47,18 @@ impl Tree {
         self.select(inner);
     }
 
+    /// Gives the window the smaller part of a golden section, if it shares its split with one other.
+    pub fn golden(&mut self, win: Win) {
+        let Some((p, _)) = self.find(win).and_then(|id| self.seat(id)) else { return };
+        if let [first, second] = *self.kids(p) {
+            for (id, share) in [(first, 0.618), (second, 0.382)] {
+                if let Some(n) = self.nodes.get_mut(&id) {
+                    n.share = share;
+                }
+            }
+        }
+    }
+
     /// The child `dir` of the one at `i`, if the split runs that way.
     fn beside(&self, parent: Id, i: usize, dir: Dir) -> Option<Id> {
         if self.axis(parent)? != dir.axis() {

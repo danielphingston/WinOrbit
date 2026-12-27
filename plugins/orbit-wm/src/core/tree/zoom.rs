@@ -18,6 +18,31 @@ impl Tree {
         }
     }
 
+    /// The focus is below `id`, or would be there once a window is picked.
+    pub fn leads_into(&self, id: Id) -> bool {
+        self.holds(id, self.deepest(self.focus))
+    }
+
+    /// Selects `id` as a whole, unless something larger around it is.
+    pub fn settle_on(&mut self, id: Id) {
+        if !self.holds(self.focus, id) || !self.leads_into(id) {
+            self.select(id);
+        }
+    }
+
+    pub fn focus_deepest(&mut self) {
+        self.select(self.deepest(self.focus));
+    }
+
+    /// Zooms into `id`, down to a window.
+    pub fn enter(&mut self, id: Id) {
+        if !self.leads_into(id) {
+            self.select(id);
+        }
+        self.zoom = id;
+        self.focus_deepest();
+    }
+
     /// The windows that are not zoomed away or behind another tab.
     pub fn seen(&self) -> Vec<Win> {
         let mut out = vec![];

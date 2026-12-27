@@ -43,12 +43,12 @@ pub struct Space {
     pub shown: bool,
     /// The whole monitor it is on.
     pub screen: R,
-    /// For a tab: where its title is, and whether it is the one in front.
+    /// For a tab: where its title is, and whether it is the one in front. For a window without room: where its icon is.
     pub tab: Option<(R, bool)>,
 }
 
 impl Win {
-    /// The place on the screen that stands for it on its workspace: for a tab behind others only the title.
+    /// The place on the screen that stands for it on its workspace: for a tab behind others only the title, for one without room its icon.
     pub fn seen(&self) -> R {
         self.space.as_ref().and_then(|s| s.tab).filter(|t| !t.1).map_or(self.rect, |t| t.0)
     }

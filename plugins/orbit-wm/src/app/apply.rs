@@ -164,6 +164,17 @@ impl App {
         }).collect();
         self.frames.sync(&frames);
         self.titles(plan);
+        self.crowded(plan);
+    }
+
+    /// The tiles with icons, behind the others.
+    fn crowded(&mut self, plan: &Plan) {
+        let front = focus::front();
+        let last = plan.show.iter().rev().find(|p| !p.floating && !self.hidden.contains(&p.win));
+        let ours: HashSet<Win> = self.model.known().into_iter().collect();
+        // over a game only along with the other tiles
+        let buried = |w: Win| plan.focus == Some(front) && windows::buried(w, &ours);
+        self.icons.sync(plan.icons.clone(), last.map_or(0, |p| self.frames.behind(p.win)), &buried);
     }
 
     /// The strips over tabs. Also brings titles up to date that programs have changed.
@@ -198,6 +209,7 @@ impl App {
     pub(super) fn undress(&mut self) {
         self.frames.sync(&[]);
         self.strips.sync(vec![], &|w| w);
+        self.icons.sync(vec![], 0, &|_| false);
         self.dock.hide();
     }
 }

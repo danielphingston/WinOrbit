@@ -31,8 +31,15 @@ impl Painter<'_> {
         }
     }
 
-    /// The title of a tab, as orbit-wm shows it over the one in front.
+    /// The title of a tab, as orbit-wm shows it over the one in front; or the icon of a window that has no room.
     fn tab(&mut self, r: R, spec: &Spec, win: &Win, on: bool, front: bool) {
+        if r.w < r.h * 1.5 {
+            if on {
+                let c = self.c(self.t.accent, 0.5);
+                self.g.fill(&r.inset(-r.h * 0.12), r.h * 0.2, c);
+            }
+            return self.icon(spec.icon.as_ref(), &r, 1.0, &win.app);
+        }
         let c = self.c(if on || front { self.t.accent } else { self.t.card_hi }, if on { 1.0 } else if front { 0.6 } else { 0.9 });
         self.g.fill(&r.inset(r.h * 0.04), r.h * 0.15, c);
         let size = r.h * 0.7;

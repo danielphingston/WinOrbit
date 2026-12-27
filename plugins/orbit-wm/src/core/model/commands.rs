@@ -55,8 +55,8 @@ impl Model {
         }
     }
 
-    /// False if the command is not about where windows are.
-    pub fn run(&mut self, c: &Command) -> bool {
+    /// `run`, before it is seen to that the focus stays in sight.
+    pub(super) fn act(&mut self, c: &Command) -> bool {
         let win = self.focused_window();
         let lifted = win.is_some_and(|w| self.floats(w));
         match c {

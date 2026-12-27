@@ -38,6 +38,18 @@ pub enum Adjust {
     Toggle,
 }
 
+/// `auto_split`: how a new window gets its place.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Split {
+    /// In half of the tile with the focus, along its longer side.
+    #[default]
+    Half,
+    /// The same, in the smaller part of a golden section.
+    Golden,
+    /// Next to the tile with the focus, as in i3.
+    No,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Zoom {
     In,

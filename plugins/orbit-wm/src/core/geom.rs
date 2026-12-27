@@ -49,6 +49,21 @@ impl Dir {
 }
 
 impl Rect {
+    /// Places for `n` squares in the middle of this, `size` large or as large as they can be.
+    pub fn grid(&self, n: i32, size: i32) -> Vec<Rect> {
+        let n = n.max(1);
+        let gap = |s: i32| s / 3;
+        // as close to a square as there is room for
+        let fit = |s: i32| (1..=n).filter(|c| {
+            let rows = (n + c - 1) / c;
+            c * (s + gap(s)) + gap(s) <= self.w && rows * (s + gap(s)) + gap(s) <= self.h
+        }).min_by_key(|c| (c - (n + c - 1) / c).abs());
+        let (s, cols) = (4..=size.max(4)).rev().find_map(|s| Some((s, fit(s)?))).unwrap_or((4, n));
+        let (step, rows) = (s + gap(s), (n + cols - 1) / cols);
+        let (x, y) = (self.x + (self.w - cols * step + gap(s)) / 2, self.y + (self.h - rows * step + gap(s)) / 2);
+        (0..n).map(|i| Rect::new(x + i % cols * step, y + i / cols * step, s, s)).collect()
+    }
+
     pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Self { x, y, w, h }
     }

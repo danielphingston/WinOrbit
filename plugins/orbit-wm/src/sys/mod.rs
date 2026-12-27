@@ -5,6 +5,7 @@ pub mod events;
 pub mod focus;
 pub mod frames;
 pub mod hook;
+pub mod icons;
 mod wheel;
 pub mod notes;
 pub mod restore;

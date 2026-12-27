@@ -125,7 +125,8 @@ pub fn title(w: Win) -> String {
     from_wide(&b)
 }
 
-fn exe(w: Win) -> String {
+/// Of the program of a window. Empty if it is not told, as by administrator windows.
+pub fn path(w: Win) -> String {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid(w));
         if p.is_null() {
@@ -134,13 +135,12 @@ fn exe(w: Win) -> String {
         let (mut b, mut n) = ([0u16; 1024], 1024u32);
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, b.as_mut_ptr(), &mut n);
         CloseHandle(p);
-        let path = if ok != 0 { from_wide(&b) } else { String::new() };
-        path.rsplit('\\').next().unwrap_or("").to_string()
+        if ok != 0 { from_wide(&b) } else { String::new() }
     }
 }
 
 pub fn about(w: Win) -> About {
-    About { class: class(w), title: title(w), exe: exe(w) }
+    About { class: class(w), title: title(w), exe: path(w).rsplit('\\').next().unwrap_or("").to_string() }
 }
 
 /// The desktop, the taskbar and the like, and the windows of WinOrbit and WinRust, which place themselves.

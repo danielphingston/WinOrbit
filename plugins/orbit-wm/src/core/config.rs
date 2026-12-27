@@ -1,5 +1,5 @@
 //! i3's config file. What is not understood is reported and skipped, so that one typo does not leave you without shortcuts.
-use super::command::{Command, Set, Where, parse_line, titles, unquote};
+use super::command::{Command, Set, Split, Where, parse_line, titles, unquote};
 use super::keys;
 pub use super::look::{Look, Tone};
 use super::rules::{Criteria, Rule};
@@ -30,8 +30,7 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub start: Vec<Start>,
     pub back_and_forth: bool,
-    /// `auto_split no`
-    pub in_rows: bool,
+    pub split: Split,
     /// Line number and what is wrong with it.
     pub problems: Vec<(usize, String)>,
 }
@@ -121,7 +120,7 @@ impl Config {
                     _ => return Err("title_bars is show or hide".into()),
                 }
             }
-            "auto_split" => self.in_rows = !yes(rest)?,
+            "auto_split" => self.split = if rest == "golden" { Split::Golden } else if yes(rest)? { Split::Half } else { Split::No },
             "show_marks" => look.marks = yes(rest)?,
             "dock_workspaces" => look.dock = Look::read_dock(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,

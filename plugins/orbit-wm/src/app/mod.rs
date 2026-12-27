@@ -25,6 +25,7 @@ use crate::sys::dock::{Dock, WM_SPACE};
 use crate::sys::events::{self, Event};
 use crate::sys::frames::Frames;
 use crate::sys::hook::{self, WM_KEY};
+use crate::sys::icons::IconTiles;
 use crate::sys::strips::{Strips, WM_TAB};
 use crate::sys::{from_wide, restore, screens, shell, wide};
 
@@ -63,6 +64,7 @@ pub struct App {
     cloak: Cloak,
     frames: Frames,
     strips: Strips,
+    icons: IconTiles,
     dock: Dock,
     guard: Option<Child>,
     /// The window in the user's hand, and where it was.
@@ -168,6 +170,7 @@ pub fn run() -> Result<(), String> {
         cloak,
         frames: Frames::new(),
         strips: Strips::new(),
+        icons: IconTiles::new(),
         dock: Dock::default(),
         guard: None,
         held: None,

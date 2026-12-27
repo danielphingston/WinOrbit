@@ -30,12 +30,16 @@ On its own, built with `cargo build --release -p orbit-wm`, it is `target\releas
 
 Tiles can be dragged with the mouse: onto another one to trade places, by an edge to resize.
 
+A group whose windows do not fit into its tile, as programs get only so small, becomes one tile with their icons. The programs keep
+running. `Win`+wheel over it, `Win+Ctrl+Up` with it selected or a click on an icon gives the group the whole screen; zooming out
+folds it up again. A new window that lands there is zoomed into, so that it is seen.
+
 ## Configuration
 
 `%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
-Not in i3: `auto_split yes|no`, `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+Not in i3: `auto_split yes|golden|no`, `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
 regular expressions. Marks are on windows, not on splits. Not supported yet: `bar { }`, moving the mouse to focus.
 
 ## Limits

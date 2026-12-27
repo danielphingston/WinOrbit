@@ -21,9 +21,7 @@ impl App {
             if keys::wheel(vk) && run.contains(&Command::Zoom(Zoom::In)) && !self.paused {
                 let mut p = POINT { x: 0, y: 0 };
                 unsafe { GetCursorPos(&mut p) };
-                if let Some(w) = self.model.under((p.x, p.y)) {
-                    self.model.focused(w);
-                }
+                self.model.aim((p.x, p.y));
             }
             self.run(&run);
         }
@@ -81,6 +79,7 @@ impl App {
         if config.look.round != self.config.look.round {
             self.frames.round(config.look.round);
             self.strips.round(config.look.round);
+            self.icons.round(config.look.round);
             self.sent.clear(); // sent again, with their new corners
         }
         self.config = config;

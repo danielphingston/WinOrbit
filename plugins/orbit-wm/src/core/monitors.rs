@@ -1,6 +1,6 @@
 //! The screens and which workspace each of them shows.
 use super::geom::{Dir, Rect};
-use super::model::{Model, SCRATCHPAD, Space};
+use super::model::{Model, SCRATCHPAD, Seek, Space};
 
 #[derive(Debug, Clone, Default)]
 pub struct Monitor {
@@ -40,6 +40,7 @@ impl Model {
         }
         self.monitors = now;
         self.prune();
+        self.keep_in_sight(Seek::Enter);
     }
 
     /// The nearest screen on that side of the one in use.

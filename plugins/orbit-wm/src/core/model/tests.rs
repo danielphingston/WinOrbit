@@ -325,18 +325,119 @@ fn hidden_workspaces_are_laid_out_as_they_will_be_seen() {
     assert_eq!((p.show.len(), p.later[0].win, p.later[0].rect, p.titles), (0, 3, here[0].rect, titles));
 }
 
-#[test]
-fn windows_that_get_no_smaller_stay_on_the_screen() {
-    let mut m = desk("");
-    open(&mut m, 1..=4);
-    let told = |m: &Model, w| [rect(m, w).w, rect(m, w).h];
-    for w in 1..=4 {
-        let now = told(&m, w);
-        m.learn(w, now, [400, now[1]], 4);
+/// Windows of 400 x 300 at least.
+fn stubborn(m: &mut Model, wins: std::ops::RangeInclusive<isize>) {
+    for w in wins {
+        open(m, w..=w);
+        m.learn(w, [10, 10], [400, 300], 4);
     }
-    let work = m.monitors[0].work;
-    assert!((1..=4).all(|w| rect(&m, w).w == 400 && work.covers(&rect(&m, w))));
-    assert!(rect(&m, 1).x < rect(&m, 2).x && rect(&m, 2).x < rect(&m, 3).x);
+}
+
+fn icons(m: &Model) -> Vec<Vec<Win>> {
+    m.plan().icons.iter().map(|i| i.wins.iter().map(|w| w.0).collect()).collect()
+}
+
+fn shown(m: &Model) -> Vec<Win> {
+    m.plan().show.iter().map(|p| p.win).collect()
+}
+
+#[test]
+fn a_window_larger_than_the_screen_stays_on_it() {
+    let mut m = desk("");
+    open(&mut m, 1..=1);
+    m.learn(1, [990, 700], [1200, 700], 4);
+    let r = rect(&m, 1);
+    assert_eq!((r.x, r.w, icons(&m).len()), (2, 1200, 0)); // next to its border
+}
+
+#[test]
+fn those_without_room_are_icons_until_one_goes_there() {
+    let mut m = desk("auto_split yes");
+    stubborn(&mut m, 1..=3); // 1 beside 2 above 3
+    assert_eq!((shown(&m), icons(&m).len()), (vec![1, 2, 3], 0));
+    stubborn(&mut m, 4..=4);
+    // 3 and 4 side by side do not fit in 500: the view goes there
+    assert_eq!((shown(&m), m.focused_window()), (vec![3, 4], Some(4)));
+    run(&mut m, "zoom out");
+    run(&mut m, "zoom out");
+    assert_eq!((shown(&m), icons(&m), m.focused_window()), (vec![1, 2], vec![vec![3, 4]], None));
+    let p = m.plan();
+    assert!(p.hide == [3, 4] && p.icons[0].wins.iter().all(|w| p.icons[0].rect.covers(&w.1)));
+    assert_eq!(p.icons[0].border.1, m.look.focused);
+    // nothing overlaps
+    let all: Vec<Rect> = p.show.iter().map(|s| s.rect).chain([p.icons[0].rect]).collect();
+    assert!(all.iter().enumerate().all(|(i, a)| all[..i].iter().all(|b| a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom())));
+
+    // the arrows pass by, and `zoom in` opens them
+    run(&mut m, "focus up");
+    assert_eq!((m.focused_window(), icons(&m).len()), (Some(2), 1));
+    run(&mut m, "focus down");
+    assert_eq!((m.focused_window(), icons(&m).len()), (None, 1));
+    run(&mut m, "zoom in");
+    assert!(shown(&m) == [3, 4] && m.focused_window().is_some());
+
+    // from an icon that was clicked back to all with Alt+Tab
+    run(&mut m, "zoom off");
+    m.focused(3);
+    assert_eq!((shown(&m), m.focused_window()), (vec![3, 4], Some(3)));
+    m.focused(1);
+    assert_eq!((shown(&m), icons(&m)), (vec![1, 2], vec![vec![3, 4]]));
+
+    // the wheel over them
+    let at = m.plan().icons[0].rect.middle();
+    m.aim(at);
+    run(&mut m, "zoom in");
+    assert_eq!(shown(&m), [3, 4]);
+
+    // with room again there are no icons
+    m.focused(1);
+    m.focused(4);
+    m.remove(4);
+    assert_eq!((shown(&m), icons(&m).len()), (vec![1, 2, 3], 0));
+}
+
+#[test]
+fn a_new_window_joins_the_icons_and_is_seen() {
+    let mut m = desk("auto_split yes");
+    stubborn(&mut m, 1..=4);
+    run(&mut m, "zoom off");
+    assert_eq!(m.focused_window(), None);
+    stubborn(&mut m, 5..=5);
+    assert!(shown(&m).contains(&5) && m.focused_window() == Some(5), "{:?}", m.plan());
+    run(&mut m, "zoom off");
+    // 3 has room again beside the icons of the other two
+    assert_eq!((shown(&m), icons(&m).concat().len()), (vec![1, 2, 3], 2));
+    // closing one of those in sight does not lead into them
+    m.focused(1);
+    m.remove(1);
+    assert!(shown(&m).contains(&2) && m.focused_window().is_some_and(|w| shown(&m).contains(&w)));
+    // each one can be reached, and full screen as well
+    for w in 2..=5 {
+        m.focused(w);
+        assert!(shown(&m).contains(&w) && m.focused_window() == Some(w));
+        m.fullscreen(w, true);
+        run(&mut m, "focus parent");
+        assert!(shown(&m).contains(&w));
+        m.fullscreen(w, false);
+    }
+}
+
+#[test]
+fn a_row_without_room_ends_in_icons() {
+    let mut m = desk("");
+    stubborn(&mut m, 1..=5);
+    assert_eq!(shown(&m), [5]);
+    run(&mut m, "zoom off");
+    assert_eq!((shown(&m), icons(&m)), (vec![1, 2], vec![vec![3], vec![4], vec![5]]));
+    let p = m.plan();
+    assert!(p.show.iter().all(|s| s.rect.w >= 400) && p.icons[2].rect.right() <= 1000);
+}
+
+#[test]
+fn the_golden_section() {
+    let mut m = desk("auto_split golden");
+    open(&mut m, 1..=3);
+    assert!((rect(&m, 1).w - 618).abs() < 6 && (rect(&m, 2).h - 480).abs() < 8, "{:?} {:?}", rect(&m, 1), rect(&m, 2));
 }
 
 #[test]

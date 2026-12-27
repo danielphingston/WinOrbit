@@ -2,16 +2,18 @@
 mod commands;
 mod marks;
 mod scratch;
+mod view;
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::command::{Command, Set, Where};
+use super::command::{Command, Set, Split, Where};
 use super::config::{Config, Look};
-use super::geom::{Axis, Rect};
+use super::geom::Rect;
 use super::monitors::Monitor;
 use super::rules::{About, Criteria, Rule};
-use super::tree::{ROOT, Tree, Win};
+use super::tree::{Tree, Win};
 pub use scratch::SCRATCHPAD;
+pub(in crate::core) use view::Seek;
 
 #[derive(Debug, Clone, Default)]
 pub struct Space {
@@ -21,6 +23,10 @@ pub struct Space {
     /// The focus is with the floating windows.
     pub(in crate::core) lifted: bool,
     pub(in crate::core) full: Option<Win>,
+    /// The icons of a group are selected instead of a window.
+    parked: bool,
+    /// It was zoomed into only to see a window that would be an icon. That ends by itself, too.
+    by_itself: bool,
     pub(in crate::core) monitor: usize,
 }
 
@@ -80,8 +86,7 @@ pub struct Model {
     own: Look,
     rules: Vec<Rule>,
     back_and_forth: bool,
-    /// New windows go next to the one with the focus, instead of into half of its tile.
-    pub in_rows: bool,
+    pub split: Split,
     opened: u64,
 }
 
@@ -95,7 +100,7 @@ impl Model {
     pub fn configure(&mut self, c: &Config) {
         (self.look, self.own) = (c.look.clone(), c.look.clone());
         (self.rules, self.back_and_forth) = (c.rules.clone(), c.back_and_forth);
-        self.in_rows = c.in_rows;
+        self.split = c.split;
     }
 
     pub fn here(&self) -> &str {
@@ -121,22 +126,11 @@ impl Model {
 
     pub fn visible(&self, win: Win) -> bool {
         let Some(name) = self.space_of(win).filter(|s| self.monitors.iter().any(|m| m.shown == *s)) else { return false };
-        self.spaces.get(name).is_some_and(|s| s.floating.contains(&win) || s.tree.seen().contains(&win))
+        self.spaces.get(name).is_some_and(|s| s.floating.contains(&win) || self.layout(s).wins.iter().any(|w| w.0 == win))
     }
 
     pub fn floats(&self, win: Win) -> bool {
         self.space_of(win).and_then(|s| self.spaces.get(s)).is_some_and(|s| s.floating.contains(&win))
-    }
-
-    /// The tile there, unless a floating window lies over it.
-    pub fn under(&self, point: (i32, i32)) -> Option<Win> {
-        let s = self.monitors.iter().find(|m| m.full.contains(point)).and_then(|m| self.spaces.get(&m.shown))?;
-        let covered = s.floating.iter().any(|w| self.wins.get(w).is_some_and(|k| k.rect.contains(point)));
-        self.layout(s).wins.into_iter().find(|(_, r)| !covered && r.contains(point)).map(|w| w.0)
-    }
-
-    pub fn focused_window(&self) -> Option<Win> {
-        self.spaces.get(self.here())?.focused()
     }
 
     /// Empty workspaces exist only while they are on the screen.
@@ -159,26 +153,9 @@ impl Model {
         self.put(&name, a.win, a.floating);
         let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
         run.iter().for_each(|c| self.run_on(a.win, c));
-    }
-
-    /// Onto a workspace, with the focus of it.
-    fn put(&mut self, name: &str, win: Win, floating: bool) {
-        let axis = self.spaces.get(name).filter(|_| !floating && !self.in_rows).and_then(|s| self.longer(s));
-        let Some(s) = self.spaces.get_mut(name) else { return };
-        if axis.is_some() {
-            s.tree.split(axis);
+        if let Some(name) = self.space_of(a.win).map(str::to_string) {
+            self.seek(&name);
         }
-        if floating { s.floating.push(win) } else { s.tree.insert(win) }
-        s.lifted = floating;
-    }
-
-    /// Which way to halve the tile with the focus: along its longer side. One after the other, they wind inwards in a spiral.
-    fn longer(&self, s: &Space) -> Option<Axis> {
-        let on = s.tree.open_to_split()?;
-        let mut all = s.clone();
-        all.tree.zoom = ROOT; // its real size, however close it is
-        let r = self.layout(&all).wins.into_iter().find(|w| w.0 == on)?.1;
-        Some(if r.w >= r.h { Axis::Across } else { Axis::Down })
     }
 
     pub fn remove(&mut self, win: Win) {
@@ -188,8 +165,13 @@ impl Model {
             s.floating.retain(|&w| w != win);
             s.lifted &= !s.floating.is_empty();
             s.full = s.full.filter(|&w| w != win);
+            if s.by_itself {
+                s.tree.zoom_off(); // there may be room again
+            }
         }
         self.prune();
+        // nobody asked to go into the icons
+        self.keep_in_sight(Seek::Near);
     }
 
     /// The user went to this window by other means: a click, Alt+Tab, the map.
@@ -207,6 +189,7 @@ impl Model {
         } else if s.full != Some(win) {
             s.full = None;
         }
+        self.seek(&name);
     }
 
     fn show(&mut self, name: &str) {
@@ -249,6 +232,7 @@ impl Model {
         let at = self.at;
         self.spaces.entry(to.to_string()).or_insert_with(|| Space::on(at));
         self.put(to, win, floating);
+        self.seek(to);
         self.prune();
     }
 
@@ -262,7 +246,11 @@ impl Model {
                 k.min[i] = is[i];
             }
         }
-        k.min != before
+        let news = k.min != before;
+        if news {
+            self.keep_in_sight(Seek::Enter);
+        }
+        news
     }
 
     pub fn full(&self, win: Win) -> bool {

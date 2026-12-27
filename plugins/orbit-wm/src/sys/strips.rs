@@ -133,7 +133,7 @@ unsafe fn paint(w: HWND, to: HDC, s: &Strip) {
     }
 }
 
-unsafe fn fill(dc: HDC, r: &RECT, colour: u32) {
+pub(super) unsafe fn fill(dc: HDC, r: &RECT, colour: u32) {
     unsafe {
         let b = CreateSolidBrush(bgr(colour));
         FillRect(dc, r, b);

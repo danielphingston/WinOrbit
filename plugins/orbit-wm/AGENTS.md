@@ -7,7 +7,7 @@ An i3-style tiling window manager that goes along with WinOrbit. English only. W
 | `orbitwm.conf` | the config file a first start writes; a test checks that it has no mistakes |
 | `src/core/` | no Windows calls, all of it tested: `tree/` (one workspace), `arrange.rs` (tree to rectangles), `model/` (workspaces, screens, commands, scratchpad, marks), `plan.rs` (what the screen should look like), `config.rs`, `look.rs`, `command.rs`, `parse.rs`, `rules.rs`, `keys.rs` |
 | `src/app/` | the program: `follow.rs` what windows do, `commands.rs` shortcuts, `apply.rs` carries out the plan, `settle.rs` checks that windows went and stayed where they belong |
-| `src/sys/` | Win32: hook, window events, moving, cloaking, borders, the titles of tabs (`strips.rs`), the workspaces on PowerToys' dock (`dock.rs`), what WinOrbit's map reads from our windows (`notes.rs`), giving windows back |
+| `src/sys/` | Win32: hook, window events, moving, cloaking, borders, the titles of tabs (`strips.rs`), tiles with icons (`icons.rs`), the workspaces on PowerToys' dock (`dock.rs`), what WinOrbit's map reads from our windows (`notes.rs`), giving windows back |
 
 - One thread owns all state. The hook thread only compares keys and posts messages.
 - Every change goes through the model, then `plan()`, then `apply`. Nothing else moves or hides windows.
@@ -15,7 +15,8 @@ An i3-style tiling window manager that goes along with WinOrbit. English only. W
   run, and whatever forgets a window shows it first.
 - Cloaking uses an undocumented interface of Explorer (`sys/cloak.rs`) and falls back to minimising.
 - The bar (`plugins/topbar/src/orbit_wm.rs`) and WinOrbit (`sys/windows/mod.rs`) find out through window properties:
-  `OrbitWm.<mods>.<key>` on our window for each shortcut, `OrbitWmSpace` on each managed window.
+  `OrbitWm.<mods>.<key>` on our window for each shortcut, `OrbitWmSpace` on each managed window, `OrbitWmTab` on tabs and on windows shown as icons.
+- After each change of the model `keep_in_sight` (`model/view.rs`) sees to it that the window with the focus is no icon.
 - `cargo test -p orbit-wm live_ -- --ignored` tries hiding, moving and focus on two windows it opens itself.
 - WinOrbit starts and ends it (`plugins/winorbit/src/sys/tiling.rs`) and installs it into its own folder (`src/install/tools/apps.rs`).
   End it with `--stop` or WM_CLOSE. Killing every orbit-wm.exe kills the guard too, and windows stay hidden until the next start.

@@ -13,6 +13,16 @@ pub struct Layout {
     title: i32,
     pub wins: Vec<(Win, Rect)>,
     pub strips: Vec<Strip>,
+    pub icons: Vec<Icons>,
+}
+
+/// A part of the tree there is no room for: a tile with the icons of its windows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Icons {
+    pub id: Id,
+    pub rect: Rect,
+    /// Each one with the place of its icon.
+    pub wins: Vec<(Win, Rect)>,
 }
 
 /// The titles above tabs, or above stacked windows.
@@ -34,6 +44,11 @@ pub struct Tab {
 }
 
 impl Layout {
+    /// The least width and height of a tile with icons.
+    fn small(&self) -> i32 {
+        self.title * 5 / 2
+    }
+
     /// The pixels that a split shares out between its `n` children.
     pub fn room(&self, split: Id, axis: Axis, n: usize) -> i32 {
         self.nodes.get(&split).map_or(0, |r| r.along(axis)) - self.gap * n.saturating_sub(1) as i32
@@ -49,6 +64,9 @@ impl Tree {
     }
 
     fn put(&self, id: Id, r: Rect, min: &dyn Fn(Win) -> [i32; 2], out: &mut Layout) {
+        if id != self.zoom && !self.fits(id, r, out, min) {
+            return self.collapse(id, r, out);
+        }
         out.nodes.insert(id, r);
         let (axis, kids) = match self.nodes.get(&id).map(|n| &n.kind) {
             Some(Kind::Win(w)) => return out.wins.push((*w, r)),
@@ -63,15 +81,34 @@ impl Tree {
             _ => return,
         };
         let shares: Vec<f64> = kids.iter().map(|k| self.nodes[k].share).collect();
-        let least: Vec<i32> = kids.iter().map(|&k| self.need(k, out, min)[axis as usize]).collect();
+        let mut least: Vec<i32> = kids.iter().map(|&k| self.need(k, out, min)[axis as usize]).collect();
         let room = r.along(axis) - out.gap * (kids.len() as i32 - 1);
+        let mut icons = 0; // how many windows at the end have no room
+        if least.iter().sum::<i32>() > room {
+            least = kids.iter().map(|&k| self.compact(k, out, min)[axis as usize]).collect();
+            for i in (1..kids.len()).rev() {
+                if id != self.zoom || least.iter().sum::<i32>() <= room {
+                    break;
+                }
+                least[i] = least[i].min(out.small());
+                icons = kids.len() - i;
+            }
+        }
         let mut at = 0;
-        for (&k, len) in kids.iter().zip(lengths(room, &shares, &least)) {
+        for (i, (&k, len)) in kids.iter().zip(lengths(room, &shares, &least)).enumerate() {
             let part = match axis {
                 Axis::Across => Rect::new(r.x + at, r.y, len, r.h),
                 Axis::Down => Rect::new(r.x, r.y + at, r.w, len),
             };
-            self.put(k, part, min, out);
+            match self.nodes[&k].kind {
+                Kind::Win(_) if i + icons >= kids.len() => self.collapse(k, part, out),
+                // if not even the whole screen is enough for it, it is seen as far as that goes
+                Kind::Win(w) => {
+                    out.nodes.insert(k, part);
+                    out.wins.push((w, part));
+                }
+                Kind::Split { .. } => self.put(k, part, min, out),
+            }
             at += len + out.gap;
         }
     }
@@ -94,28 +131,50 @@ impl Tree {
         Strip { rect: Rect::new(r.x, r.y, r.w, high), tabs: kids.iter().enumerate().filter_map(tab).collect() }
     }
 
+    fn collapse(&self, id: Id, r: Rect, out: &mut Layout) {
+        let wins = self.behind(id).1;
+        let places = r.grid(wins.len() as i32, out.title * 2);
+        out.icons.push(Icons { id, rect: r, wins: wins.into_iter().zip(places).collect() });
+    }
+
+    /// Whether `r` is enough for what is directly in `id`. Splits in it can be icons if need be.
+    fn fits(&self, id: Id, r: Rect, of: &Layout, min: &dyn Fn(Win) -> [i32; 2]) -> bool {
+        let least = match &self.nodes[&id].kind {
+            Kind::Win(w) => min(*w),
+            Kind::Split { tabs, axis, kids, .. } => self.around(*tabs, *axis, kids.iter().map(|&k| self.compact(k, of, min)), of),
+        };
+        least[0] <= r.w && least[1] <= r.h
+    }
+
+    /// As `need`, with splits as icons.
+    fn compact(&self, id: Id, of: &Layout, min: &dyn Fn(Win) -> [i32; 2]) -> [i32; 2] {
+        match self.nodes[&id].kind {
+            Kind::Win(w) => min(w),
+            Kind::Split { .. } => [of.small(); 2],
+        }
+    }
+
     /// The smallest width and height everything below `id` fits into.
     fn need(&self, id: Id, of: &Layout, min: &dyn Fn(Win) -> [i32; 2]) -> [i32; 2] {
-        match self.nodes.get(&id).map(|n| &n.kind) {
-            Some(Kind::Win(w)) => min(*w),
-            // the tabs behind count too, or everything would move with each change of tabs
-            Some(Kind::Split { tabs: Some(t), kids, .. }) => {
-                let all = kids.iter().map(|&k| self.need(k, of, min)).fold([0, 0], |a, n| [a[0].max(n[0]), a[1].max(n[1])]);
-                [all[0], all[1] + of.title * if *t == Tabs::Stacked { kids.len() as i32 } else { 1 }]
-            }
-            Some(Kind::Split { axis, kids, .. }) => {
-                let (along, across) = (*axis as usize, axis.other() as usize);
-                let mut sum = [0, 0];
-                sum[along] = of.gap * kids.len().saturating_sub(1) as i32;
-                for &k in kids {
-                    let n = self.need(k, of, min);
-                    sum[along] += n[along];
-                    sum[across] = sum[across].max(n[across]);
-                }
-                sum
-            }
-            None => [0, 0],
+        match &self.nodes[&id].kind {
+            Kind::Win(w) => min(*w),
+            Kind::Split { tabs, axis, kids, .. } => self.around(*tabs, *axis, kids.iter().map(|&k| self.need(k, of, min)), of),
         }
+    }
+
+    /// What a split needs, from what its children do.
+    fn around(&self, tabs: Option<Tabs>, axis: Axis, kids: impl Iterator<Item = [i32; 2]>, of: &Layout) -> [i32; 2] {
+        let kids: Vec<[i32; 2]> = kids.collect();
+        let most = |i: usize| kids.iter().map(|k| k[i]).max().unwrap_or(0);
+        if let Some(t) = tabs {
+            // the tabs behind count too, or everything would move with each change of tabs
+            return [most(0), most(1) + of.title * if t == Tabs::Stacked { kids.len() as i32 } else { 1 }];
+        }
+        let (along, across) = (axis as usize, axis.other() as usize);
+        let mut sum = [0, 0];
+        sum[along] = of.gap * kids.len().saturating_sub(1) as i32 + kids.iter().map(|k| k[along]).sum::<i32>();
+        sum[across] = most(across);
+        sum
     }
 }
 

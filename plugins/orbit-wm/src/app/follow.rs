@@ -1,7 +1,7 @@
 //! Follows what the user and the programs do to the windows.
 use std::time::Duration;
 
-use orbit_wm::core::command::{Command, Where};
+use orbit_wm::core::command::{Command, Split, Where};
 use orbit_wm::core::model::Arrival;
 use windows_sys::Win32::Foundation::POINT;
 
@@ -117,7 +117,7 @@ impl App {
         let mut tiles = 0;
         for &(w, sort) in &new {
             // many at once: halves of halves, instead of one row of slivers
-            if first && sort == Sort::Tile && self.model.in_rows {
+            if first && sort == Sort::Tile && self.model.split == Split::No {
                 if tiles >= 2 {
                     self.model.run(&Command::Split(None));
                 }

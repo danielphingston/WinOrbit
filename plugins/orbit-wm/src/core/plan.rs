@@ -15,15 +15,24 @@ pub struct Placed {
     pub floating: bool,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct IconTile {
+    pub rect: Rect,
+    pub wins: Vec<(Win, Rect)>,
+    pub border: (i32, u32),
+}
+
 #[derive(Debug, Default)]
 pub struct Plan {
     pub show: Vec<Placed>,
     /// The titles of tabs. Each strip belongs right above the tile of its tab that is seen.
     pub strips: Vec<Strip>,
     pub hide: Vec<Win>,
+    /// The tiles with icons of windows there is no room for.
+    pub icons: Vec<IconTile>,
     /// The tiles that will be seen on the workspaces that are not shown now.
     pub later: Vec<Placed>,
-    /// The windows that are tabs, on all workspaces: with the place of the title, and whether it is the one in front.
+    /// The windows that are tabs or icons, on all workspaces: with the place of the title or icon, and whether it is a tab in front.
     pub titles: Vec<(Win, Rect, bool)>,
     pub focus: Option<Win>,
 }
@@ -71,9 +80,15 @@ impl Model {
         for (name, s) in &self.spaces {
             let m = &self.monitors[s.monitor];
             let border = self.tile_border(s, m);
-            let layout = self.layout(s);
+            let mut layout = self.layout(s);
+            if let Some(w) = s.full.filter(|f| layout.icons.iter().any(|i| i.wins.iter().any(|w| w.0 == *f))) {
+                layout.wins.push((w, m.full));
+            }
             for t in layout.strips.iter().flat_map(|s| &s.tabs).filter(|_| s.full.is_none()) {
                 plan.titles.extend(t.all.iter().filter(|&&w| !t.on || w == t.win).map(|&w| (w, t.rect, t.on)));
+            }
+            if s.full.is_none() {
+                plan.titles.extend(layout.icons.iter().flat_map(|i| &i.wins).map(|&(w, r)| (w, r, false)));
             }
             let place = |(win, r): (Win, Rect)| {
                 let least = self.wins.get(&win).map_or([0, 0], |k| k.min);
@@ -86,10 +101,15 @@ impl Model {
                 }
                 continue;
             }
-            let seen = s.tree.seen();
-            plan.hide.extend(s.tree.windows().into_iter().filter(|w| !seen.contains(w)));
+            plan.hide.extend(s.tree.windows().into_iter().filter(|&w| !layout.wins.iter().any(|t| t.0 == w)));
             if s.full.is_none() {
                 plan.strips.extend(layout.strips);
+                // the focus is with the icons if no window has it
+                let on = |id| self.at == s.monitor && plan.focus.is_none() && s.tree.leads_into(id);
+                plan.icons.extend(layout.icons.into_iter().map(|i| {
+                    let colour = if on(i.id) { self.look.focused } else { self.look.unfocused };
+                    IconTile { rect: i.rect, wins: i.wins, border: (m.px(self.look.border.max(1)), colour) }
+                }));
             }
             plan.show.extend(layout.wins.into_iter().map(place));
             for &win in &s.floating {
