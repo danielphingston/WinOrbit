@@ -6,6 +6,16 @@ One continuous, zoomable map of your PC: live windows, pinned places, apps, game
 
 [Watch the whole tour](https://github.com/user-attachments/assets/f91cf8ff-3cfa-427b-a4ac-fbf8b0d70de0) (46 seconds). WinOrbit drew every frame; the windows, files and games in it are made up.
 
+## Tiling
+
+A tiling window manager like i3 comes with WinOrbit. It is off until you turn it on: Options > Tiling > **Tile windows**. New windows then find their own place side by side, on up to ten workspaces, and the map shows each workspace as it looks on the screen.
+
+[![Tiling: new windows take their places, the focus and windows move, a group is zoomed into, workspaces switch, and tiles become tabs](docs/tiling-demo.webp)](docs/tiling-demo.mp4)
+
+Recorded on a real desktop (30 seconds, click for the video). The programs in it are made up. [All shortcuts](#tiling-shortcuts)
+
+## About
+
 Built on **[WinRust](https://github.com/HuhDept/WinRust)**, native Windows tools in Rust by its authors and [contributors](CONTRIBUTORS.md). WinRust is the core: its installer sets WinOrbit up, and its taskbar, File Explorer, search and Task Manager are here to install next to the map if you want them. This is a separate fork. The WinRust project does not maintain it, so please report problems with it here and not there. WinRust's own README is [README.winrust.md](README.winrust.md).
 
 For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
@@ -15,6 +25,7 @@ For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
 - **Home** shows the clock, CPU, memory, graphics card and a power button, with your windows, pins, apps, Steam shelves, recent files and Windows settings around it. Every block can be moved and resized.
 - **Zoom** into anything with the wheel. Zooming far enough into a window enters it. Text files scroll in place, at any size.
 - **Alt+Tab** and the **Windows key** open the map. Both can be given back to Windows.
+- **[Tiling](#tiling)** puts windows side by side on workspaces, if you turn it on.
 - **Type** anywhere to search windows, apps, games, files and commands.
 - **Game controllers** move through everything too.
 - **Your own**: three layouts, themes, wallpapers, motion presets, and apps that always live beside home.
@@ -58,15 +69,9 @@ To remove it, uninstall **WinOrbit** in the same installer. Your settings stay i
 
 All of them, the options, the commands and the limits: **[plugins/winorbit/README.md](plugins/winorbit/README.md)**.
 
-## Tiling
+## Tiling shortcuts
 
-A tiling window manager like i3 comes with WinOrbit. It is off until you turn it on: Options > Tiling > **Tile windows**. New windows then find their own place side by side, on up to ten workspaces, and the map shows each workspace as it looks on the screen.
-
-[![Tiling: new windows take their places, the focus and windows move, a group is zoomed into, workspaces switch, and tiles become tabs](docs/tiling-demo.webp)](docs/tiling-demo.mp4)
-
-Recorded on a real desktop (30 seconds, click for the video). The programs in it are made up.
-
-Its default shortcuts:
+These are there once tiling is on (Options > Tiling > **Tile windows**):
 
 | Input | Does |
 |---|---|
