@@ -62,6 +62,10 @@ All of them, the options, the commands and the limits: **[plugins/winorbit/READM
 
 A tiling window manager like i3 comes with WinOrbit. It is off until you turn it on: Options > Tiling > **Tile windows**. New windows then find their own place side by side, on up to ten workspaces, and the map shows each workspace as it looks on the screen.
 
+[![Tiling: new windows take their places, the focus and windows move, a group is zoomed into, workspaces switch, and tiles become tabs](docs/tiling-demo.webp)](docs/tiling-demo.mp4)
+
+Recorded on a real desktop (30 seconds, click for the video). The programs in it are made up.
+
 Its default shortcuts:
 
 | Input | Does |
