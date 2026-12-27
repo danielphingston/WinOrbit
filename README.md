@@ -88,6 +88,14 @@ Its default shortcuts:
 
 They take the place of what Windows does with the same keys. All of them, the gaps, borders, colours and rules are in `%APPDATA%\WinOrbit\orbitwm.conf`, and `Win+F5` reads it again. More in **[plugins/orbit-wm/README.md](plugins/orbit-wm/README.md)**.
 
+Programs can open on a workspace of their own. These lines in the same file pin Discord to workspace 9, let every other program open where it was last, and go along to wherever it opens:
+
+```
+assign [exe="^discord"] 9
+remember_workspace yes
+follow_new_windows yes
+```
+
 ## Development
 
 | Path | What |
