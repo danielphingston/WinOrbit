@@ -53,15 +53,12 @@ fn parse(line: &str) -> Option<(Win, Before)> {
 
 /// Shows them all, where they were.
 pub fn give_back(kept: &Kept, cloak: &mut Cloak) {
-    for (&w, b) in kept {
-        if !exists(w) || pid(w) != b.pid {
-            continue; // closed, and its number may belong to another window by now
-        }
+    // others were closed, and their number may belong to another window by now
+    let there = || kept.iter().filter(|(w, b)| exists(**w) && pid(**w) == b.pid);
+    cloak.show_now(there().map(|(&w, _)| w).filter(|&w| marked(w)).collect());
+    for (&w, b) in there() {
         // without our mark it was minimised by the user, or is on another virtual desktop, and stays that way
         let ours = marked(w);
-        if ours {
-            cloak.show(w);
-        }
         mark(w, None);
         corners(w, None);
         restyle(w, b.style, false);

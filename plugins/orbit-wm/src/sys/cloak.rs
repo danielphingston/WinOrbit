@@ -3,6 +3,7 @@
 //! is not documented and may change with any update of Windows: then windows are minimised instead.
 use std::ffi::c_void;
 use std::ptr::null_mut;
+use std::time::Duration;
 
 use orbit_wm::core::tree::Win;
 use windows_sys::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
@@ -102,15 +103,30 @@ impl Cloak {
         }
     }
 
-    pub fn show(&mut self, w: Win) {
+    /// False if Windows did not do it. That passes, as was seen around a prompt for administrator rights: try again later.
+    #[must_use]
+    pub fn show(&mut self, w: Win) -> bool {
         if cloaked(w) && !self.set(w, false) {
             self.connect();
             if !self.set(w, false) {
-                crate::log(&format!("could not bring {w:#x} back"));
+                return false;
             }
         }
         if minimised(w) {
             unsafe { ShowWindowAsync(h(w), SW_SHOWNOACTIVATE) };
         }
+        true
+    }
+
+    /// The last chance of windows that we let go of: tries for a second.
+    pub fn show_now(&mut self, mut wins: Vec<Win>) {
+        for _ in 0..20 {
+            wins.retain(|&w| !self.show(w));
+            if wins.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        wins.iter().for_each(|w| crate::log(&format!("could not bring {w:#x} back")));
     }
 }

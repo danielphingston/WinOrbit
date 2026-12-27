@@ -29,7 +29,7 @@ Tiles can be dragged with the mouse: onto another one to trade places, by an edg
 
 ## Configuration
 
-`%APPDATA%\WinOrbit\i3.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
+`%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
 Not in i3: `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full

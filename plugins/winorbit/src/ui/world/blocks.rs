@@ -5,10 +5,10 @@
 //! their own a [`super::Body`].
 use std::sync::Arc;
 
-use orbit_core::layout::{Ask, Seat};
+use orbit_core::layout::{Ask, Cards, Seat};
 use orbit_core::{Config, Dock, View};
 
-use super::specs::{app_spec, dock_spec, game_spec, pin_spec, place_spec, recent_spec, running, window_spec};
+use super::specs::{app_spec, by_workspace, dock_spec, game_spec, pin_spec, place_spec, recent_spec, running, window_spec};
 use super::{Sources, Spec};
 use crate::data::steam::Shelf;
 use crate::ui::places;
@@ -38,7 +38,7 @@ pub enum Fill {
     /// The first row large, the rest small.
     Tiered { gap: f64 },
     /// Groups by [`Spec::shelf`], which the cards come sorted by.
-    Shelves,
+    Shelves(Cards),
     /// One card without a frame around it.
     Single,
 }
@@ -104,8 +104,14 @@ fn windows(d: &Data) -> Block {
         (n, 0) => format!("{n} open"),
         (n, m) => format!("{n} open · {m} minimised"),
     };
-    let b = Block::new(WINDOWS, "Windows", Seat::Middle, all.iter().map(window_spec).collect());
-    Block { hint: "Windows you open appear here", ..b.note(note).grid(1.6, 12.0, 520.0, 1.35) }
+    let here = all.iter().filter_map(|w| w.space.as_ref()).find(|s| s.shown);
+    let note = here.map_or(note.clone(), |s| format!("{note} · on {}", s.name));
+    let block = |specs| Block::new(WINDOWS, "Windows", Seat::Middle, specs).note(note);
+    let b = match by_workspace(all) {
+        Some(specs) => block(specs).fill(Fill::Shelves(Cards::Windows)),
+        None => block(all.iter().map(window_spec).collect()).grid(1.6, 12.0, 520.0, 1.35),
+    };
+    Block { hint: "Windows you open appear here", ..b }
 }
 
 /// An app that always lives beside home.
@@ -162,7 +168,7 @@ fn games(d: &Data) -> Option<Block> {
         note += &format!(" · {} {}", last.name, ago(d.now, last.last_played));
     }
     let specs = lib.shelves.iter().enumerate().flat_map(shelf).collect();
-    Some(Block::new("games", "Games", Seat::Right, specs).note(note).weight(1.9).fill(Fill::Shelves))
+    Some(Block::new("games", "Games", Seat::Right, specs).note(note).weight(1.9).fill(Fill::Shelves(Cards::Covers)))
 }
 
 fn settings() -> Block {

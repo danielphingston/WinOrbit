@@ -4,7 +4,7 @@ use super::keys;
 use super::rules::{Criteria, Rule};
 
 /// The file a first start writes.
-pub const DEFAULT: &str = include_str!("../../i3.conf");
+pub const DEFAULT: &str = include_str!("../../orbitwm.conf");
 
 /// Lengths are for a screen at 100 %, colours are 0xRRGGBB.
 #[derive(Debug, Clone, PartialEq)]

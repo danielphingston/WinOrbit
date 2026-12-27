@@ -81,7 +81,7 @@ fn live_windows_are_hidden_moved_and_given_back() {
 
     focus::give(Some(b.1));
     wait("B has the focus", || focus::front() == b.1);
-    cloak.show(a.1);
+    assert!(cloak.show(a.1));
     assert!(!windows::cloaked(a.1), "really back");
     focus::give(Some(a.1));
     wait("A has the focus again", || focus::front() == a.1);
@@ -93,7 +93,7 @@ fn live_windows_are_hidden_moved_and_given_back() {
     windows::mark(a.1, Some("2"));
     cloak.hide(a.1);
     let start = Instant::now();
-    cloak.show(a.1);
+    assert!(cloak.show(a.1));
     cloak.hide(a.1);
     println!("showing and hiding took {:?}", start.elapsed());
     restore::give_back(&[(a.1, before)].into(), &mut Cloak::new());

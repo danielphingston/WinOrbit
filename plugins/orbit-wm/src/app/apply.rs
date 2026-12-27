@@ -18,8 +18,11 @@ impl App {
         self.mark(&plan);
         let mut moved = false;
         for p in &plan.show {
-            if self.hidden.remove(&p.win) {
-                self.cloak.show(p.win);
+            if self.hidden.contains(&p.win) {
+                if !self.cloak.show(p.win) {
+                    continue; // `tick` tries again
+                }
+                self.hidden.remove(&p.win);
             }
             self.title(p);
             moved |= self.held.is_none_or(|h| h.0 != p.win) && self.send(p);
@@ -105,7 +108,8 @@ impl App {
 
     pub(super) fn borders(&mut self, plan: &Plan) {
         let held = self.held.map(|h| h.0);
-        let wanted = plan.show.iter().filter(|p| p.border.0 > 0 && Some(p.win) != held && !windows::maximised(p.win));
+        let there = |p: &&Placed| p.border.0 > 0 && !self.hidden.contains(&p.win);
+        let wanted = plan.show.iter().filter(there).filter(|p| Some(p.win) != held && !windows::maximised(p.win));
         let frames: Vec<Frame> = wanted.map(|p| {
             // a floating window may have moved by itself
             let r = if p.floating { windows::frame(p.win).unwrap_or(p.rect) } else { p.rect };

@@ -8,6 +8,7 @@ use orbit_wm::core::tree::Win;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::System::DataExchange::GlobalAddAtomW;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -187,11 +188,17 @@ pub fn mark(w: Win, space: Option<&str>) {
     let name = wide(SPACE_PROP);
     unsafe {
         match space {
-            // named workspaces have no number of their own
-            Some(s) => _ = SetPropW(h(w), name.as_ptr(), s.parse::<usize>().unwrap_or(1000).max(1) as _),
+            Some(s) => _ = SetPropW(h(w), name.as_ptr(), space_value(s) as _),
             None => _ = RemovePropW(h(w), name.as_ptr()),
         }
     }
+}
+
+/// WinOrbit's map reads this: the number of the workspace, or an atom (0xC000 and up) with its name.
+fn space_value(space: &str) -> usize {
+    let number = space.parse().ok().filter(|n| (1..1000).contains(n));
+    // no atom is left, or the name is too long for one: any value that is not 0 still says that the window is ours
+    number.unwrap_or_else(|| (unsafe { GlobalAddAtomW(wide(space).as_ptr()) } as usize).max(1000))
 }
 
 pub fn marked(w: Win) -> bool {

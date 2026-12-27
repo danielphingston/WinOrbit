@@ -1,18 +1,21 @@
 //! Placing the items and shelves inside one cluster.
-use orbit_core::layout::{self, TITLE_H};
+use orbit_core::layout::{self, Cards, TITLE_H};
 use orbit_core::{Spring, SpringRect, R};
 
-use super::{Cluster, Fill, Item, Shelf, Spec};
+use super::{Cluster, Fill, Item, Shelf, Spec, Thing};
 
 impl Cluster {
     pub(super) fn sync_items(&mut self, specs: Vec<Spec>) {
         let g = self.goal;
         let area = R::new(g.x + 12.0, g.y + TITLE_H + 4.0, g.w - 24.0, g.h - TITLE_H - 16.0);
         let n = specs.len();
+        if !matches!(self.fill, Fill::Shelves(_)) {
+            self.shelves.clear(); // the windows are on some only while they are tiled
+        }
         let cells = match self.fill {
             Fill::Grid { aspect, gap, max_w, stretch } => layout::wide_grid(n, area, aspect, gap, max_w, stretch),
             Fill::Tiered { gap } => layout::tiered(n, area, gap),
-            Fill::Shelves => self.arrange_shelves(&specs, area),
+            Fill::Shelves(cards) => self.arrange_shelves(&specs, area, cards),
             Fill::Single => vec![g.inset(8.0)],
         };
         for i in &mut self.items {
@@ -21,7 +24,9 @@ impl Cluster {
         let first = self.items.is_empty();
         let mut next = Vec::with_capacity(n);
         for (k, (spec, goal)) in specs.into_iter().zip(cells).enumerate() {
-            match self.items.iter().position(|i| i.spec.thing == spec.thing && i.spec.shelf == spec.shelf) {
+            // A game can be on several shelves. A window is on one, and its card glides along when that changes.
+            let same = |i: &Item| i.spec.shelf == spec.shelf || matches!(spec.thing, Thing::Window(_));
+            match self.items.iter().position(|i| i.spec.thing == spec.thing && same(i)) {
                 Some(p) => {
                     let mut i = self.items.swap_remove(p);
                     (i.spec, i.goal, i.leaving) = (spec, goal, false);
@@ -48,10 +53,10 @@ impl Cluster {
     }
 
     /// Lays out the shelves and returns a cell for every item. Items come sorted by shelf.
-    fn arrange_shelves(&mut self, specs: &[Spec], area: R) -> Vec<R> {
+    fn arrange_shelves(&mut self, specs: &[Spec], area: R, cards: Cards) -> Vec<R> {
         let groups: Vec<&[Spec]> = specs.chunk_by(|a, b| a.shelf == b.shelf).collect();
         let counts: Vec<usize> = groups.iter().map(|g| g.len()).collect();
-        let rects = layout::shelves(&counts, area, 9.0);
+        let rects = layout::shelves(&counts, area, 9.0, cards);
         let old = std::mem::take(&mut self.shelves);
         let mut cells = Vec::with_capacity(specs.len());
         for (g, goal) in groups.iter().zip(rects) {
@@ -60,7 +65,11 @@ impl Cluster {
             let title = id.split_once(':').map_or(&*id, |p| p.1).to_string();
             self.shelves.push(Shelf { id, title, count: g.len(), place, goal });
             let body = layout::shelf_body(goal);
-            cells.extend(layout::grid(g.len(), body, layout::COVER, body.w * 0.012, body.h * layout::COVER));
+            let (aspect, gap) = (cards.aspect(), body.w * 0.012);
+            cells.extend(match cards {
+                Cards::Covers => layout::grid(g.len(), body, aspect, gap, body.h * aspect),
+                Cards::Windows => layout::wide_grid(g.len(), body, aspect, gap, body.h * aspect, 1.35),
+            });
         }
         cells
     }

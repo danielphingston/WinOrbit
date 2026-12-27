@@ -1,9 +1,11 @@
 //! Where the hub and the clusters go.
 mod drag;
+mod shelves;
 
 use crate::config::{Side, View};
 use crate::geom::*;
 pub use drag::{place, Grip, Placed};
+pub use shelves::{shelf_body, shelf_title, shelves, Cards};
 
 pub const WORLD_H: f64 = 900.0;
 /// Height of a cluster's title strip in world units.
@@ -102,36 +104,6 @@ fn flow(weights: &[f64], area: R, gap: f64, rows: usize) -> Vec<R> {
         y += h + gap;
     }
     out
-}
-
-/// Panels for groups of covers. Picks the number of rows that shows the smallest cover largest.
-pub fn shelves(counts: &[usize], area: R, gap: f64) -> Vec<R> {
-    if counts.is_empty() || area.w <= 0.0 || area.h <= 0.0 {
-        return vec![R::default(); counts.len()];
-    }
-    let weights: Vec<f64> = counts.iter().map(|&n| (n as f64).clamp(9.0, 60.0)).collect();
-    let smallest = |rs: &[R]| {
-        let cover = |(r, n): (&R, &usize)| grid(*n, shelf_body(*r), COVER, gap * 0.5, f64::MAX).first().map_or(0.0, |c| c.w);
-        rs.iter().zip(counts).map(cover).fold(f64::MAX, f64::min)
-    };
-    (1..=counts.len())
-        .map(|rows| flow(&weights, area, gap, rows))
-        .max_by(|a, b| smallest(a).total_cmp(&smallest(b)))
-        .unwrap_or_default()
-}
-
-/// Width by height of a game cover.
-pub const COVER: f64 = 2.0 / 3.0;
-
-/// Height of a shelf's title. The same on every shelf, so small ones stay readable.
-/// `unit` is the length of one world unit in the space `r` is in.
-pub fn shelf_title(r: R, unit: f64) -> f64 {
-    (18.0 * unit).min(r.h * 0.26).min(r.w * 0.24)
-}
-
-pub fn shelf_body(r: R) -> R {
-    let (t, m) = (shelf_title(r, 1.0), r.w.min(r.h) * 0.035);
-    R::new(r.x + m, r.y + t, r.w - 2.0 * m, r.h - t - m)
 }
 
 /// A large hub over the windows, with places and recent files in its upper corners. Installed
@@ -345,8 +317,9 @@ mod tests {
     #[test]
     fn shelves_fill_the_area_without_overlap() {
         let area = R::new(5.0, 5.0, 430.0, 380.0);
-        for counts in [&[3][..], &[5, 23, 32, 2, 4, 2, 60], &[1; 14]] {
-            let s = shelves(counts, area, 8.0);
+        let counts = [&[3][..], &[5, 23, 32, 2, 4, 2, 60], &[1; 14]];
+        for (counts, cards) in counts.into_iter().flat_map(|c| [(c, Cards::Covers), (c, Cards::Windows)]) {
+            let s = shelves(counts, area, 8.0, cards);
             assert_eq!(s.len(), counts.len());
             for (i, x) in s.iter().enumerate() {
                 assert!(x.w > 10.0 && x.h > 10.0 && x.right() <= area.right() + 0.01 && x.bottom() <= area.bottom() + 0.01);

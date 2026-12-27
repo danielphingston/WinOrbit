@@ -93,11 +93,12 @@ pub fn shots(dir: &str) -> Result<(), String> {
     let stops: Vec<(&str, Option<Thing>)> = vec![
         ("02-hub", Some(Thing::Hub)),
         ("03-windows", Some(Thing::Cluster("windows".into()))),
+        ("03b-workspace", map.world.clusters.iter().filter(|c| &*c.id == "windows").flat_map(|c| &c.shelves).next().map(|s| Thing::Shelf(s.id.clone()))),
         ("04-pinned", Some(Thing::Cluster("pinned".into()))),
         ("05-folder", folder),
         ("06-apps", Some(Thing::Cluster("apps".into()))),
         ("07-games", Some(Thing::Cluster("games".into()))),
-        ("07b-shelf", map.world.clusters.iter().flat_map(|c| &c.shelves).nth(1).map(|s| Thing::Shelf(s.id.clone()))),
+        ("07b-shelf", map.world.clusters.iter().filter(|c| &*c.id == "games").flat_map(|c| &c.shelves).nth(1).map(|s| Thing::Shelf(s.id.clone()))),
         ("08-game", game),
         ("08b-places", Some(Thing::Cluster("places".into()))),
         ("08c-settings", Some(Thing::Cluster("settings".into()))),

@@ -13,6 +13,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+use windows::Win32::System::DataExchange::GlobalGetAtomNameW;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -30,6 +31,16 @@ pub struct Win {
     /// Visible frame in virtual-screen pixels (restored size when minimised).
     pub rect: R,
     pub minimized: bool,
+    /// While orbit-wm tiles it.
+    pub space: Option<Space>,
+}
+
+/// A workspace of orbit-wm.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Space {
+    pub name: Arc<str>,
+    /// It is on the screen now.
+    pub shown: bool,
 }
 
 fn h(raw: isize) -> HWND {
@@ -75,9 +86,11 @@ impl WindowList {
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
             // orbit-wm hides the windows of its other workspaces like this. It goes there when one is picked.
-            if cloaked != 0 && GetPropW(hwnd, w!("OrbitWmSpace")).is_invalid() {
+            let space = space_name(GetPropW(hwnd, w!("OrbitWmSpace")).0 as usize);
+            if cloaked != 0 && space.is_none() {
                 return None;
             }
+            let space = space.map(|name| Space { name, shown: cloaked == 0 });
             let mut buf = [0u16; 256];
             let n = GetWindowTextW(hwnd, &mut buf);
             if n == 0 {
@@ -92,7 +105,7 @@ impl WindowList {
             let (app, exe) = self.app_of(hwnd, pid);
             let minimized = IsIconic(hwnd).as_bool();
             let rect = if minimized { restored_rect(hwnd) } else { frame_rect(hwnd) }?;
-            (rect.w >= 40.0 && rect.h >= 40.0).then_some(Win { hwnd: hwnd.0 as isize, title, app, exe, rect, minimized })
+            (rect.w >= 40.0 && rect.h >= 40.0).then_some(Win { hwnd: hwnd.0 as isize, title, app, exe, rect, minimized, space })
         }
     }
 
@@ -130,6 +143,19 @@ impl WindowList {
         let v: (Arc<str>, Arc<str>) = (name.into(), exe.into());
         self.apps.insert(key, v.clone());
         v
+    }
+}
+
+/// orbit-wm marks its windows with the number of their workspace, or with an atom that holds its name.
+fn space_name(mark: usize) -> Option<Arc<str>> {
+    match mark {
+        0 => None,
+        1..1000 => Some(format!("Workspace {mark}").into()),
+        _ => {
+            let mut buf = [0u16; 256];
+            let n = unsafe { GlobalGetAtomNameW(mark as u16, &mut buf) } as usize;
+            Some(if n == 0 { "Other workspace".into() } else { String::from_utf16_lossy(&buf[..n]).into() })
+        }
     }
 }
 

@@ -66,7 +66,7 @@ impl App {
 
     pub(super) fn configure(&mut self, config: Config, start: bool) {
         for (line, what) in &config.problems {
-            crate::log(&format!("i3.conf, line {line}: {what}"));
+            crate::log(&format!("orbitwm.conf, line {line}: {what}"));
         }
         self.model.configure(&config);
         config.start.iter().filter(|s| start || s.always).for_each(|s| shell::start(&s.line));

@@ -22,7 +22,7 @@ pub fn running() -> bool {
 
 /// Its shortcuts, gaps and colours. It writes the file when it first starts.
 pub fn config() -> Option<PathBuf> {
-    Some(crate::sys::shell::app_data().join("i3.conf")).filter(|p| p.is_file())
+    Some(crate::sys::shell::app_data().join("orbitwm.conf")).filter(|p| p.is_file())
 }
 
 /// Blocking, until it has done so.

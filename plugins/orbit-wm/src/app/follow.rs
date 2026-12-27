@@ -150,7 +150,7 @@ impl App {
         let hidden = self.hidden.remove(&w);
         if windows::exists(w) {
             if hidden {
-                self.cloak.show(w);
+                self.cloak.show_now(vec![w]);
             }
             windows::mark(w, None);
             if let Some(before) = self.kept.get(&w).filter(|_| bare) {
@@ -162,6 +162,10 @@ impl App {
     pub(super) fn tick(&mut self) {
         if self.paused || self.away || self.held.is_some() {
             return;
+        }
+        if self.hidden.iter().any(|&w| self.model.visible(w)) {
+            // Windows did not bring it back at the first try
+            return self.apply(self.model.knows(focus::front()) || focus::nobody());
         }
         let w = focus::front();
         if !self.model.visible(w) {

@@ -23,7 +23,7 @@ const HELP: &str = "orbit-wm: tiles windows as i3 does, next to WinOrbit
   orbit-wm --stop           ends it and puts all windows back
   orbit-wm --restore        brings back windows that were left hidden
 
-The config file is %APPDATA%\\WinOrbit\\i3.conf";
+The config file is %APPDATA%\\WinOrbit\\orbitwm.conf";
 
 /// WinOrbit's folder, for the config file and the log.
 pub fn folder() -> PathBuf {
@@ -44,12 +44,12 @@ pub fn log(line: &str) {
 
 /// The user's file, or the one we bring along, which is written there on the first start.
 pub fn read_config() -> Config {
-    let path = folder().join("i3.conf");
+    let path = folder().join("orbitwm.conf");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             let _ = std::fs::write(&path, DEFAULT);
         } else {
-            log(&format!("i3.conf could not be read, the built-in one is used: {e}"));
+            log(&format!("orbitwm.conf could not be read, the built-in one is used: {e}"));
         }
         DEFAULT.into()
     });
