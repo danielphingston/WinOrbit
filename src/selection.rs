@@ -83,9 +83,10 @@ pub(crate) fn replaces_nothing(name: &str) -> bool {
     matches!(name, "wiztree" | "photoview" | "rust-settings")
 }
 
-/// What the window has picked when it opens: what is installed, and on a system without WinRust the tools that replace nothing.
+/// What the window has picked when it opens: what is installed, and WinOrbit alone on a system that has none of it. The other
+/// programs are for the user to choose.
 pub(crate) fn preselected(name: &str, installed: bool, fresh: bool) -> bool {
-    installed || (fresh && replaces_nothing(name))
+    installed || (fresh && name == "winorbit")
 }
 
 #[cfg(test)]
@@ -144,15 +145,19 @@ mod tests {
     }
 
     #[test]
-    fn window_starts_as_the_system_is_and_a_fresh_one_with_harmless_tools() {
-        for name in ["rust-search", "rtaskmgr-win32", "topbar", RUST_EXPLORER, "debloat", "purge", "future-plugin"] {
+    fn window_starts_as_the_system_is_and_a_fresh_one_with_winorbit_only() {
+        for name in ["rust-search", "rtaskmgr-win32", "topbar", RUST_EXPLORER, "wiztree", "photoview", "rust-settings", "debloat", "purge", "future-plugin"] {
             assert!(!preselected(name, false, true), "{name}");
             assert!(preselected(name, true, false), "{name}");
         }
-        for name in ["wiztree", "photoview", "rust-settings"] {
-            assert!(preselected(name, false, true), "{name}");
-            assert!(!preselected(name, false, false), "{name}"); // removed on purpose earlier: not picked again
-        }
+        assert!(preselected("winorbit", false, true));
+        assert!(!preselected("winorbit", false, false)); // removed on purpose earlier: not picked again
+    }
+
+    #[test]
+    fn only_harmless_tools_are_installed_without_questions() {
+        assert!(["wiztree", "photoview", "rust-settings"].into_iter().all(replaces_nothing));
+        assert!(!["winorbit", "topbar", RUST_EXPLORER, "debloat", "purge", "future-plugin"].into_iter().any(replaces_nothing));
     }
 
     #[test]

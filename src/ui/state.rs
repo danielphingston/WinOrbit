@@ -131,8 +131,8 @@ pub(crate) fn wt_toggle_all() -> bool {
     on
 }
 
-/// The desktop starts as the system is, so a click there is a change the user makes. Only on a system without WinRust the
-/// tools that replace nothing are picked already.
+/// The desktop starts as the system is, so a click there is a change the user makes. Only on a system that has none of
+/// the programs WinOrbit is picked already.
 pub(crate) fn reset_selection() {
     UPD_ONLY.set(false);
     DRAGGED.set(None);
