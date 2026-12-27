@@ -684,6 +684,42 @@ def game():
 
 
 
+def desktop():
+    """Win+D shows the desktop, and everything comes back to where it was."""
+    def small(n): return bool(u.IsIconic(P(find(n))))
+    def as_before(was): return soon(lambda: not any(small(n) for n in 'ABC') and {n: R(n) for n in 'ABC'} == was, 4)
+    def places(): return {n: R(n) for n in 'ABC'}
+    for n in 'ABC':
+        form(n)
+    k('Win+Left')
+    was = places()
+    for how in ('Win+D', 'one of them', 'Win+3'):
+        k('Win+D')
+        ok('the desktop shows', soon(lambda: all(small(n) for n in 'ABC')))
+        time.sleep(.8)
+        ok('the borders are gone', not top('OrbitWmBorder'))
+        ok('they stay on their workspace', {space(n) for n in 'ABC'} == {space('A')} and space('A'))
+        if how == 'one of them':
+            u.ShowWindow(P(find('B')), 9)
+            u.SetForegroundWindow(P(find('B')))
+        elif how == 'Win+3':
+            k('Win+3', t=1)
+            ok('another workspace is empty', soon(lambda: vis() == ''), vis())
+            k('Win+8')
+        else:
+            k('Win+D')
+        ok(f'all are back with {how}', as_before(was), (was, places()))
+        ok('with borders', soon(lambda: top('OrbitWmBorder')))
+    k('Win+D')
+    soon(lambda: all(small(n) for n in 'ABC'))
+    form('D')
+    ok('a new one joins them', soon(lambda: vis() == 'ABCD' and not any(small(n) for n in 'ABCD'), 4), vis())
+    close('D')
+    ok('and they fill its place', as_before(was), (was, places()))
+    u.ShowWindow(P(find('B')), 6)
+    ok('one minimised by itself makes room', soon(lambda: high('C') > was['C'][3] - was['C'][1] + 50 or wide('C') > was['C'][2] - was['C'][0] + 50), (was, places()))
+
+
 def ends():
     """However it ends, all windows are back where they were."""
     global running
@@ -735,7 +771,7 @@ def guard_late():
     return pid and tell('--guard', str(gone)).returncode == 0
 
 
-PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, play, bars, menu, game, ends]
+PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, play, bars, menu, game, desktop, ends]
 
 
 def main():

@@ -14,6 +14,12 @@ fn repeats(b: &Bind) -> bool {
     b.run.iter().all(|c| matches!(c, Focus(_) | Move(..) | Resize { .. } | Gaps { .. } | Go(Where::Next | Where::Prev)))
 }
 
+/// Whether it is about the windows on the screen, and not about us or other programs.
+fn needs_windows(c: &Command) -> bool {
+    use Command::*;
+    !matches!(c, Exec(_) | Reload | Exit | Mode(_) | Tiling(_) | Nop)
+}
+
 impl App {
     pub(super) fn key(&mut self, id: usize) {
         if let Some((vk, run)) = self.config.binds.get(id).map(|b| (b.vk, b.run.clone())) {
@@ -29,6 +35,9 @@ impl App {
 
     pub(super) fn run(&mut self, commands: &[Command]) {
         let mut changed = false;
+        if !self.paused && commands.iter().any(needs_windows) {
+            self.leave_desk();
+        }
         for c in commands {
             match c {
                 Command::Kill => {
@@ -120,6 +129,7 @@ impl App {
         self.uncloak_tries.clear();
         self.settle_waits = 0;
         self.held = None;
+        self.desk = Desk::No;
     }
 
     pub(super) fn pause(&mut self) {

@@ -1,6 +1,7 @@
 //! The window manager at work: takes keys and reports, asks the model, and makes the screen look like its answer.
 mod apply;
 mod commands;
+mod desktop;
 mod follow;
 mod games;
 mod menu;
@@ -24,6 +25,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::sys::cloak::Cloak;
+use desktop::Desk;
 use crate::sys::dock::{Dock, WM_SPACE};
 use crate::sys::events::{self, Event};
 use crate::sys::flight::Flights;
@@ -90,6 +92,8 @@ pub struct App {
     lost_focus: Option<Instant>,
     /// The user is on another of Windows' virtual desktops.
     away: bool,
+    /// Or on the desktop, with everything minimised. Then `away` is set as well.
+    desk: Desk,
     /// `tiling off`
     paused: bool,
     /// A game fills the screen, and has the mouse to itself.
@@ -224,6 +228,7 @@ pub fn run() -> Result<(), String> {
         held: None,
         lost_focus: None,
         away: false,
+        desk: Desk::No,
         paused: false,
         in_game: false,
         less: None,

@@ -98,6 +98,14 @@ impl App {
         if self.away {
             return self.undress();
         }
+        self.away = self.desk_shown(&on);
+        if self.away {
+            // one that is minimised by itself does not make the borders of the others blink
+            if self.desk == Desk::Shown {
+                self.undress();
+            }
+            return;
+        }
         let focused = self.model.focused_window();
         for w in known {
             let hidden = self.hidden.contains(&w);

@@ -119,7 +119,8 @@ impl WindowList {
             }
             let (app, exe) = self.app_of(hwnd, pid);
             let minimized = IsIconic(hwnd).as_bool();
-            let space = space.filter(|_| !minimized).map(|name| {
+            // with the desktop shown, tiles are minimised and keep their place; orbit-wm unmarks those that lose it
+            let space = space.map(|name| {
                 let tab = unpacked(GetPropW(hwnd, w!("OrbitWmTab")).0 as u64);
                 Space { name, shown: cloaked == 0, screen: monitor_rects(hwnd).0, tab }
             });
