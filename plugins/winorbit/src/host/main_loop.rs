@@ -167,6 +167,7 @@ impl Host {
         let due = |t: Instant| t.elapsed() >= RESTED || self.map.tele.game;
         if self.mode == Mode::Hidden && self.hidden_since.is_some_and(due) {
             self.hidden_since = None;
+            self.thumbs.clear();
             self.map.assets.rest();
             let _ = self.g.resize(&mut self.over, 64, 64);
             self.hud_shown = None;
@@ -233,10 +234,15 @@ impl Host {
             _ => None,
         };
         let fading = self.soft || matches!(self.mode, Mode::Leaving { .. });
+        let dive_space = if fading {
+            diving.filter(|d| !d.dock).and_then(|d| self.map.world.window_space(d.hwnd))
+        } else {
+            None
+        };
         for t in want.iter_mut().filter(|_| fading) {
             // The other windows of a workspace land together with the one that is flown into.
-            let along = |d: Dive| !d.dock && !t.dock && self.map.world.share_space(d.hwnd, t.hwnd);
-            if diving != Some(Dive { hwnd: t.hwnd, dock: t.dock }) && !diving.is_some_and(along) {
+            let same_space = !t.dock && dive_space.is_some() && self.map.world.window_space(t.hwnd) == dive_space;
+            if diving != Some(Dive { hwnd: t.hwnd, dock: t.dock }) && !same_space {
                 t.alpha *= self.fade;
             }
         }

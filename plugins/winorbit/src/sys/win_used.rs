@@ -31,6 +31,7 @@ unsafe extern "system" fn proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             stop(); // let go of while the PC was locked
         } else if matches!(w.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
             super::hook::win_used();
+            stop(); // no need to keep filtering WM_MOUSEMOVE once Win is already consumed
         }
     }
     CallNextHookEx(None, code, w, l)

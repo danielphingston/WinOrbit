@@ -17,7 +17,11 @@ An i3-style tiling window manager that goes along with WinOrbit. English only. W
 - The bar (`plugins/topbar/src/orbit_wm.rs`) and WinOrbit (`sys/windows/mod.rs`) find out through window properties:
   `OrbitWm.<mods>.<key>` on our window for each shortcut, `OrbitWmSpace` on each managed window, `OrbitWmTab` on tabs and on windows shown as icons.
 - After each change of the model `keep_in_sight` (`model/view.rs`) sees to it that the window with the focus is no icon.
+- `tests/pipeline.rs` goes from the config file and a key to where every window is, without a desktop: also thousands of shortcuts
+  in any order. It runs with `cargo test` and in CI.
 - `cargo test -p orbit-wm live_ -- --ignored` tries hiding, moving and focus on two windows it opens itself.
+- `python -X utf8 plugins/orbit-wm/tests/live.py [parts]` presses real keys and moves windows of its own, on workspace 8 and with
+  its own settings. It takes the keyboard for some minutes and replaces the running orbit-wm meanwhile: only when the user agrees.
 - WinOrbit starts and ends it (`plugins/winorbit/src/sys/tiling.rs`) and installs it into its own folder (`src/install/tools/apps.rs`).
   End it with `--stop` or WM_CLOSE. Killing every orbit-wm.exe kills the guard too, and windows stay hidden until the next start.
 - Do not start `orbit-wm.exe` to try a change unless asked: it moves every window of the user. Check with

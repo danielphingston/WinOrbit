@@ -74,7 +74,7 @@ pub struct Shelf {
 impl Shelf {
     /// Where the picture of its screen goes.
     pub fn picture(&self) -> Option<R> {
-        self.screen.map(|s| shelf_body(self.goal).fit(s.w / s.h))
+        self.screen.filter(|s| s.w > 0.0 && s.h > 0.0).map(|s| shelf_body(self.goal).fit(s.w / s.h))
     }
 }
 

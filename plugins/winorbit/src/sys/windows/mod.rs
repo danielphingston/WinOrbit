@@ -4,7 +4,7 @@ mod front;
 mod thumbs;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use orbit_core::R;
 use windows::core::{w, PWSTR};
@@ -76,14 +76,15 @@ impl WindowList {
         unsafe {
             let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize));
         }
-        let out: Vec<Win> = all.iter().filter_map(|&h| self.describe(h)).collect();
+        let tiling_on = super::tiling::running();
+        let out: Vec<Win> = all.iter().filter_map(|&h| self.describe(h, tiling_on)).collect();
         // Hidden windows keep their entry, so that showing one again costs nothing.
         let alive: HashSet<isize> = all.iter().map(|h| h.0 as isize).collect();
         self.apps.retain(|&(window, _), _| alive.contains(&window));
         out
     }
 
-    fn describe(&mut self, hwnd: HWND) -> Option<Win> {
+    fn describe(&mut self, hwnd: HWND, tiling_on: bool) -> Option<Win> {
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() {
                 return None;
@@ -97,7 +98,11 @@ impl WindowList {
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
             // orbit-wm hides the windows of its other workspaces like this. It goes there when one is picked.
-            let space = space_name(GetPropW(hwnd, w!("OrbitWmSpace")).0 as usize);
+            let space = if tiling_on || cloaked != 0 {
+                space_name(GetPropW(hwnd, w!("OrbitWmSpace")).0 as usize)
+            } else {
+                None
+            };
             if cloaked != 0 && space.is_none() {
                 return None;
             }
@@ -164,7 +169,7 @@ impl WindowList {
 fn unpacked(v: u64) -> Option<(R, bool)> {
     let at = |shift: u32| (v >> shift) as u16;
     let r = R::new(at(0) as i16 as f64, at(16) as i16 as f64, at(32) as f64, (at(48) & 0x7FFF) as f64);
-    (v != 0).then_some((r, v >> 63 == 1))
+    (v != 0 && r.w > 0.0 && r.h > 0.0).then_some((r, v >> 63 == 1))
 }
 
 /// orbit-wm marks its windows with the number of their workspace, or with an atom that holds its name.
@@ -172,11 +177,12 @@ fn space_name(mark: usize) -> Option<Arc<str>> {
     match mark {
         0 => None,
         1..1000 => Some(format!("Workspace {mark}").into()),
-        _ => {
+        0xC000..=0xFFFF => {
             let mut buf = [0u16; 256];
             let n = unsafe { GlobalGetAtomNameW(mark as u16, &mut buf) } as usize;
             Some(if n == 0 { "Other workspace".into() } else { String::from_utf16_lossy(&buf[..n]).into() })
         }
+        _ => Some("Other workspace".into()),
     }
 }
 
@@ -216,10 +222,12 @@ pub fn monitor_rects(hwnd: HWND) -> (R, R) {
 
 pub fn monitor_at(m: HMONITOR) -> (R, R) {
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    unsafe {
-        let _ = GetMonitorInfoW(m, &mut mi);
+    if unsafe { GetMonitorInfoW(m, &mut mi) }.as_bool() {
+        (to_r(mi.rcMonitor), to_r(mi.rcWork))
+    } else {
+        let fallback = R::new(0.0, 0.0, 1920.0, 1080.0);
+        (fallback, fallback)
     }
-    (to_r(mi.rcMonitor), to_r(mi.rcWork))
 }
 
 fn exe_path(pid: u32) -> Option<String> {
@@ -264,10 +272,9 @@ fn file_description(exe: &str) -> Option<String> {
 /// Whether Windows keeps our messages from this window, as it runs with administrator rights.
 fn out_of_reach(win: HWND) -> bool {
     // A message nobody knows. Those of Windows itself are no test: some get through.
-    unsafe {
-        let probe = RegisterWindowMessageW(w!("WinOrbitReach"));
-        IsWindow(win).as_bool() && PostMessageW(win, probe, WPARAM(0), LPARAM(0)).is_err()
-    }
+    static PROBE: OnceLock<u32> = OnceLock::new();
+    let probe = *PROBE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("WinOrbitReach")) });
+    unsafe { IsWindow(win).as_bool() && PostMessageW(win, probe, WPARAM(0), LPARAM(0)).is_err() }
 }
 
 /// Brings a window to the front.

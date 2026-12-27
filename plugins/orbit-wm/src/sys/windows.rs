@@ -2,6 +2,7 @@
 use std::collections::HashSet;
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
 use orbit_wm::core::geom::Rect;
 use orbit_wm::core::rules::About;
@@ -75,6 +76,7 @@ pub fn covers(w: Win, full: &Rect) -> bool {
 /// Whether a window that is not in `ours` and fills the screen, as a game does, lies above this one.
 pub fn buried(w: Win, ours: &HashSet<Win>) -> bool {
     let Some(at) = frame(w) else { return false };
+    let mon = screens::of(w);
     let mut up = h(w);
     // the order can change on the way, so not without an end
     for _ in 0..2000 {
@@ -84,8 +86,12 @@ pub fn buried(w: Win, ours: &HashSet<Win>) -> bool {
             break;
         }
         let top = || unsafe { GetWindowLongW(up, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 };
-        let large = || maximised(o) || (screens::of(o) == screens::of(w) && screens::full(o).is_some_and(|s| covers(o, &s)));
-        if shown(o) && !ours.contains(&o) && !minimised(o) && !top() && !cloaked(o) && frame(o).is_some_and(|f| f.contains(at.middle())) && large() {
+        if !shown(o) || ours.contains(&o) || minimised(o) || top() || cloaked(o) {
+            continue;
+        }
+        let Some(f) = frame(o).filter(|f| f.contains(at.middle())) else { continue };
+        let large = maximised(o) || (screens::of(o) == mon && screens::full(o).is_some_and(|s| f.covers(&s)));
+        if large {
             return true;
         }
     }
@@ -163,21 +169,22 @@ pub fn sort(w: Win, screen: Rect) -> Sort {
     // no frame at all: splash screens, overlays and games
     let framed = style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0;
     let covers = frame(w).is_none_or(|f| f.w < 40 || f.h < 40 || (!maximised(w) && f.inset(-1).w > screen.w && f.inset(-1).h > screen.h));
-    if !framed || covers || title(w).is_empty() || NEVER.contains(&class(w).as_str()) {
+    if !framed || covers || title(w).is_empty() {
         return Sort::No;
     }
-    if out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 || drop_down(w) {
+    let cls = class(w);
+    if NEVER.contains(&cls.as_str()) || out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 || drop_down(w, &cls) {
         return Sort::No;
     }
     // what cannot be maximised is not made to fill a tile either, as the popups of browser extensions
     let fixed = style & WS_THICKFRAME == 0 || style & WS_MAXIMIZEBOX == 0;
-    let dialog = class(w) == "#32770" || owner(w) != 0 || fixed;
+    let dialog = cls == "#32770" || owner(w) != 0 || fixed;
     if dialog { Sort::Floating } else { Sort::Tile }
 }
 
 /// The drop-down terminal (Win+`): a window like any other of Windows Terminal, except that only its lower edge can be dragged.
-fn drop_down(w: Win) -> bool {
-    let Some(r) = outer(w).filter(|_| class(w) == "CASCADIA_HOSTING_WINDOW_CLASS" && !maximised(w)) else { return false };
+fn drop_down(w: Win, cls: &str) -> bool {
+    let Some(r) = outer(w).filter(|_| cls == "CASCADIA_HOSTING_WINDOW_CLASS" && !maximised(w)) else { return false };
     let (x, y) = (r.x + 3, r.y + r.h / 2);
     let at = (y as u16 as isize) << 16 | x as u16 as isize;
     let mut hit = 0;
@@ -186,10 +193,9 @@ fn drop_down(w: Win) -> bool {
 
 /// Whether Windows keeps our messages from it, as it runs with administrator rights: then we could not move it either.
 fn out_of_reach(w: Win) -> bool {
-    unsafe {
-        let probe = RegisterWindowMessageW(wide("OrbitWmReach").as_ptr());
-        PostMessageW(h(w), probe, 0, 0) == 0
-    }
+    static PROBE: OnceLock<u32> = OnceLock::new();
+    let probe = *PROBE.get_or_init(|| unsafe { RegisterWindowMessageW(wide("OrbitWmReach").as_ptr()) });
+    unsafe { PostMessageW(h(w), probe, 0, 0) == 0 }
 }
 
 /// Whether the program has got to all that was sent to the window before.
@@ -211,7 +217,7 @@ pub fn place(w: Win, to: Rect) {
 
 /// Out of the maximised state, without giving it the focus.
 pub fn unmaximise(w: Win) {
-    unsafe { ShowWindow(h(w), SW_SHOWNOACTIVATE) };
+    unsafe { ShowWindowAsync(h(w), SW_SHOWNOACTIVATE) };
 }
 
 /// Right below another window, or above all others for 0. Without the focus.
@@ -254,7 +260,7 @@ pub fn restyle(w: Win, was: u32, bare: bool) {
     let now = style(w);
     let new = now & !TITLED | if bare { 0 } else { was & TITLED };
     if new != now && unsafe { IsHungAppWindow(h(w)) } == 0 {
-        let how = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+        let how = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
         unsafe {
             SetWindowLongW(h(w), GWL_STYLE, new as i32);
             SetWindowPos(h(w), null_mut(), 0, 0, 0, 0, how);

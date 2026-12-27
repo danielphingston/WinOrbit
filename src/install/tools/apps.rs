@@ -55,11 +55,33 @@ pub(crate) fn wo_install() -> Result<(), String> {
     // the map starts it, if it is turned on there
     tool_install("orbit-wm.exe", &wo_dir(), None)?;
     if keys {
-        i18n::proc::kill_exe(&wo_dir().join("winorbit-keys.exe")); // or its file is still in use
-        soft("WinOrbit: Alt+Tab over administrator windows is off", run(&exe.to_string_lossy(), &["--install-keys", &task_sid()]));
+        soft("WinOrbit: Alt+Tab over administrator windows is off", wo_install_keys(&exe));
     }
     wo_autostart(&exe)?;
     let _ = winrust_common::launch::executable_args(&exe, &["--background"]);
+    Ok(())
+}
+
+/// Installs the elevated key listener directly via Task Scheduler COM (no self-copy or hidden schtasks.exe inside winorbit.exe).
+fn wo_install_keys(exe: &Path) -> Result<(), String> {
+    let keys_exe = wo_dir().join("winorbit-keys.exe");
+    let _ = crate::task::stop("WinOrbit keys");
+    i18n::proc::kill_exe(&keys_exe);
+    put(exe, &keys_exe)?;
+    let sid = task_sid();
+    let task = crate::task::Task {
+        name: "WinOrbit keys",
+        exe: &keys_exe,
+        args: "--keys",
+        user: Some(&sid),
+        highest: true,
+        when: crate::task::When::OnDemand,
+        priority: crate::task::NORMAL,
+    };
+    if let Err(e) = task.register() {
+        let _ = fs::remove_file(&keys_exe);
+        return Err(e);
+    }
     Ok(())
 }
 
@@ -110,6 +132,7 @@ pub(crate) fn wo_uninstall() -> Result<(), String> {
     // its helper for administrator windows, which it installs itself into the same folder
     let _ = crate::task::stop("WinOrbit keys");
     let _ = crate::task::delete("WinOrbit keys");
+    i18n::proc::kill_exe(&wo_dir().join("winorbit-keys.exe"));
     // it may have hidden the Windows taskbar, and its own guard ends with it here
     let exe = wo_dir().join("winorbit.exe");
     i18n::proc::kill_exe(&exe);

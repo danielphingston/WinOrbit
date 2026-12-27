@@ -6,7 +6,7 @@ use std::ptr::null_mut;
 use std::time::Duration;
 
 use orbit_wm::core::tree::Win;
-use windows_sys::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows_sys::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::GUID;
 
@@ -19,12 +19,21 @@ const VIEWS: [GUID; 2] = [
     GUID::from_u128(0x1841c6d7_4f9d_42c0_af41_8747538f10e5),
     GUID::from_u128(0x2c08adf0_a386_4b35_9250_0fe183476fcc),
 ];
+/// IApplicationView (Windows 10 1809+ / Windows 11): slot 12 is SetCloak. QueryInterface ensures the ABI matches.
+const APPLICATION_VIEW: GUID = GUID::from_u128(0x372e1d3b_38d3_42e4_a15b_8ab2b178f513);
 
 type Object = *mut *const *const c_void;
 
 /// Entry `n` of an object's table of functions.
 unsafe fn method(o: Object, n: usize) -> *const c_void {
     unsafe { *(*o).add(n) }
+}
+
+unsafe fn query_interface(o: Object, iid: &GUID) -> Object {
+    type QueryInterface = unsafe extern "system" fn(Object, *const GUID, *mut Object) -> i32;
+    let mut out: Object = null_mut();
+    let qi: QueryInterface = unsafe { std::mem::transmute(method(o, 0)) };
+    if unsafe { qi(o, iid, &mut out) } >= 0 { out } else { null_mut() }
 }
 
 unsafe fn release(o: Object) {
@@ -35,14 +44,15 @@ unsafe fn release(o: Object) {
 pub struct Cloak {
     /// Null after an Explorer without this interface.
     views: Object,
+    com_init: bool,
 }
 
 impl Cloak {
     /// Also starts COM on this thread. Multithreaded: otherwise a call to Explorer could run our own window messages
     /// while it waits, in the middle of a change.
     pub fn new() -> Self {
-        unsafe { CoInitializeEx(null_mut(), COINIT_MULTITHREADED as u32) };
-        let mut c = Self { views: null_mut() };
+        let hr = unsafe { CoInitializeEx(null_mut(), COINIT_MULTITHREADED as u32) };
+        let mut c = Self { views: null_mut(), com_init: hr >= 0 };
         c.connect();
         c
     }
@@ -80,14 +90,19 @@ impl Cloak {
         }
         unsafe {
             let find: GetViewForHwnd = std::mem::transmute(method(self.views, 6));
-            let mut view: Object = null_mut();
-            if find(self.views, h(w) as _, &mut view) < 0 || view.is_null() {
+            let mut raw: Object = null_mut();
+            if find(self.views, h(w) as _, &mut raw) < 0 || raw.is_null() {
+                return false;
+            }
+            // Verify the concrete IApplicationView IID before calling slot 12 so an interface change fails cleanly.
+            let view = query_interface(raw, &APPLICATION_VIEW);
+            release(raw);
+            if view.is_null() {
                 return false;
             }
             let set: SetCloak = std::mem::transmute(method(view, 12));
             let done = set(view, 1, if on { 2 } else { 0 }) >= 0;
             release(view);
-            // what counts is what happened, as the table may have changed under us
             done && cloaked(w) == on
         }
     }
@@ -118,15 +133,44 @@ impl Cloak {
         true
     }
 
-    /// The last chance of windows that we let go of: tries for a second.
+    /// The last chance of windows that we let go of: tries for a second, as that passes. Explorer is looked for again once a round.
     pub fn show_now(&mut self, mut wins: Vec<Win>) {
         for _ in 0..20 {
-            wins.retain(|&w| !self.show(w));
+            let mut reconnected = false;
+            wins.retain(|&w| {
+                if cloaked(w) && !self.set(w, false) {
+                    if !reconnected {
+                        self.connect();
+                        reconnected = true;
+                    }
+                    if !self.set(w, false) {
+                        return true;
+                    }
+                }
+                if minimised(w) {
+                    unsafe { ShowWindowAsync(h(w), SW_SHOWNOACTIVATE) };
+                }
+                false
+            });
             if wins.is_empty() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         wins.iter().for_each(|w| crate::log(&format!("could not bring {w:#x} back")));
+    }
+}
+
+impl Drop for Cloak {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.views.is_null() {
+                release(self.views);
+                self.views = null_mut();
+            }
+            if self.com_init {
+                CoUninitialize();
+            }
+        }
     }
 }

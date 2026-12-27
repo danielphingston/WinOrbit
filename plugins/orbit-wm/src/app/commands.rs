@@ -38,8 +38,10 @@ impl App {
                     }
                 }
                 Command::On(when, run) if !self.paused && !self.away => {
-                    for w in self.model.known() {
-                        self.model.retitle(w, windows::title(w));
+                    if when.title.is_some() {
+                        for w in self.model.known() {
+                            self.model.retitle(w, windows::title(w));
+                        }
                     }
                     if run.contains(&Command::Kill) {
                         self.model.chosen(when).into_iter().for_each(windows::close);
@@ -112,6 +114,8 @@ impl App {
         self.pushed.clear();
         self.bare.clear();
         self.zoomed.clear();
+        self.uncloak_tries.clear();
+        self.settle_waits = 0;
         self.held = None;
     }
 

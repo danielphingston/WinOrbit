@@ -113,7 +113,7 @@ impl Map {
                 let px = (th * 0.5).min(26.0 * self.s);
                 let (x, y) = (r.x + th * 0.35, r.y + th * 0.5 - px * 0.68);
                 let w = p.g.text(&s.title, Font::Bold, px, x, y, r.w * 0.75, Align::Left, t.text);
-                if let Some(all) = s.screen.map(|m| shelf_body(s.place.get()).fit(m.w / m.h)) {
+                if let Some(all) = s.screen.filter(|m| m.w > 0.0 && m.h > 0.0).map(|m| shelf_body(s.place.get()).fit(m.w / m.h)) {
                     let all = self.cam.to_screen(all);
                     p.g.fill(&all, 0.0, a(t.bg, 0.6));
                     p.g.stroke(&all.inset(-self.s), 0.0, self.s, a(t.border, 0.6));
@@ -123,9 +123,20 @@ impl Map {
                     (Thing::Window(h), Some(on)) => *h == on,
                     (t, _) => p.hover == Some(t),
                 };
-                let name = c.items.iter().filter(|i| s.screen.is_some() && i.spec.shelf.as_ref() == Some(&s.id)).find(pointed);
-                let count = name.map_or(s.count.to_string(), |i| i.spec.title.clone());
-                p.g.text(&count, Font::Body, px * 0.86, r.right() - th * 0.35, y + px * 0.1, r.w - w - th, Align::Right, t.muted);
+                let name = if s.screen.is_some() {
+                    c.items.iter().filter(|i| i.spec.shelf.as_ref() == Some(&s.id)).find(pointed)
+                } else {
+                    None
+                };
+                let count_buf;
+                let label: &str = match name {
+                    Some(i) => &i.spec.title,
+                    None => {
+                        count_buf = s.count.to_string();
+                        &count_buf
+                    }
+                };
+                p.g.text(label, Font::Body, px * 0.86, r.right() - th * 0.35, y + px * 0.1, r.w - w - th, Align::Right, t.muted);
             }
             for i in &c.items {
                 let show = i.show.x.clamp(0.0, 1.0);

@@ -32,13 +32,21 @@ fn on(s: &str) -> Result<Command, String> {
     }
 }
 
+/// Whether the quote at `i` is meant as one, `\\"`. If none comes after it, it ends a path such as "C:\\Games\\".
+fn literal(line: &str, i: usize) -> bool {
+    line[..i].ends_with('\\') && line[i + 1..].contains('"')
+}
+
 fn pieces(line: &str, at: char) -> Vec<String> {
     let (mut out, mut quoted) = (vec![String::new()], false);
-    for c in line.chars() {
-        quoted ^= c == '"';
-        if !quoted && c == at {
+    for (i, c) in line.char_indices() {
+        if c == '"' && !(quoted && literal(line, i)) {
+            quoted = !quoted;
+        } else if !quoted && c == at {
             out.push(String::new());
-        } else if let Some(p) = out.last_mut() {
+            continue;
+        }
+        if let Some(p) = out.last_mut() {
             p.push(c);
         }
     }
@@ -120,7 +128,7 @@ fn one(s: &str) -> Option<Command> {
             d => Command::Focus(dir(d)?),
         },
         "move" => match dir(arg?) {
-            Some(d) => Command::Move(d, words.get(1).map_or(Some(10), |n| n.trim_end_matches("px").parse().ok())?),
+            Some(d) => Command::Move(d, words.get(1).map_or(Some(10), |n| n.trim_end_matches("px").parse::<i32>().ok().map(|v| v.clamp(-10_000, 10_000)))?),
             None if words.iter().filter(|w| !matches!(**w, "container" | "window" | "to")).eq(&["scratchpad"]) => Command::Stash,
             None if after_mark(rest, "move").is_some() => Command::MoveToMark(after_mark(rest, "move")?),
             None => {
@@ -130,9 +138,18 @@ fn one(s: &str) -> Option<Command> {
         },
         "swap" => Command::SwapWithMark(after_mark(rest, "swap")?),
         "mark" => {
-            let name = words.iter().position(|w| !w.starts_with("--")).and_then(|i| rest.find(words[i]).map(|at| unquote(&rest[at..])))?;
-            let flags: Vec<&str> = words.iter().copied().take_while(|w| w.starts_with("--")).collect();
-            if !flags.iter().all(|f| matches!(*f, "--add" | "--replace" | "--toggle")) {
+            let mut flags = vec![];
+            let mut tail = rest;
+            while tail.starts_with("--") {
+                let (flag, next) = tail.split_once(char::is_whitespace).unwrap_or((tail, ""));
+                if !matches!(flag, "--add" | "--replace" | "--toggle") {
+                    return None;
+                }
+                flags.push(flag);
+                tail = next.trim_start();
+            }
+            let name = unquote(tail);
+            if name.is_empty() {
                 return None;
             }
             Command::Mark { name: name.to_string(), add: flags.contains(&"--add"), toggle: flags.contains(&"--toggle") }
@@ -170,9 +187,9 @@ fn one(s: &str) -> Option<Command> {
         "exec" => {
             let line = rest.strip_prefix("--no-startup-id").unwrap_or(rest).trim();
             // quoted as a whole, to protect commas: not when only the program's path is in quotes
-            let whole = line.len() > 1 && line.starts_with('"') && line.find("\" ").is_none();
-            let line = if whole { unquote(line) } else { line };
-            (!line.is_empty()).then(|| Command::Exec(line.to_string()))?
+            let end = line.starts_with('"').then(|| line.match_indices('"').skip(1).find(|q| !literal(line, q.0))).flatten();
+            let line = if end.is_some_and(|e| e.0 + 1 == line.len()) { unquote(line).replace("\\\"", "\"") } else { line.into() };
+            (!line.is_empty()).then_some(Command::Exec(line))?
         }
         "reload" | "restart" => Command::Reload,
         "exit" => Command::Exit,
@@ -201,11 +218,11 @@ fn resize(words: &[&str]) -> Option<Command> {
         "height" => (Dir::Down, true),
         d => (dir(d)?, false),
     };
-    let number = |i: usize| words.get(i).map_or(Some(10), |n| n.parse::<i32>().ok());
-    let px = number(2)? * sign;
+    let number = |i: usize| words.get(i).map_or(Some(10), |n| n.parse::<i32>().ok().map(|v| v.clamp(-10_000, 10_000)));
+    let px = number(2)?.saturating_mul(sign);
     let by = match words.get(3) {
         Some(&"ppt") => Amount::Percent(px),
-        _ if words.get(4) == Some(&"or") => Amount::Percent(number(5)? * sign),
+        _ if words.get(4) == Some(&"or") => Amount::Percent(number(5)?.saturating_mul(sign)),
         _ => Amount::Pixels(px),
     };
     Some(Command::Resize { dir, either, px, by })
@@ -226,7 +243,7 @@ fn gaps(words: &[&str]) -> Option<Command> {
         "toggle" => Adjust::Toggle,
         _ => return None,
     };
-    Some(Command::Gaps { outer, how, px: words.get(1)?.trim_end_matches("px").parse().ok()? })
+    Some(Command::Gaps { outer, how, px: words.get(1)?.trim_end_matches("px").parse::<i32>().ok()?.clamp(-200, 200) })
 }
 
 #[cfg(test)]
@@ -278,5 +295,18 @@ mod tests {
         assert!(parse_line("[class=\"x\"] split v").is_err());
         assert!(parse_line("kill; dance").unwrap_err().contains("dance"));
         assert!(parse("layout toggle round").is_err() && parse("focus").is_err() && parse("workspace __x").is_err());
+        // mark name colliding with flag text, escaped quotes inside exec, and extreme numbers
+        assert_eq!(parse("mark --add add"), Ok(Command::Mark { name: "add".into(), add: true, toggle: false }));
+        assert!(parse("mark --add \"\"").is_err());
+        let exec = |line: &str| match &parse_line(line).unwrap()[..] {
+            [Command::Exec(l), rest @ ..] => (l.clone(), rest.len()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(exec(r#"exec "cmd /c echo \"hi\"; exit""#), (r#"cmd /c echo "hi"; exit"#.into(), 0));
+        assert_eq!(exec(r#"exec "cmd /c echo \"hi\" you""#), (r#"cmd /c echo "hi" you"#.into(), 0));
+        assert_eq!(exec(r#"exec "D:\My Games\"; kill"#), (r"D:\My Games\".into(), 1));
+        assert_eq!(exec(r#"exec "C:\a b\x.exe" -d "C:\c d""#), (r#""C:\a b\x.exe" -d "C:\c d""#.into(), 0));
+        assert!(parse("resize shrink width -2147483648").is_ok());
+        assert!(parse("gaps inner plus 2147483647").is_ok());
     }
 }

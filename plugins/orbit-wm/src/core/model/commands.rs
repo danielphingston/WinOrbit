@@ -123,8 +123,8 @@ impl Model {
                 let v = if *outer { &mut self.look.outer } else { &mut self.look.inner };
                 *v = match how {
                     Adjust::Set => *px,
-                    Adjust::Plus => *v + px,
-                    Adjust::Minus => *v - px,
+                    Adjust::Plus => v.saturating_add(*px),
+                    Adjust::Minus => v.saturating_sub(*px),
                     Adjust::Toggle if *v == 0 => if own > 0 { own } else { *px },
                     Adjust::Toggle => 0,
                 }
@@ -153,8 +153,12 @@ impl Model {
 
     fn nudge(&mut self, win: Win, dir: Dir, px: i32) {
         if let Some(k) = self.wins.get_mut(&win) {
-            let by = if dir.forward() { px } else { -px };
-            if matches!(dir, Dir::Left | Dir::Right) { k.rect.x += by } else { k.rect.y += by }
+            let by = if dir.forward() { px } else { px.saturating_neg() };
+            if matches!(dir, Dir::Left | Dir::Right) {
+                k.rect.x = k.rect.x.saturating_add(by);
+            } else {
+                k.rect.y = k.rect.y.saturating_add(by);
+            }
         }
     }
 
@@ -163,11 +167,15 @@ impl Model {
             if let Some(k) = self.wins.get_mut(&win) {
                 let across = matches!(dir, Dir::Left | Dir::Right);
                 let len = if across { &mut k.rect.w } else { &mut k.rect.h };
-                let new = (*len + px).max(80);
+                let new = len.saturating_add(px).clamp(80, 16_384);
                 let grown = new - *len;
                 *len = new;
                 if !dir.forward() {
-                    if across { k.rect.x -= grown } else { k.rect.y -= grown }
+                    if across {
+                        k.rect.x = k.rect.x.saturating_sub(grown);
+                    } else {
+                        k.rect.y = k.rect.y.saturating_sub(grown);
+                    }
                 }
             }
             return;

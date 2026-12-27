@@ -131,10 +131,15 @@ impl World {
     }
 
     pub fn windows(&self) -> impl Iterator<Item = (&Item, &Win)> {
-        self.items().filter_map(|i| match (&i.spec.thing, &i.spec.body) {
-            (Thing::Window(_), Body::Window(w)) => Some((i, w)),
-            _ => None,
-        })
+        self.clusters
+            .iter()
+            .filter(|c| &*c.id == WINDOWS)
+            .flat_map(|c| &c.items)
+            .filter(|i| !i.leaving)
+            .filter_map(|i| match (&i.spec.thing, &i.spec.body) {
+                (Thing::Window(_), Body::Window(w)) => Some((i, w)),
+                _ => None,
+            })
     }
 
     /// The place beside home that currently shows this window.
@@ -151,12 +156,18 @@ impl World {
     }
 
     fn space_of(&self, t: &Thing) -> Option<&Shelf> {
-        let shelves = |id: &Arc<str>| self.clusters.iter().flat_map(|c| &c.shelves).find(|s| s.id == *id && s.screen.is_some());
+        let win_cluster = self.clusters.iter().find(|c| &*c.id == WINDOWS)?;
+        let shelf = |id: &Arc<str>| win_cluster.shelves.iter().find(|s| s.id == *id && s.screen.is_some());
         match t {
-            Thing::Shelf(id) => shelves(id),
-            Thing::Window(h) => self.windows().find(|(_, w)| w.hwnd == *h).and_then(|(i, _)| shelves(i.spec.shelf.as_ref()?)),
+            Thing::Shelf(id) => shelf(id),
+            Thing::Window(h) => self.windows().find(|(_, w)| w.hwnd == *h).and_then(|(i, _)| shelf(i.spec.shelf.as_ref()?)),
             _ => None,
         }
+    }
+
+    /// The workspace shelf id of a tiled window, if any.
+    pub fn window_space(&self, hwnd: isize) -> Option<&Arc<str>> {
+        self.space_of(&Thing::Window(hwnd)).map(|s| &s.id)
     }
 
     /// The picture of a workspace, for that or a window on it.
@@ -165,8 +176,8 @@ impl World {
     }
 
     pub fn share_space(&self, a: isize, b: isize) -> bool {
-        let of = |h| self.space_of(&Thing::Window(h)).map(|s| &s.id);
-        of(a).is_some() && of(a) == of(b)
+        let space = self.window_space(a);
+        space.is_some() && space == self.window_space(b)
     }
 
     /// The topmost window of a workspace.

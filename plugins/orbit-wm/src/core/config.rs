@@ -43,9 +43,17 @@ const IGNORED: [&str; 8] = [
     "client.placeholder", "client.background", "focus_on_window_activation",
 ];
 
+const MAX_CONFIG_BYTES: usize = 256 * 1024;
+const MAX_LINE_BYTES: usize = 8 * 1024;
+const MAX_VARS: usize = 256;
+
 impl Config {
     pub fn parse(text: &str) -> Self {
         let mut c = Self::default();
+        if text.len() > MAX_CONFIG_BYTES {
+            c.problems.push((1, "config file is too large".into()));
+            return c;
+        }
         let mut vars: Vec<(String, String)> = vec![];
         let mut mode = MAIN_MODE.to_string();
         let mut skipping = 0; // braces deep in a block that is not for us
@@ -57,8 +65,15 @@ impl Config {
             if let Some(rest) = line.strip_prefix("set ") {
                 match rest.trim().split_once(char::is_whitespace) {
                     Some((name, value)) if name.starts_with('$') => {
-                        let value = fill(value.trim(), &vars);
+                        let Some(value) = fill(value.trim(), &vars) else {
+                            c.problems.push((n, "expanded value is too long".into()));
+                            continue;
+                        };
                         vars.retain(|v| v.0 != name);
+                        if vars.len() >= MAX_VARS {
+                            c.problems.push((n, "too many variables".into()));
+                            continue;
+                        }
                         vars.push((name.to_string(), value));
                         // $mod must not be found in $modifier
                         vars.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
@@ -67,7 +82,10 @@ impl Config {
                 }
                 continue;
             }
-            let line = fill(&line, &vars);
+            let Some(line) = fill(&line, &vars) else {
+                c.problems.push((n, "expanded line is too long".into()));
+                continue;
+            };
             if line == "}" {
                 mode = MAIN_MODE.into();
             } else if let Some(name) = line.strip_prefix("mode ").and_then(|l| l.strip_suffix('{')) {
@@ -199,8 +217,33 @@ fn joined(text: &str) -> Vec<(usize, String)> {
     out
 }
 
-fn fill(line: &str, vars: &[(String, String)]) -> String {
-    vars.iter().fold(line.to_string(), |l, (name, value)| l.replace(name.as_str(), value))
+/// Single-pass `$var` expansion with a hard length cap (prevents exponential "billion laughs" expansion).
+fn fill(line: &str, vars: &[(String, String)]) -> Option<String> {
+    if vars.is_empty() || !line.contains('$') {
+        return (line.len() <= MAX_LINE_BYTES).then(|| line.to_string());
+    }
+    let mut out = String::with_capacity(line.len().min(MAX_LINE_BYTES));
+    let mut rest = line;
+    while !rest.is_empty() {
+        let Some(pos) = rest.find('$') else {
+            if out.len() + rest.len() > MAX_LINE_BYTES { return None; }
+            out.push_str(rest);
+            break;
+        };
+        if out.len() + pos > MAX_LINE_BYTES { return None; }
+        out.push_str(&rest[..pos]);
+        rest = &rest[pos..];
+        if let Some((name, val)) = vars.iter().find(|(n, _)| rest.starts_with(n.as_str())) {
+            if out.len() + val.len() > MAX_LINE_BYTES { return None; }
+            out.push_str(val);
+            rest = &rest[name.len()..];
+        } else {
+            if out.len() + 1 > MAX_LINE_BYTES { return None; }
+            out.push('$');
+            rest = &rest[1..];
+        }
+    }
+    Some(out)
 }
 
 fn pixels(s: &str) -> Result<i32, String> {
@@ -282,5 +325,15 @@ mod tests {
         assert_eq!((c.look.title(Tone::Focused), c.look.title(Tone::Behind)), ((2, 3), (0x123456, 0xFFFFFF)));
         assert!(!c.look.titles && Look::default().titles);
         assert_eq!(Config::parse("client.focused red").problems.len(), 1);
+    }
+
+    #[test]
+    fn variable_expansion_is_bounded() {
+        let mut bomb = String::from("set $a 0123456789\n");
+        for _ in 0..16 {
+            bomb.push_str("set $a $a$a$a$a$a$a$a$a$a$a\n");
+        }
+        let c = Config::parse(&bomb);
+        assert!(!c.problems.is_empty());
     }
 }

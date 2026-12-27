@@ -22,7 +22,7 @@ pub fn all() -> Vec<Monitor> {
     let mut v: Vec<(bool, Monitor)> = found.into_iter().filter_map(|m| unsafe {
         let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
         let (mut dpi, mut same) = (96, 96);
-        GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        let dpi = if GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi, &mut same) >= 0 { dpi.max(96) } else { 96 };
         let r = |r: RECT| Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
         let known = GetMonitorInfoW(m, &mut i) != 0;
         let one = Monitor { id: m as isize, full: r(i.rcMonitor), work: r(i.rcWork), dpi: dpi as i32, shown: String::new() };

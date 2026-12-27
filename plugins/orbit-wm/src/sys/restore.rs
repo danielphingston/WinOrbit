@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command};
 
 use orbit_wm::core::tree::Win;
-use windows_sys::Win32::Foundation::{CloseHandle, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, RECT};
 use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -34,10 +34,13 @@ fn file() -> PathBuf {
     crate::folder().join("wm-windows.txt")
 }
 
-/// Nothing may be hidden unless this has worked.
+/// Nothing may be hidden unless this has worked. Atomic replace so a crash mid-write never leaves an empty restore file.
 pub fn write(kept: &Kept) -> bool {
+    let dst = file();
+    let tmp = dst.with_extension("txt.tmp");
     let line = |(w, b): (&Win, &Before)| format!("{w} {} {} {} {} {} {} {}\n", b.pid, b.show, b.normal[0], b.normal[1], b.normal[2], b.normal[3], b.style);
-    std::fs::write(file(), kept.iter().map(line).collect::<String>()).is_ok()
+    let data: String = kept.iter().map(line).collect();
+    std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, &dst)).is_ok()
 }
 
 fn read() -> Kept {
@@ -92,7 +95,9 @@ pub fn guard(of: u32) {
         if !p.is_null() {
             WaitForSingleObject(p, INFINITE);
             CloseHandle(p);
-        }
+        } else if GetLastError() != ERROR_INVALID_PARAMETER {
+            return;
+        } // or it has ended already, and its windows wait
     }
     if file().is_file() {
         from_file(&mut Cloak::new());

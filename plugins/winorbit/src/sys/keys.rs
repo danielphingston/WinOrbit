@@ -10,13 +10,17 @@
 use std::path::PathBuf;
 use std::{env, fs};
 
-use windows::core::{w, PCWSTR};
+use windows::core::{w, BSTR, PCWSTR, PWSTR, VARIANT};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::Threading::{CreateMutexW, GetExitCodeProcess, WaitForSingleObject, INFINITE};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN};
+use windows::Win32::System::Threading::{
+    CreateMutexW, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, INFINITE,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::shell::hidden;
 use super::hook::{self, Wanted};
 use super::wide;
 
@@ -42,8 +46,9 @@ pub fn installed() -> bool {
 
 /// Starts the listener if it is installed. Blocking.
 pub fn start() -> Result<(), String> {
-    let out = hidden("schtasks").args(["/run", "/tn", TASK]).output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err("The key listener could not start. Turn admin windows off and on again".into()) }
+    unsafe { task_root()?.GetTask(&BSTR::from(TASK)).and_then(|t| t.Run(&VARIANT::default())) }
+        .map(|_| ())
+        .map_err(|_| "The key listener could not start. Turn admin windows off and on again".into())
 }
 
 /// Installs or removes the listener after asking for administrator rights. Blocking.
@@ -85,14 +90,25 @@ fn listener() -> PathBuf {
     folder().join("winorbit-keys.exe")
 }
 
-fn schtasks(args: &[&str]) -> Result<(), String> {
-    let out = hidden("schtasks").args(args).output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+fn task_root() -> Result<ITaskFolder, String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+        let v = VARIANT::default();
+        s.Connect(&v, &v, &v, &v).map_err(|e| e.to_string())?;
+        s.GetFolder(&BSTR::from("\\")).map_err(|e| e.to_string())
+    }
+}
+
+fn task_stop() {
+    if let Ok(root) = task_root() {
+        let _ = unsafe { root.GetTask(&BSTR::from(TASK)).and_then(|t| t.Stop(0)) };
+    }
 }
 
 /// Runs elevated, for `user` (a name or a SID).
 pub fn install(user: &str) -> Result<(), String> {
-    let _ = schtasks(&["/end", "/tn", TASK]);
+    task_stop();
     let dir = folder();
     let exe = listener();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -103,11 +119,13 @@ pub fn install(user: &str) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_secs(1));
         copy()
     })?;
-    let xml = dir.join("task.xml");
-    let utf16: Vec<u8> = [0xFEFF].into_iter().chain(task(user, &exe.to_string_lossy()).encode_utf16()).flat_map(u16::to_le_bytes).collect();
-    fs::write(&xml, utf16).map_err(|e| e.to_string())?;
-    let made = schtasks(&["/create", "/f", "/tn", TASK, "/xml", &xml.to_string_lossy()]);
-    let _ = fs::remove_file(&xml);
+    let xml = task(user, &exe.to_string_lossy());
+    let v = VARIANT::default();
+    let made = task_root().and_then(|root| {
+        unsafe { root.RegisterTask(&BSTR::from(TASK), &BSTR::from(xml), TASK_CREATE_OR_UPDATE.0, &v, &v, TASK_LOGON_INTERACTIVE_TOKEN, &v) }
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    });
     if made.is_err() {
         let _ = fs::remove_file(&exe);
     }
@@ -115,11 +133,14 @@ pub fn install(user: &str) -> Result<(), String> {
 }
 
 pub fn remove() -> Result<(), String> {
-    let _ = schtasks(&["/end", "/tn", TASK]);
+    task_stop();
     // The task may be gone already. What counts is that it does not stay.
-    if let Err(e) = schtasks(&["/delete", "/f", "/tn", TASK]) {
-        if schtasks(&["/query", "/tn", TASK]).is_ok() {
-            return Err(e);
+    if let Ok(root) = task_root() {
+        let name = BSTR::from(TASK);
+        if let Err(e) = unsafe { root.DeleteTask(&name, 0) } {
+            if unsafe { root.GetTask(&name) }.is_ok() {
+                return Err(e.to_string());
+            }
         }
     }
     let exe = listener();
@@ -184,22 +205,48 @@ fn ask(what: usize, win: HWND) -> bool {
     }
 }
 
+/// Any program can ask, also for windows it could not touch itself. So a window is closed only from the map, and brought to the
+/// front only while the map is seen. The map itself always: it asks when an administrator window has not let it come forward.
+fn allowed(what: usize, is_map: bool, seen: bool, front: bool) -> bool {
+    match what {
+        BRING => is_map || seen,
+        CLOSE => front,
+        _ => false,
+    }
+}
+
+/// Whether the window is that of our own `winorbit.exe`, not one that only has the same class.
+unsafe fn is_our_map(map: HWND) -> bool {
+    let Ok(expected) = env::current_exe().map(|p| p.with_file_name("winorbit.exe")) else { return false };
+    if !expected.is_file() {
+        return true; // it runs from another folder than the listener was installed to, and nobody knows which
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(map, Some(&mut pid));
+    let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+    let mut buf = [0u16; 1024];
+    let mut n = buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+    let _ = CloseHandle(p);
+    ok && String::from_utf16_lossy(&buf[..n as usize]).eq_ignore_ascii_case(&expected.to_string_lossy())
+}
+
 /// The window that takes [`WM_DO`].
 unsafe fn desk() -> Result<HWND, String> {
     unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         if m == WM_DO {
             let win = HWND(l.0 as _);
-            // Any program can send this, so windows are closed only while the map is in use.
-            let map_in_front = || FindWindowW(crate::host::CLASS, None).is_ok_and(|map| map == GetForegroundWindow());
+            let map = FindWindowW(crate::host::CLASS, None).ok().filter(|m| !m.is_invalid() && is_our_map(*m));
+            let may = map.is_some_and(|m| allowed(w.0, m == win, IsWindowVisible(m).as_bool(), m == GetForegroundWindow()));
             match w.0 {
-                _ if !IsWindow(win).as_bool() => {}
+                _ if !may || !IsWindow(win).as_bool() => {}
                 BRING => {
                     if IsIconic(win).as_bool() {
                         let _ = ShowWindowAsync(win, SW_RESTORE);
                     }
                     super::windows::take(win, true);
                 }
-                CLOSE if map_in_front() => {
+                CLOSE => {
                     let _ = PostMessageW(win, WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
                 _ => {}
@@ -252,6 +299,14 @@ pub fn listen(class: PCWSTR) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_map_can_come_over_an_administrator_window() {
+        use super::{allowed, BRING, CLOSE};
+        assert!(allowed(BRING, true, false, false) && allowed(BRING, false, true, false));
+        assert!(!allowed(BRING, false, false, false) && !allowed(CLOSE, false, true, false) && allowed(CLOSE, false, true, true));
+        assert!(!allowed(7, true, true, true));
+    }
+
     #[test]
     fn task_escapes_its_values() {
         let t = super::task(r"PC\a&b", r"C:\x\<y>.exe");

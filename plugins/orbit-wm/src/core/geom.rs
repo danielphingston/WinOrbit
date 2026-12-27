@@ -76,9 +76,11 @@ impl Rect {
         self.y + self.h
     }
 
-    /// Smaller by `by` on every side, but never gone. A negative `by` makes it larger.
+    /// Smaller by `by` on every side, but never gone or pushed past its centre. A negative `by` makes it larger.
     pub fn inset(&self, by: i32) -> Self {
-        Self::new(self.x + by, self.y + by, (self.w - 2 * by).max(1), (self.h - 2 * by).max(1))
+        let dx = if by > 0 { by.min((self.w - 1).max(0) / 2) } else { by };
+        let dy = if by > 0 { by.min((self.h - 1).max(0) / 2) } else { by };
+        Self::new(self.x.saturating_add(dx), self.y.saturating_add(dy), (self.w.saturating_sub(2 * dx)).max(1), (self.h.saturating_sub(2 * dy)).max(1))
     }
 
     /// Nothing of `r` is outside of this.

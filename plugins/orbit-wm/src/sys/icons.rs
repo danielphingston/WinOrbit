@@ -55,10 +55,13 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
             WM_LBUTTONDOWN => {
                 if let Some(t) = shown(w) {
                     let at = (t.rect.x + (l & 0xFFFF) as i16 as i32, t.rect.y + (l >> 16 & 0xFFFF) as i16 as i32);
-                    // beside the icons it is the nearest one
-                    let far = |r: &Rect| (r.middle().0 - at.0).pow(2) + (r.middle().1 - at.1).pow(2);
+                    // beside the icons it is the nearest one (i64 avoids i32 square overflow)
+                    let far = |r: &Rect| (r.middle().0 as i64 - at.0 as i64).pow(2) + (r.middle().1 as i64 - at.1 as i64).pow(2);
                     if let Some(&(win, _)) = t.wins.iter().min_by_key(|i| far(&i.1)) {
-                        PostMessageW(FindWindowW(wide(crate::CLASS).as_ptr(), null()), WM_TAB, win as WPARAM, 0);
+                        let main = FindWindowW(wide(crate::CLASS).as_ptr(), null());
+                        if !main.is_null() {
+                            PostMessageW(main, WM_TAB, win as WPARAM, 0);
+                        }
                     }
                 }
                 0
@@ -69,29 +72,40 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
 }
 
 unsafe fn paint(to: HDC, t: &IconTile) {
+    let r = t.rect;
+    if r.w <= 0 || r.h <= 0 {
+        return;
+    }
     unsafe {
-        let r = t.rect;
         // drawn aside and shown at once, or it would flicker
         let dc = CreateCompatibleDC(to);
-        let page = CreateCompatibleBitmap(to, r.w, r.h);
-        let old = SelectObject(dc, page as _);
-        let edge = t.border.0;
-        fill(dc, &RECT { left: 0, top: 0, right: r.w, bottom: r.h }, t.border.1);
-        fill(dc, &RECT { left: edge, top: edge, right: r.w - edge, bottom: r.h - edge }, BACK);
-        for (win, at) in &t.wins {
-            DrawIconEx(dc, at.x - r.x, at.y - r.y, icon(*win, at.w), at.w, at.h, 0, null_mut(), DI_NORMAL);
+        if dc.is_null() {
+            return;
         }
-        BitBlt(to, 0, 0, r.w, r.h, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, old);
-        DeleteObject(page as _);
+        let page = CreateCompatibleBitmap(to, r.w, r.h);
+        if !page.is_null() {
+            let old = SelectObject(dc, page as _);
+            let edge = t.border.0;
+            fill(dc, &RECT { left: 0, top: 0, right: r.w, bottom: r.h }, t.border.1);
+            fill(dc, &RECT { left: edge, top: edge, right: r.w - edge, bottom: r.h - edge }, BACK);
+            for (win, at) in &t.wins {
+                let ic = ICONS.with(|all| all.try_borrow().ok().and_then(|m| m.get(win).copied())).unwrap_or(null_mut());
+                if !ic.is_null() {
+                    DrawIconEx(dc, at.x - r.x, at.y - r.y, ic, at.w, at.h, 0, null_mut(), DI_NORMAL);
+                }
+            }
+            BitBlt(to, 0, 0, r.w, r.h, dc, 0, 0, SRCCOPY);
+            SelectObject(dc, old);
+            DeleteObject(page as _);
+        }
         DeleteDC(dc);
     }
 }
 
-/// The icon of the window, or else that of its program.
-fn icon(win: Win, size: i32) -> HICON {
-    if let Some(i) = ICONS.with(|all| all.borrow().get(&win).copied()) {
-        return i;
+/// Resolves and caches the icon outside WM_PAINT so cross-process messages and disk I/O never run during painting.
+fn ensure_icon(win: Win, size: i32) {
+    if ICONS.with(|all| all.borrow().contains_key(&win)) {
+        return;
     }
     let mine = unsafe {
         let asked = |which: u32| {
@@ -104,19 +118,24 @@ fn icon(win: Win, size: i32) -> HICON {
         if theirs.is_null() {
             theirs = GetClassLongPtrW(h(win), GCLP_HICON) as HICON;
         }
-        match theirs.is_null() {
-            false => CopyIcon(theirs),
-            true => {
-                let (mut found, mut id) = (null_mut(), 0);
-                let mut file = [0u16; 260];
-                path(win).encode_utf16().take(259).enumerate().for_each(|(i, c)| file[i] = c);
+        let copied = if !theirs.is_null() { CopyIcon(theirs) } else { null_mut() };
+        if !copied.is_null() {
+            copied
+        } else {
+            let (mut found, mut id) = (null_mut(), 0);
+            let file = wide(&path(win));
+            if file.len() > 1 {
                 PrivateExtractIconsW(file.as_ptr(), 0, size, size, &mut found, &mut id, 1, 0);
-                if found.is_null() { CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION)) } else { found }
             }
+            if found.is_null() { CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION)) } else { found }
         }
     };
-    ICONS.with(|all| all.borrow_mut().insert(win, mine));
-    mine
+    if !mine.is_null() {
+        let prev = ICONS.with(|all| all.borrow_mut().insert(win, mine));
+        if let Some(old) = prev {
+            unsafe { DestroyIcon(old) };
+        }
+    }
 }
 
 impl IconTiles {
@@ -145,9 +164,11 @@ impl IconTiles {
             let name = wide(CLASS);
             let ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let w = CreateWindowExW(ex, name.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-            let on = 1i32;
-            DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
-            corners(w as Win, Some(self.round.unwrap_or(true)));
+            if !w.is_null() {
+                let on = 1i32;
+                DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
+                corners(w as Win, Some(self.round.unwrap_or(true)));
+            }
             w
         }
     }
@@ -156,9 +177,14 @@ impl IconTiles {
     /// like covers one of ours that should be seen.
     pub fn sync(&mut self, want: Vec<IconTile>, above: Win, buried: &dyn Fn(Win) -> bool) {
         while self.live.len() < want.len() {
-            self.live.push(self.create());
+            let w = self.create();
+            if w.is_null() {
+                break;
+            }
+            self.live.push(w);
         }
-        for &w in &self.live[want.len()..] {
+        let used = want.len().min(self.live.len());
+        for &w in &self.live[used..] {
             if SHOWN.with(|s| s.borrow_mut().remove(&(w as isize))).is_some() {
                 unsafe { ShowWindow(w, SW_HIDE) };
             }
@@ -170,6 +196,11 @@ impl IconTiles {
             }
             kept
         }));
+        for t in &want[..used] {
+            for &(win, at) in &t.wins {
+                ensure_icon(win, at.w);
+            }
+        }
         for (&w, t) in self.live.iter().zip(want) {
             let before = SHOWN.with(|all| all.borrow_mut().insert(w as isize, t.clone()));
             let r = t.rect;
@@ -182,5 +213,19 @@ impl IconTiles {
                 }
             }
         }
+    }
+}
+
+impl Drop for IconTiles {
+    fn drop(&mut self) {
+        for w in self.live.drain(..) {
+            SHOWN.with(|s| s.borrow_mut().remove(&(w as isize)));
+            unsafe { DestroyWindow(w) };
+        }
+        ICONS.with(|all| {
+            for (_, ic) in all.borrow_mut().drain() {
+                unsafe { DestroyIcon(ic) };
+            }
+        });
     }
 }

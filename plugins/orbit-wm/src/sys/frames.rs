@@ -85,10 +85,12 @@ impl Frames {
         unsafe {
             let name = wide(CLASS);
             let w = CreateWindowExW(ex, name.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-            SetLayeredWindowAttributes(w, HOLE, 255, LWA_ALPHA | LWA_COLORKEY);
-            let on = 1i32;
-            DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
-            corners(w as Win, Some(self.round.unwrap_or(true)));
+            if !w.is_null() {
+                SetLayeredWindowAttributes(w, HOLE, 255, LWA_ALPHA | LWA_COLORKEY);
+                let on = 1i32;
+                DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
+                corners(w as Win, Some(self.round.unwrap_or(true)));
+            }
             w
         }
     }
@@ -118,6 +120,9 @@ impl Frames {
         for f in want {
             if !self.live.contains_key(&f.win) {
                 let w = self.create();
+                if w.is_null() {
+                    continue;
+                }
                 self.live.insert(f.win, (w, None));
             }
             let Some((w, shown)) = self.live.get_mut(&f.win) else { continue };
@@ -135,6 +140,14 @@ impl Frames {
                 }
             }
             *shown = Some(*f);
+        }
+    }
+}
+
+impl Drop for Frames {
+    fn drop(&mut self) {
+        for (_, (w, _)) in self.live.drain() {
+            unsafe { DestroyWindow(w) };
         }
     }
 }

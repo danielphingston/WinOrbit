@@ -41,7 +41,12 @@ thread_local! {
 }
 
 unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
-    let tell = |what: usize| unsafe { PostMessageW(FindWindowW(wide(crate::CLASS).as_ptr(), null()), WM_SPACE, what, 0) };
+    let tell = |what: usize| unsafe {
+        let main = FindWindowW(wide(crate::CLASS).as_ptr(), null());
+        if !main.is_null() {
+            PostMessageW(main, WM_SPACE, what, 0);
+        }
+    };
     match m {
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
@@ -50,7 +55,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 tell(i);
             }
         }
-        WM_MOUSEWHEEL => _ = tell(if (wp >> 16) as i16 > 0 { PREV } else { NEXT }),
+        WM_MOUSEWHEEL => tell(if (wp >> 16) as i16 > 0 { PREV } else { NEXT }),
         _ => return unsafe { DefWindowProcW(w, m, wp, l) },
     }
     0
@@ -92,7 +97,17 @@ impl Dock {
     pub fn sync(&mut self, buttons: Vec<Button>, look: &Look) {
         let place = look.dock.zip(find()).filter(|_| !buttons.is_empty());
         let Some(((side, away), (dock, r))) = place else { return self.hide() };
-        let window = *self.window.get_or_insert_with(create);
+        let window = match self.window {
+            Some(w) => w,
+            None => {
+                let w = create();
+                if w.is_null() {
+                    return;
+                }
+                self.window = Some(w);
+                w
+            }
+        };
         let now = (buttons, r, look.clone());
         unsafe {
             if self.drawn.as_ref() != Some(&now) {
@@ -118,6 +133,14 @@ impl Dock {
     pub fn hide(&mut self) {
         if let Some(w) = self.window.filter(|_| self.drawn.take().is_some()) {
             unsafe { ShowWindow(w, SW_HIDE) };
+        }
+    }
+}
+
+impl Drop for Dock {
+    fn drop(&mut self) {
+        if let Some(w) = self.window.take() {
+            unsafe { DestroyWindow(w) };
         }
     }
 }
@@ -159,8 +182,13 @@ unsafe fn draw(window: HWND, dock: HWND, buttons: &[Button], r: Rect, look: &Loo
             ..zeroed()
         };
         let mut bits = null_mut();
-        let page = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if !page.is_null() && !bits.is_null() {
+        let len = usize::try_from(w).ok().and_then(|w| usize::try_from(r.h).ok()?.checked_mul(w));
+        let page = if len.is_some_and(|n| n > 0) {
+            CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0)
+        } else {
+            null_mut()
+        };
+        if let (Some(len), true) = (len, !page.is_null() && !bits.is_null()) {
             let old_page = SelectObject(dc, page as _);
             SetBkMode(dc, TRANSPARENT as i32);
             SetTextColor(dc, 0xFFFFFF);
@@ -170,15 +198,28 @@ unsafe fn draw(window: HWND, dock: HWND, buttons: &[Button], r: Rect, look: &Loo
             }
             GdiFlush();
             // so far white on black: how much of each pixel is text
-            let all = std::slice::from_raw_parts_mut(bits as *mut u32, (w * r.h) as usize);
-            for (i, p) in all.iter_mut().enumerate() {
-                let (x, y) = (i as i32 % w, i as i32 / w);
-                let on = buttons.iter().zip(&ends).find(|(_, e)| (e.0..e.1).contains(&x));
-                *p = on.map_or(0, |(b, &e)| {
-                    let (back, ink) = look.title(b.tone);
-                    let solid = if b.tone == Tone::Behind { 0.6 } else { 1.0 };
-                    pixel(back, ink, solid, (*p >> 8 & 0xFF) as f32 / 255.0, cover(x, y, e, (top, bottom), px(4) as f32))
-                });
+            let all = std::slice::from_raw_parts_mut(bits as *mut u32, len);
+            let radius = px(4) as f32;
+            let stride = w as usize;
+            // Walk per-button columns instead of scanning all buttons per pixel; zero the gaps cleanly.
+            for (b, &e) in buttons.iter().zip(&ends) {
+                let (back, ink) = look.title(b.tone);
+                let solid = if b.tone == Tone::Behind { 0.6 } else { 1.0 };
+                for y in 0..r.h {
+                    let row = (y as usize) * stride;
+                    for x in e.0.max(0)..e.1.min(w) {
+                        let p = &mut all[row + x as usize];
+                        *p = pixel(back, ink, solid, (*p >> 8 & 0xFF) as f32 / 255.0, cover(x, y, e, (top, bottom), radius));
+                    }
+                }
+            }
+            for e in ends.windows(2) {
+                for y in 0..r.h {
+                    let row = (y as usize) * stride;
+                    for x in e[0].1.max(0)..e[1].0.min(w) {
+                        all[row + x as usize] = 0;
+                    }
+                }
             }
             let left = r.x + match side {
                 DockSide::Left => px(away),

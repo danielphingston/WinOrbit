@@ -1,7 +1,10 @@
 //! What we note on the windows of others, for WinOrbit's map and WinRust's bar.
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
 use orbit_wm::core::geom::Rect;
 use orbit_wm::core::tree::Win;
-use windows_sys::Win32::System::DataExchange::GlobalAddAtomW;
+use windows_sys::Win32::System::DataExchange::{GlobalAddAtomW, GlobalDeleteAtom};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::wide;
@@ -9,6 +12,10 @@ use super::windows::h;
 
 /// On every window we manage: the number of its workspace. WinOrbit and WinRust's bar look for it.
 pub const SPACE_PROP: &str = "OrbitWmSpace";
+
+/// Workspace names we registered in the session Global Atom Table (capped so IPC/configs cannot exhaust it).
+const MAX_ATOMS: usize = 64;
+static ATOMS: LazyLock<Mutex<HashMap<String, u16>>> = LazyLock::new(Default::default);
 
 /// Notes the workspace on the window; None takes the note off.
 pub fn mark(w: Win, space: Option<&str>) {
@@ -43,9 +50,31 @@ fn packed(r: &Rect, on: bool) -> u64 {
 
 /// WinOrbit's map reads this: the number of the workspace, or an atom (0xC000 and up) with its name.
 fn space_value(space: &str) -> usize {
-    let number = space.parse().ok().filter(|n| (1..1000).contains(n));
-    // no atom is left, or the name is too long for one: any value that is not 0 still says that the window is ours
-    number.unwrap_or_else(|| (unsafe { GlobalAddAtomW(wide(space).as_ptr()) } as usize).max(1000))
+    if let Some(number) = space.parse().ok().filter(|n| (1..1000).contains(n)) {
+        return number;
+    }
+    let mut map = ATOMS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&atom) = map.get(space) {
+        return (atom as usize).max(1000);
+    }
+    if map.len() >= MAX_ATOMS {
+        return 1000;
+    }
+    let atom = unsafe { GlobalAddAtomW(wide(space).as_ptr()) };
+    if atom >= 0xC000 {
+        map.insert(space.to_string(), atom);
+        atom as usize
+    } else {
+        1000
+    }
+}
+
+/// Releases every global atom we registered, so none stay behind in the session table after exit.
+pub fn cleanup() {
+    let mut map = ATOMS.lock().unwrap_or_else(|e| e.into_inner());
+    for (_, atom) in map.drain() {
+        unsafe { GlobalDeleteAtom(atom) };
+    }
 }
 
 pub fn marked(w: Win) -> bool {

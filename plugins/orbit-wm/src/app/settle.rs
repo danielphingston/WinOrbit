@@ -54,8 +54,11 @@ impl App {
         } else if news {
             self.apply(false);
         }
-        if wait {
+        if wait && self.settle_waits < 10 {
+            self.settle_waits += 1;
             unsafe { SetTimer(self.window, SETTLE, 150, None) };
+        } else {
+            self.settle_waits = 0;
         }
         self.fit_borders();
     }
@@ -68,14 +71,14 @@ impl App {
     }
 
     /// Looks whether a tile has left its place since. Each new place is dealt with once, so that nobody is fought for ever.
-    pub(super) fn drifted(&mut self) {
-        let plan = self.model.plan();
-        let tiles = self.tiles(&plan);
+    pub(super) fn drifted_with(&mut self, plan: &Plan) {
+        let tiles = self.tiles(plan);
         let off = |(p, now): &&(Placed, Rect)| !there(now, &p.rect) || !fills(now, &p.rect);
         if tiles.iter().filter(off).any(|(p, now)| self.seen.get(&p.win) != Some(now)) {
             self.retries = 2;
+            self.settle_waits = 0;
             self.settle();
-        } else if !self.odd.is_empty() {
+        } else if self.odd.iter().any(|w| tiles.iter().find(|t| t.0.win == *w).is_none_or(|(p, now)| there(now, &p.rect) && fills(now, &p.rect))) {
             self.fit_borders();
         }
     }

@@ -94,7 +94,10 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
 
 fn pick(f: Option<&Face>) {
     if let Some(f) = f {
-        unsafe { PostMessageW(FindWindowW(wide(crate::CLASS).as_ptr(), null()), WM_TAB, f.win as WPARAM, 0) };
+        let main = unsafe { FindWindowW(wide(crate::CLASS).as_ptr(), null()) };
+        if !main.is_null() {
+            unsafe { PostMessageW(main, WM_TAB, f.win as WPARAM, 0) };
+        }
     }
 }
 
@@ -171,9 +174,11 @@ impl Strips {
             let name = wide(CLASS);
             let ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let w = CreateWindowExW(ex, name.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-            let on = 1i32;
-            DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
-            corners(w as Win, Some(self.round.unwrap_or(true)));
+            if !w.is_null() {
+                let on = 1i32;
+                DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const i32 as _, 4);
+                corners(w as Win, Some(self.round.unwrap_or(true)));
+            }
             w
         }
     }
@@ -181,9 +186,14 @@ impl Strips {
     /// Shows exactly these. `behind` is what a strip has to be right behind of, given the window of its tab in front.
     pub fn sync(&mut self, want: Vec<Strip>, behind: &dyn Fn(Win) -> Win) {
         while self.live.len() < want.len() {
-            self.live.push(self.create());
+            let w = self.create();
+            if w.is_null() {
+                break;
+            }
+            self.live.push(w);
         }
-        for &w in &self.live[want.len()..] {
+        let used = want.len().min(self.live.len());
+        for &w in &self.live[used..] {
             if SHOWN.with(|s| s.borrow_mut().remove(&(w as isize))).is_some() {
                 unsafe { ShowWindow(w, SW_HIDE) };
             }
@@ -201,6 +211,15 @@ impl Strips {
                     InvalidateRect(w, null(), 0);
                 }
             }
+        }
+    }
+}
+
+impl Drop for Strips {
+    fn drop(&mut self) {
+        for w in self.live.drain(..) {
+            SHOWN.with(|s| s.borrow_mut().remove(&(w as isize)));
+            unsafe { DestroyWindow(w) };
         }
     }
 }

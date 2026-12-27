@@ -114,6 +114,8 @@ impl App {
         new.retain(|n| n.1 != Sort::No);
         new.reverse(); // from the back, so that the one in front comes last and has the focus
         let mut tiles = 0;
+        // Prune dead / recycled-PID entries before adopting new windows so recycled HWNDs keep their fresh `Before`.
+        self.kept.retain(|&w, b| windows::exists(w) && windows::pid(w) == b.pid);
         for &(w, sort) in &new {
             // many at once: halves of halves, instead of one row of slivers
             if first && sort == Sort::Tile && self.model.split == Split::No {
@@ -124,7 +126,6 @@ impl App {
             }
             self.adopt(w, sort);
         }
-        self.kept.retain(|&w, b| windows::exists(w) && windows::pid(w) == b.pid);
         if !new.is_empty() && !restore::write(&self.kept) {
             crate::log("the places of the windows could not be saved: tiling is off");
             return self.pause();
@@ -164,6 +165,8 @@ impl App {
         self.seen.remove(&w);
         self.marks.remove(&w);
         self.labels.remove(&w);
+        self.odd.remove(&w);
+        self.uncloak_tries.remove(&w);
         self.pushed.remove(&w);
         let bare = self.bare.remove(&w);
         if self.held.is_some_and(|h| h.0 == w) {
@@ -187,16 +190,24 @@ impl App {
             return;
         }
         self.spaces_on_dock(); // it may have started, moved or come forward
-        if self.hidden.iter().any(|&w| self.model.visible(w)) {
-            // Windows did not bring it back at the first try
+        let plan = self.model.plan();
+        // Windows did not bring these back at the first try: again each time, and later on now and then, for as long as it takes
+        let mut again = false;
+        for p in plan.show.iter().filter(|p| self.hidden.contains(&p.win)) {
+            let tries = self.uncloak_tries.entry(p.win).or_insert(0);
+            *tries += 1;
+            again |= *tries <= 6 || tries.is_multiple_of(10);
+        }
+        if again {
             return self.apply(self.model.knows(focus::front()) || focus::nobody());
         }
-        self.drifted();
+        self.drifted_with(&plan);
         if self.strips.any() {
-            self.titles(&self.model.plan());
+            self.titles(&plan);
         }
         let w = focus::front();
-        if !self.model.visible(w) {
+        let shown_front = plan.show.iter().any(|p| p.win == w);
+        if !shown_front {
             if self.hidden.contains(&w) && self.model.focused_window().is_none() {
                 return focus::give(None); // what is typed must not go to a window that nobody sees
             }

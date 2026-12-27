@@ -73,8 +73,9 @@ impl Model {
         // each round goes deeper, down to a single window at most
         loop {
             let Some(s) = self.spaces.get(name).filter(|s| !s.lifted) else { return };
-            let icons = self.icons_of(s);
-            let near = self.layout(s).wins.last().map(|w| w.0);
+            let layout = self.layout(s);
+            let icons = layout.icons.iter().map(|i| i.id).find(|&id| s.tree.leads_into(id));
+            let near = layout.wins.last().map(|w| w.0);
             let Some(s) = self.spaces.get_mut(name) else { return };
             let Some(id) = icons else { return s.parked = false };
             if how == Seek::Park || s.parked {

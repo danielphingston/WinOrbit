@@ -1,0 +1,538 @@
+"""The whole of orbit-wm on a real desktop: key press -> hook -> command -> layout -> windows on the screen.
+
+  python -X utf8 plugins/orbit-wm/tests/live.py              everything, about four minutes
+  python -X utf8 plugins/orbit-wm/tests/live.py keys zoom    only these parts
+
+It opens windows of its own on workspace 8 and presses real keys, so hands off meanwhile. The orbit-wm that runs is ended
+first and started again at the end. The one under test (target/release, or --exe) has a folder of its own for its files.
+What needs no desktop is in pipeline.rs next to this."""
+import ctypes as C, os, subprocess as sp, sys, tempfile, time
+from ctypes import wintypes as W
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+EXE = os.path.join(ROOT, 'target', 'release', 'orbit-wm.exe')
+u, k32, dwm, P = C.WinDLL('user32', use_last_error=True), C.windll.kernel32, C.windll.dwmapi, C.c_void_p
+u.SetProcessDpiAwarenessContext(P(-4))
+for f in (u.FindWindowW, u.GetPropW, u.GetForegroundWindow, u.SendMessageW, k32.OpenProcess):
+    f.restype = P
+EACH = C.WINFUNCTYPE(C.c_int, P, P)
+
+# ---------- windows
+
+forms, home = [], tempfile.mkdtemp(prefix='orbit-wm-test-')
+LOG = os.path.join(home, 'WinOrbit', 'wm.log')
+
+
+def top(kind):
+    """The visible windows of a class, front to back."""
+    out = []
+
+    def each(h, _):
+        name = C.create_unicode_buffer(99)
+        u.GetClassNameW(P(h), name, 99)
+        if name.value == kind and u.IsWindowVisible(P(h)):
+            out.append(h)
+        return 1
+    u.EnumWindows(EACH(each), 0)
+    return out
+
+
+def find(n): return u.FindWindowW(None, 'live ' + n)
+def manager(): return u.FindWindowW('OrbitWm', None)
+
+
+def frame(h):
+    r = W.RECT()
+    dwm.DwmGetWindowAttribute(P(h), 9, C.byref(r), 16)
+    return r.left, r.top, r.right, r.bottom
+
+
+def cloaked(h):
+    c = C.c_uint()
+    dwm.DwmGetWindowAttribute(P(h), 14, C.byref(c), 4)
+    return c.value != 0
+
+
+def R(n): return frame(find(n))
+def X(n): return R(n)[0]
+def Y(n): return R(n)[1]
+def wide(n): return R(n)[2] - R(n)[0]
+def high(n): return R(n)[3] - R(n)[1]
+def on(n): return bool(find(n)) and not cloaked(find(n))
+def vis(): return ''.join(n for n in 'ABCDE' if on(n))
+def space(n): return u.GetPropW(P(find(n)), 'OrbitWmSpace')
+def front(): return next((n for n in 'ABCDE' if find(n) and find(n) == u.GetForegroundWindow()), None)
+def strips(): return top('OrbitWmTabs')
+def icons(): return [frame(h) for h in top('OrbitWmIcons')]
+def stage(): return bool(top('OrbitWmFlight'))
+
+
+def soon(cond, t=3.0):
+    """Waits for it, as programs take their time."""
+    end = time.time() + t
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(.03)
+    return bool(cond())
+
+
+COLOURS = dict(A='DarkSlateBlue', B='SeaGreen', C='Sienna', D='Teal', E='Olive')
+
+
+def form(n, extra=''):
+    ps = (f"Add-Type -A System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.Text='live {n}'; "
+          f"$f.BackColor='{COLOURS[n]}'; {extra}; [void]$f.ShowDialog()")
+    forms.append(sp.Popen(['powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps]))
+    soon(lambda: find(n), 10)
+    time.sleep(.7)
+
+
+def later(ms, js): return f"$t=New-Object Windows.Forms.Timer; $t.Interval={ms}; $t.Add_Tick({{$t.Stop(); {js}}}); $t.Start()"
+
+
+def close(*names):
+    for n in names:
+        u.PostMessageW(P(find(n)), 0x10, 0, 0)
+    time.sleep(.8)
+
+
+# ---------- keys and mouse
+
+KEYS = dict(Win=0x5B, Shift=0x10, Ctrl=0x11, Alt=0x12, Left=0x25, Up=0x26, Right=0x27, Down=0x28, Enter=0x0D, Esc=0x1B, Space=0x20, F5=0x74)
+KEYS.update({'\\': 0xDC, "'": 0xDE})
+EXTENDED = {0x25, 0x26, 0x27, 0x28, 0x5B}
+
+
+def vk(n): return KEYS.get(n) or ord(n)
+def key(x, up=False): u.keybd_event(x, u.MapVirtualKeyW(x, 0), (2 if up else 0) | (1 if x in EXTENDED else 0), 0)
+
+
+def press(combo, hold=.015):
+    keys = [vk(n) for n in combo.split('+')]
+    try:
+        for x in keys:
+            key(x)
+            time.sleep(hold)
+    finally:
+        for x in reversed(keys):
+            key(x, True)
+            time.sleep(hold * .7)
+
+
+def k(*combos, t=.4):
+    for c in combos:
+        press(c)
+        time.sleep(t)
+
+
+def at(x, y): u.SetCursorPos(int(x), int(y))
+def mouse(what, by=0): u.mouse_event(what, 0, 0, by, 0)
+
+
+def wheel(by, x, y):
+    at(x, y)
+    key(vk('Win'))
+    time.sleep(.05)
+    mouse(0x800, by)
+    time.sleep(.05)
+    key(vk('Win'), True)
+    time.sleep(.45)
+
+
+# ---------- the program
+
+def config(rows):
+    """The default one; `rows`: tiles stand in a row as in i3, which is easier to count on."""
+    text = open(os.path.join(ROOT, 'plugins', 'orbit-wm', 'orbitwm.conf'), encoding='utf8').read()
+    assert 'auto_split yes' in text
+    os.makedirs(os.path.join(home, 'WinOrbit'), exist_ok=True)
+    with open(os.path.join(home, 'WinOrbit', 'orbitwm.conf'), 'w', encoding='utf8') as f:
+        f.write(text.replace('auto_split yes', 'auto_split no') if rows else text)
+
+
+def start(wait=True):
+    p = sp.Popen([EXE], env={**os.environ, 'APPDATA': home})
+    if wait:
+        soon(manager, 5)
+        time.sleep(1)
+    return p
+
+
+def tell(*words): return sp.run([EXE, *words], capture_output=True, text=True, env={**os.environ, 'APPDATA': home})
+def msg(line): return tell('--msg', line)
+
+
+failed, count = [], 0
+
+
+def ok(what, cond, info=''):
+    global count
+    count += 1
+    if not cond:
+        failed.append(what)
+        print('  FAIL', what, info, '| front', front(), {n: (on(n), R(n)) for n in 'ABCDE' if find(n)})
+
+
+# ---------- what is tested
+
+def keys():
+    """Every kind of shortcut."""
+    for n in 'ABC':
+        form(n)
+    ok('three side by side', X('A') < X('B') < X('C') and front() == 'C')
+    k('Win+Left')
+    ok('focus left', front() == 'B')
+    k('Win+Right')
+    ok('focus right', front() == 'C')
+    k('Win+Left', 'Win+Shift+Right')
+    ok('move right', X('B') > X('C'))
+    k('Win+Shift+Left')
+    ok('move left', X('B') < X('C'))
+    k('Win+Right', 'Win+B')
+    form('D')
+    ok('Win+B opens below', X('D') == X('C') and Y('D') > Y('C'))
+    k('Win+Up')
+    ok('focus up', front() == 'C')
+    k('Win+Down')
+    ok('focus down', front() == 'D')
+    k('Win+T')
+    ok('turned', Y('D') == Y('C') and X('D') > X('C'))
+    k('Win+T')
+    k('Win+W')
+    ok('tabs', on('D') and not on('C') and len(strips()) == 1)
+    k('Win+Left')
+    ok('arrows between tabs', front() == 'C' and on('C') and not on('D'))
+    k('Win+Shift+W')
+    ok('stacked', on('C') and not on('D') and len(strips()) == 1)
+    k('Win+Down', 'Win+T')
+    ok('tabs end', on('C') and on('D') and not strips())
+    if Y('C') == Y('D'):
+        k('Win+T')
+    k('Win+F')
+    ok('full screen', wide('D') >= u.GetSystemMetrics(0) - 2, R('D'))
+    k('Win+F', 'Win+Shift+Space')
+    x = X('D')
+    k('Win+Shift+Left')
+    ok('a floating window moves', X('D') < x, (x, X('D')))
+    k('Win+Ctrl+Space')
+    ok('focus to the tiles', front() in ('A', 'B', 'C'))
+    k('Win+Ctrl+Space', 'Win+Shift+Space', 'Win+Shift+\\')
+    ok('scratchpad hides', not on('D'))
+    k('Win+\\')
+    ok('scratchpad shows', on('D') and front() == 'D')
+    k('Win+Shift+Space', 'Win+Shift+M', 'A', 'Win+Left', "Win+'", 'A')
+    ok('to the mark', front() == 'D')
+    while front() != 'A' and X(front() or 'A') > X('A'):
+        k('Win+Left')
+    w = wide('A')
+    k('Win+Z', 'Right')
+    a = wide('A')
+    k('Left', 'Left')
+    b = wide('A')
+    k('Esc')
+    ok('resize mode', a > w > b, (w, a, b))
+    k('Win+7')
+    ok('another workspace hides them', vis() == '')
+    k('Win+8')
+    ok('and back', vis() == 'ABCD')
+    k('Win+Shift+7', 'Win+7')
+    ok('moved to workspace 7', vis() == 'A' and space('A') == 7, vis())
+    k('Win+Shift+8', 'Win+8')
+
+
+def titles():
+    """Title bars go and come back, and tiles stay in their places meanwhile."""
+    form('A')
+    form('B')
+    was, titled = [R(n) for n in 'AB'], lambda n: u.GetWindowLongW(P(find(n)), -16) & 0xC00000 == 0xC00000
+    near = lambda: all(abs(p - q) <= 4 for a, b in zip(was, (R(n) for n in 'AB')) for p, q in zip(a, b))
+    for i in range(3):
+        press('Win+Y')
+        ok('no title bars', soon(lambda: not titled('A') and not titled('B')))
+        ok('the same places without', soon(near, 1), (was, [R(n) for n in 'AB']))
+        press('Win+Y')
+        ok('title bars are back', soon(lambda: titled('A') and titled('B')))
+        ok('the same places with', soon(near, 1), (was, [R(n) for n in 'AB']))
+    u.ShowWindowAsync(P(find('B')), 3)
+    ok('maximised by the user is left alone', soon(lambda: u.IsZoomed(P(find('B')))) and (time.sleep(.8) or u.IsZoomed(P(find('B')))))
+    u.ShowWindowAsync(P(find('B')), 9)
+    ok('and tiled again after', soon(near), (was, [R(n) for n in 'AB']))
+
+
+def sizes():
+    """Programs that want another size, hang, or move by themselves."""
+    fit = lambda a, b: abs(R(a)[2] + 14 - R(b)[0]) <= 8  # b begins where a ends, plus gap and borders
+    form('A')
+    form('B', later(1500, '$f.MinimumSize=New-Object Drawing.Size 1700,300'))
+    ok('one needs more room later', soon(lambda: wide('B') >= 1680 and fit('A', 'B'), 5), (R('A'), R('B')))
+    close('B')
+    ok('closed: the other fills up', wide('A') > 2000)
+    form('B', later(1500, 'Start-Sleep -Milliseconds 2500'))
+    time.sleep(.9)
+    form('C')
+    even = lambda: abs(wide('A') - wide('B')) < 12 and abs(wide('B') - wide('C')) < 12 and fit('A', 'B') and fit('B', 'C')
+    ok('one that hangs for a while', soon(even, 7), [R(n) for n in 'ABC'])
+    r = R('B')
+    u.SetWindowPos(P(find('B')), None, r[0] + 150, r[1] + 90, 900, 600, 0x14)
+    ok('moved by itself: goes back', soon(even, 3), (r, R('B')))
+    form('D', later(1000, "$s=$f.Bounds; $f.FormBorderStyle='None'; $f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; Start-Sleep 0; "
+         "$q=New-Object Windows.Forms.Timer; $q.Interval=2500; $q.Add_Tick({$q.Stop(); $f.FormBorderStyle='Sizable'; $f.Bounds=$s}.GetNewClosure()); $q.Start()"))
+    screen = u.GetSystemMetrics(0)
+    ok('full screen by itself is left alone', soon(lambda: wide('D') >= screen) and (time.sleep(1) or wide('D') >= screen), R('D'))
+    ok('and tiled again after', soon(lambda: wide('D') < screen / 2, 5), R('D'))
+
+
+def spiral():
+    """New windows split the tile with the focus along its longer side."""
+    for n in 'ABCDE':
+        form(n)
+    r = {n: R(n) for n in 'ABCDE'}
+    ok('B beside A', X('B') >= r['A'][2] - 1 and high('A') > 1.8 * high('B'), r)
+    ok('C below B', Y('C') >= r['B'][3] and X('C') == X('B'), r)
+    ok('D beside C', X('D') >= r['C'][2] and Y('D') == Y('C'), r)
+    ok('E below D', Y('E') >= r['D'][3] and X('E') == X('D'), r)
+    k('Win+Shift+Q', t=1)
+    ok('closing gives the room back', high('D') > r['D'][3] - r['D'][1] + 100)
+
+
+def crowd():
+    """Windows without room become icons that one can zoom into."""
+    for n in 'ABCDE':
+        form(n, '$f.MinimumSize=New-Object Drawing.Size 700,500')
+    time.sleep(1)
+    ok('a new one in a full corner is seen', front() == 'E' and on('E'), vis())
+    out = lambda: k('Win+Ctrl+Down', 'Win+Ctrl+Down', 'Win+Ctrl+Down')
+    out()
+    t = icons()
+    ok('zoomed out: icons', len(t) == 1 and front() is None and 'E' not in vis() and 'A' in vis(), (vis(), t))
+    b = [R(n) for n in vis()] + t
+    apart = lambda a, c: a[0] >= c[2] - 1 or c[0] >= a[2] - 1 or a[1] >= c[3] - 1 or c[1] >= a[3] - 1
+    ok('no overlap', all(apart(a, c) for i, a in enumerate(b) for c in b[:i]), b)
+    k('Win+Ctrl+Up')
+    ok('keys open them', on('E') and front() is not None, vis())
+    out()
+    t = icons()[0]
+    x, y = (t[0] + t[2]) // 2, (t[1] + t[3]) // 2
+    wheel(120, x, y)
+    ok('the wheel opens them', on('E') and front() is not None, vis())
+    out()
+    at(x + 15, y)
+    mouse(2)
+    mouse(4)
+    ok('a click opens them', soon(lambda: front() in ('D', 'E')))
+    k('Win+Shift+Q', t=1)
+    ok('closed: room again', len(vis()) == 4 and not icons(), (vis(), icons()))
+
+
+def zoom():
+    """The way into a group and back: seen each time, soon, and over in time."""
+    for n in 'ABCDE':
+        form(n, '$f.MinimumSize=New-Object Drawing.Size 700,500')
+    time.sleep(1)
+    out = lambda: k('Win+Ctrl+Down', 'Win+Ctrl+Down', 'Win+Ctrl+Down', t=.6)
+    out()
+    base = vis()
+
+    def flight(go):
+        t0, a, b = time.perf_counter(), None, None
+        go()
+        while time.perf_counter() - t0 < 1:
+            s, now = stage(), (time.perf_counter() - t0) * 1000
+            if s and a is None:
+                a = round(now)
+            if not s and a is not None:
+                b = round(now)
+                break
+            time.sleep(.001)
+        time.sleep(.3)
+        return a, b
+    by_key = [flight(lambda: press('Win+Ctrl+Up' if i % 2 == 0 else 'Win+Ctrl+Down', 0)) for i in range(6)]
+    out()
+    x, y = [(p + q) // 2 for p, q in zip(icons()[0][:2], icons()[0][2:])]
+    at(x, y)
+    by_wheel = []
+    for d in (120, -120) * 3:
+        key(vk('Win'))
+        time.sleep(.15)
+        by_wheel.append(flight(lambda: mouse(0x800, d)))
+        key(vk('Win'), True)
+        time.sleep(.3)
+    print('  zoom from/to ms: keys', by_key, 'wheel', by_wheel)
+    ok('flies each time', all(a and b and 120 < b - a < 420 for a, b in by_key + by_wheel))
+    ok('starts at once', all(a and a < 130 for a, _ in by_key + by_wheel) and sorted(a or 999 for a, _ in by_wheel)[3] <= SNAPPY, SNAPPY)
+    out()
+    for _ in range(6):
+        for c in ['Win+Ctrl+Up'] * 4 + ['Win+Ctrl+Down'] * 5:
+            press(c, 0)
+            time.sleep(.03)
+    time.sleep(1.6)
+    f = u.GetForegroundWindow()
+    ok('fast zooming ends where it should', vis() == base and not stage(), (base, vis()))
+    ok('no hidden window has the focus', not f or not cloaked(f))
+    ok('none between workspaces', flight(lambda: press('Win+9', 0)) == (None, None))
+    k('Win+8')
+
+
+SNAPPY = 60  # ms, the middle one of the wheel: 35 to 41 on a quiet PC, 50 on a busy one. 23 of them are the picture of the screen
+
+
+def start_menu():
+    """Letting go of Win after a shortcut must open nothing, however fast it was."""
+    form('A')
+    form('B')
+
+    def shell():
+        name = C.create_unicode_buffer(99)
+        u.GetClassNameW(P(u.GetForegroundWindow() or 0), name, 99)
+        return 'CoreWindow' in name.value or bool(top('WinOrbitMap'))
+    for hold in (.02, .004, 0):
+        opened = 0
+        for c in ['Win+Left', 'Win+Right'] * 6:
+            press(c, hold)
+            time.sleep(.35)
+            if shell():
+                opened += 1
+                k('Esc')
+        ok(f'nothing opens, keys {round(hold * 1000)} ms apart', opened == 0, f'{opened} of 12')
+    ok('and they worked', front() in ('A', 'B'))
+
+
+def outside():
+    """What other programs may ask for, and lines that make no sense."""
+    form('A')
+    form('B')
+    ok('a command', msg('focus left').returncode == 0 and soon(lambda: front() == 'A'))
+    r = msg('exec notepad.exe')
+    ok('starting programs is refused, and says so', r.returncode == 1 and 'exec' in r.stderr and 'not understood' not in r.stderr, r.stderr)
+    ok('also behind a condition', msg('[title="live A"] exec notepad.exe').returncode == 1)
+    ok('nonsense is refused', msg('dance').returncode == 1)
+    ok('a second copy is refused', tell().returncode == 1)
+
+    class Data(C.Structure):
+        _fields_ = [('what', C.c_size_t), ('size', W.DWORD), ('data', P)]
+    text = C.create_unicode_buffer('focus right')
+    whole = C.sizeof(text)
+    for what, size, data in ((0x4F574D31, whole - 1, text), (0x4F574D31, 0, text), (0x4F574D31, whole, None), (1, whole, text), (0x4F574D31, 1 << 20, C.create_string_buffer(1 << 20))):
+        d = Data(what, size, C.cast(data, P) if data else None)
+        ok(f'a message of {size} bytes is refused', not u.SendMessageW(P(manager()), 0x4A, 0, C.byref(d)))
+    ok('it is still there', manager() and msg('focus right').returncode == 0 and soon(lambda: front() == 'B'))
+
+
+def ends():
+    """However it ends, all windows are back where they were."""
+    global running
+    form('A', "$f.StartPosition='Manual'; $f.Bounds=New-Object Drawing.Rectangle 300,200,900,600")
+    form('B')
+
+    def back(what):
+        ok(f'{what}: all are seen', soon(lambda: on('A') and on('B'), 5))
+        ok(f'{what}: no marks stay', soon(lambda: not space('A') and not space('B')))
+    k('Win+7')
+    ok('hidden before', vis() == '')
+    t = time.time()
+    u.PostMessageW(P(manager()), 0x10, 0, 0)
+    soon(lambda: not manager(), 3)
+    second = start(wait=False)  # at once, as when tiling is turned off and on
+    code = None
+    try:
+        code = running.wait(4)
+    except sp.TimeoutExpired:
+        pass
+    ok('it ends without an error', code == 0, code)
+    print('  ended after', round((time.time() - t) * 1000), 'ms')
+    soon(manager, 4)
+    ok('a new one starts at once', second.poll() is None and manager(), second.poll())
+    running = second
+    time.sleep(1.2)
+    msg('workspace 8')
+    time.sleep(.5)
+    k('Win+7')
+    running.kill()
+    back('killed')
+    running = start()
+    msg('workspace 7')
+    time.sleep(.5)
+    ok('a guard whose program is gone gives back too', guard_late())
+    back('after the late guard')
+    running = start()
+
+
+def guard_late():
+    """The program is gone before its guard looks for it."""
+    others = sp.run(['powershell', '-NoProfile', '-Command', f"(Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='orbit-wm.exe'\").ProcessId"], capture_output=True, text=True)
+    pid = int(others.stdout.strip() or 0)
+    p = k32.OpenProcess(1, 0, pid)
+    k32.TerminateProcess(P(p), 1)
+    running.kill()
+    running.wait()
+    gone = 4 * 0x0FFFFFF0  # no process has this number
+    return pid and tell('--guard', str(gone)).returncode == 0
+
+
+PARTS = [keys, titles, sizes, spiral, crowd, zoom, start_menu, outside, ends]
+
+
+def main():
+    global EXE, running
+    args = sys.argv[1:]
+    if '--exe' in args:
+        i = args.index('--exe')
+        EXE = os.path.abspath(args[i + 1])
+        del args[i:i + 2]
+    wrong = set(args) - {p.__name__ for p in PARTS}
+    if wrong:
+        sys.exit(f'no such part: {wrong}; there are {[p.__name__ for p in PARTS]}')
+    pos = W.POINT()
+    u.GetCursorPos(C.byref(pos))
+    before = None
+    if manager():
+        pid = W.DWORD()
+        u.GetWindowThreadProcessId(P(manager()), C.byref(pid))
+        p, name, n = k32.OpenProcess(0x1000, 0, pid.value), C.create_unicode_buffer(500), W.DWORD(500)
+        k32.QueryFullProcessImageNameW(P(p), 0, name, C.byref(n))
+        before = name.value
+        u.PostMessageW(P(manager()), 0x10, 0, 0)
+        soon(lambda: not manager(), 5)
+        time.sleep(.6)
+    try:
+        for part in PARTS:
+            if args and part.__name__ not in args:
+                continue
+            began, bad = time.time(), len(failed)
+            config(part in (keys, sizes))
+            running = start()
+            msg('workspace 8')
+            time.sleep(.5)
+            try:
+                part()
+            except Exception as e:
+                ok(f'{part.__name__} went through', False, repr(e))
+            finally:
+                for x in (0x5B, 0x10, 0x11, 0x12):
+                    key(x, True)
+                for f in forms:
+                    f.kill()
+                forms.clear()
+                time.sleep(.4)
+                msg('workspace 1')
+                tell('--stop')
+                soon(lambda: not manager(), 5)
+                time.sleep(.5)
+            print(f"{'ok  ' if len(failed) == bad else 'FAIL'} {part.__name__}, {round(time.time() - began)} s")
+    finally:
+        if before:
+            sp.run(['explorer.exe', before])  # not as a child of this
+            soon(manager, 6)
+        u.SetCursorPos(pos.x, pos.y)
+    if os.path.exists(LOG):
+        print('its log:\n' + open(LOG, encoding='utf8', errors='replace').read()[-1500:])
+    print(f'{count - len(failed)} of {count} passed', failed or '')
+    if before:
+        print('the one from before runs again' if manager() else 'THE ONE FROM BEFORE DID NOT START AGAIN: ' + before)
+    sys.exit(1 if failed else 0)
+
+
+running = None
+if __name__ == '__main__':
+    main()

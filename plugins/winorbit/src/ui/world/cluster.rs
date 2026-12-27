@@ -18,6 +18,9 @@ fn space(s: &Spec) -> Option<&Space> {
 
 /// Where a part `r` of the screen is in a picture of that screen.
 pub fn reduced(r: R, screen: R, picture: R) -> R {
+    if screen.w <= 0.0 || screen.h <= 0.0 {
+        return picture;
+    }
     let k = picture.w / screen.w;
     R::new(picture.x + (r.x - screen.x) * k, picture.y + (r.y - screen.y) * k, r.w * k, r.h * k)
 }

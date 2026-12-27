@@ -104,7 +104,8 @@ fn tiling_rows() -> Vec<Entry<Action>> {
     let mut rows = vec![Entry::Item("Tile windows".into(), on, Action::Run(Command::Tiling { on: !on }))];
     if let Some(p) = tiling::config() {
         // Windows knows no program for .conf files
-        let notepad = Target::Open { command: "notepad.exe".into(), args: vec![p.to_string_lossy().into()] };
+        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let notepad = Target::Open { command: format!(r"{sys}\System32\notepad.exe"), args: vec![p.to_string_lossy().into()] };
         rows.push(item("Shortcuts, gaps and borders…", Action::Open(Thing::Link(notepad))));
     }
     rows

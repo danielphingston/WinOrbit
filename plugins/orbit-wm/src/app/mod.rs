@@ -26,7 +26,7 @@ use crate::sys::dock::{Dock, WM_SPACE};
 use crate::sys::events::{self, Event};
 use crate::sys::flight::Flights;
 use crate::sys::frames::Frames;
-use crate::sys::hook::{self, WM_HELD, WM_KEY};
+use crate::sys::hook::{self, WM_KEY};
 use crate::sys::icons::IconTiles;
 use crate::sys::strips::{Strips, WM_TAB};
 use crate::sys::{from_wide, restore, screens, shell, wide};
@@ -81,6 +81,10 @@ pub struct App {
     /// `tiling off`
     paused: bool,
     retries: u8,
+    /// Bounded waits for hung windows in `settle`.
+    settle_waits: u8,
+    /// How often `tick` has tried to bring a window back.
+    uncloak_tries: HashMap<Win, u32>,
     /// `LOOK` is on its way.
     soon: bool,
 }
@@ -97,7 +101,9 @@ fn with<T>(f: impl FnOnce(&mut App) -> T) -> Option<T> {
 pub fn event(what: Event, w: Win) {
     if with(|a| a.event(what, w)).is_none() {
         let window = unsafe { FindWindowW(wide(crate::CLASS).as_ptr(), null()) };
-        unsafe { SetTimer(window, LOOK, 30, None) };
+        if !window.is_null() {
+            unsafe { SetTimer(window, LOOK, 30, None) };
+        }
     }
 }
 
@@ -108,7 +114,6 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 with(|a| a.key(wp));
                 hook::answered();
             }
-            WM_HELD => _ = with(|a| a.likely(wp != 0, Duration::ZERO)),
             WM_TAB => _ = with(|a| a.picked(wp as Win)),
             WM_SPACE => _ = with(|a| a.space_picked(wp)),
             WM_TIMER => {
@@ -125,18 +130,32 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
             }
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => _ = SetTimer(w, SCREENS, 500, None),
             WM_COPYDATA => {
-                let d = &*(l as *const COPYDATASTRUCT);
-                if d.dwData != shell::LINE || d.lpData.is_null() {
+                if l == 0 {
                     return 0;
                 }
-                let text = from_wide(std::slice::from_raw_parts(d.lpData as *const u16, d.cbData as usize / 2));
+                let d = &*(l as *const COPYDATASTRUCT);
+                const MAX_IPC: u32 = 16 * 1024;
+                if d.dwData != shell::LINE || d.lpData.is_null() || d.cbData == 0 || d.cbData > MAX_IPC || !d.cbData.is_multiple_of(2) {
+                    return 0;
+                }
+                // Copy via byte slice to avoid unaligned `*const u16` UB.
+                let bytes = std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize);
+                let wide_buf: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                let text = from_wide(&wide_buf);
                 let Ok(run) = parse_line(&text) else { return 0 };
+                if shell::starts_programs(&run) {
+                    crate::log("another program wanted to start one through us: refused");
+                    return 0;
+                }
                 return with(|a| a.run(&run)).is_some() as LRESULT;
             }
             WM_CLOSE => _ = DestroyWindow(w),
             WM_ENDSESSION if wp != 0 => _ = with(App::end),
             WM_DESTROY => {
                 with(App::end);
+                events::stop();
+                hook::stop();
+                crate::sys::notes::cleanup();
                 PostQuitMessage(0);
             }
             _ => return DefWindowProcW(w, m, wp, l),
@@ -186,6 +205,8 @@ pub fn run() -> Result<(), String> {
         away: false,
         paused: false,
         retries: 0,
+        settle_waits: 0,
+        uncloak_tries: HashMap::new(),
         soon: false,
     };
     app.model.set_monitors(screens::all());
@@ -207,5 +228,8 @@ pub fn run() -> Result<(), String> {
             DispatchMessageW(&m);
         }
     }
+    // now: once the thread is ending, neither Explorer nor our own windows can be talked to any more
+    let app = APP.with(|a| a.borrow_mut().take());
+    drop(app);
     Ok(())
 }

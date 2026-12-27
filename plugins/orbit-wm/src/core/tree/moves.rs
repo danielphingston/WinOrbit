@@ -33,6 +33,17 @@ impl Tree {
             }
             return;
         }
+        // Bound nesting depth so repeated `layout tabbed; split v` cannot grow unboundedly and stack-overflow.
+        const MAX_DEPTH: usize = 64;
+        let mut depth = 0usize;
+        let mut cur = p;
+        while let Some(up) = self.nodes.get(&cur).map(|n| n.parent).filter(|&u| u != NONE) {
+            depth += 1;
+            if depth >= MAX_DEPTH {
+                return;
+            }
+            cur = up;
+        }
         let (inner, share) = (self.focus, self.nodes[&self.focus].share);
         let outer = self.add(Kind::Split { axis, tabs: None, kids: vec![inner], last: inner });
         if let Some(n) = self.nodes.get_mut(&outer) {

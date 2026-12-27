@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use orbit_wm::core::config::{Config, DEFAULT};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
 
@@ -25,9 +27,13 @@ const HELP: &str = "orbit-wm: tiles windows as i3 does, next to WinOrbit
 
 The config file is %APPDATA%\\WinOrbit\\orbitwm.conf";
 
-/// WinOrbit's folder, for the config file and the log.
+/// WinOrbit's folder, for the config file and the log. Never falls back to world-writable %TEMP%.
 pub fn folder() -> PathBuf {
-    let dir = std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("WinOrbit");
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(r"AppData\Roaming")))
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    let dir = base.join("WinOrbit");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -66,8 +72,24 @@ fn other_tiler() -> bool {
     std::fs::read_to_string(file).is_ok_and(|t| t.split_whitespace().next() == Some("1"))
 }
 
+/// False if there is another. One that is just ending has no window any more, but is there for a moment: that is waited for.
+fn only_one() -> bool {
+    for _ in 0..40 {
+        let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, sys::wide(r"Local\OrbitWm").as_ptr()) };
+        if mutex.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+            return !running(); // it is ours until this process ends
+        }
+        unsafe { CloseHandle(mutex) };
+        if running() {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
 fn start() -> Result<(), String> {
-    if running() {
+    if !only_one() {
         return Err("orbit-wm is running already".into());
     }
     if other_tiler() {
@@ -104,10 +126,13 @@ fn main() -> ExitCode {
             sys::restore::from_file(&mut sys::cloak::Cloak::new());
             Ok(())
         }
-        Some("--guard") => {
-            sys::restore::guard(rest.parse().unwrap_or(0));
-            Ok(())
-        }
+        Some("--guard") => match rest.trim().parse::<u32>() {
+            Ok(pid) if pid > 0 => {
+                sys::restore::guard(pid);
+                Ok(())
+            }
+            _ => Err("guard needs a process id".into()),
+        },
         Some("--help" | "-h") => {
             println!("{HELP}");
             Ok(())

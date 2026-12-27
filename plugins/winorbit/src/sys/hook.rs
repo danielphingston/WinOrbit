@@ -51,6 +51,7 @@ pub fn install(target: HWND, wanted: Wanted) {
             let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), None, 0) else { return };
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+            win_used::stop();
             let _ = UnhookWindowsHookEx(hook);
         })
         .expect("spawn hook thread");
@@ -106,7 +107,8 @@ pub(super) fn win_used() {
     }
 }
 
-/// Injects a no-op key. It stops Windows from treating Alt/Win as pressed on its own (which
+/// Right away, also from inside a hook: a message to the hook's own thread would come after keys that are waiting already,
+/// such as the release of Win. Injects a no-op key. It stops Windows from treating Alt/Win as pressed on its own (which
 /// would open a menu) and gives this process the right to change the foreground window.
 pub fn nudge() {
     send(&[(VK_NOP, KEYBD_EVENT_FLAGS(0)), (VK_NOP, KEYEVENTF_KEYUP)]);
@@ -119,14 +121,15 @@ fn release_win(vk: VIRTUAL_KEY) -> bool {
 }
 
 fn send(keys: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) -> bool {
-    let inputs: Vec<INPUT> = keys
-        .iter()
-        .map(|&(vk, flags)| INPUT {
+    let mut inputs = [INPUT::default(); 6];
+    let n = keys.len().min(inputs.len());
+    for (slot, &(vk, flags)) in inputs[..n].iter_mut().zip(keys) {
+        *slot = INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
-        })
-        .collect();
-    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize == inputs.len() }
+        };
+    }
+    unsafe { SendInput(&inputs[..n], size_of::<INPUT>() as i32) as usize == n }
 }
 
 unsafe extern "system" fn proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -151,14 +154,14 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     // Should the map ever get stuck, the keys go back to Windows.
     if unanswered() > 1500 {
         SESSION.store(false, Relaxed);
+        win_used::stop();
         return false;
     }
     if matches!(vk, VK_LWIN | VK_RWIN) {
         if down {
             let wanted = WIN.load(Relaxed);
-            // While it is held the keyboard presses it again and again. After a click or a shortcut that would look to
-            // Windows like Win on its own, and open Start.
-            if held(vk) {
+            // While it is held the keyboard presses it again and again (or the other Win key is already down).
+            if held(VK_LWIN) || held(VK_RWIN) {
                 return wanted;
             }
             WIN_ALONE.store(wanted, Relaxed);
@@ -174,6 +177,7 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         }
     } else {
         WIN_ALONE.store(false, Relaxed);
+        win_used::stop();
     }
     if vk == VK_TAB && WIN_TAB.load(Relaxed) && held(VK_LWIN) && !alt {
         if down && !OVERVIEW_HELD.swap(true, Relaxed) {

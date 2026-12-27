@@ -7,6 +7,7 @@ use orbit_wm::core::keys::{ALT, CTRL, SHIFT, WIN, wheel as is_wheel};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -15,8 +16,6 @@ use super::{wheel, wide};
 
 /// wParam: the `id` of the [`Key`].
 pub const WM_KEY: u32 = WM_APP + 1;
-/// wParam: 1 when all keys are held down that make the wheel a shortcut, with others or not, 0 when they no longer are.
-pub const WM_HELD: u32 = WM_APP + 4;
 
 #[derive(Clone, Copy)]
 pub struct Key {
@@ -29,9 +28,9 @@ pub struct Key {
 
 static KEYS: RwLock<Vec<Key>> = RwLock::new(Vec::new());
 static TARGET: AtomicIsize = AtomicIsize::new(0);
+static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 /// Keys whose press we took: their release is ours too.
 static TAKEN: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
-static HELD: AtomicBool = AtomicBool::new(false);
 /// When the oldest key was posted that has not been dealt with, 0 for none.
 static WAITING: AtomicU32 = AtomicU32::new(0);
 
@@ -65,27 +64,46 @@ fn hangs() -> bool {
 pub fn install(target: HWND) {
     TARGET.store(target as isize, Relaxed);
     std::thread::spawn(|| unsafe {
+        THREAD_ID.store(GetCurrentThreadId(), Relaxed);
         let set = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), GetModuleHandleW(null()), 0);
         let mut hook = set();
         if hook.is_null() {
             crate::log("the keyboard hook could not be set");
         }
         // Windows takes a hook away without a word when it was once too slow, as after sleep
-        SetTimer(null_mut(), 0, 60_000, None);
+        let timer = SetTimer(null_mut(), 0, 60_000, None);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             if m.message == WM_TIMER {
                 if mods() == 0 {
                     wheel::release(); // let go of while the PC was locked
                 }
-                let new = set();
-                if !new.is_null() {
+                if !hook.is_null() {
                     UnhookWindowsHookEx(hook);
-                    hook = new;
+                }
+                hook = set();
+                if hook.is_null() {
+                    crate::log("the keyboard hook could not be renewed");
                 }
             }
         }
+        if timer != 0 {
+            KillTimer(null_mut(), timer);
+        }
+        wheel::release();
+        if !hook.is_null() {
+            UnhookWindowsHookEx(hook);
+        }
+        THREAD_ID.store(0, Relaxed);
     });
+}
+
+/// Stops the hook thread cleanly so hooks and timers are released.
+pub fn stop() {
+    let tid = THREAD_ID.load(Relaxed);
+    if tid != 0 {
+        unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
+    }
 }
 
 unsafe extern "system" fn proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -126,17 +144,6 @@ fn bit_of(vk: u16) -> u8 {
     }
 }
 
-fn hold(on: bool) {
-    if HELD.swap(on, Relaxed) != on {
-        unsafe { PostMessageW(TARGET.load(Relaxed) as HWND, WM_HELD, on as usize, 0) };
-    }
-}
-
-/// Whether a zoom is likely to come.
-pub fn held() -> bool {
-    HELD.load(Relaxed)
-}
-
 /// The wheel, which has shortcuts like a key. True if it is one.
 pub(super) fn turned(vk: u16, whole: bool) -> bool {
     let Ok(keys) = KEYS.try_read() else { return false };
@@ -149,15 +156,21 @@ pub(super) fn turned(vk: u16, whole: bool) -> bool {
 
 /// True to keep the key from everyone else.
 fn handle(down: bool, k: &KBDLLHOOKSTRUCT) -> bool {
-    let vk = k.vkCode as u16;
+    let Ok(vk) = u16::try_from(k.vkCode) else { return false };
     if matches!(vk, VK_LWIN | VK_RWIN | VK_LMENU | VK_RMENU | VK_LCONTROL | VK_RCONTROL | VK_LSHIFT | VK_RSHIFT) {
-        if !down {
+        let bit = bit_of(vk);
+        if let Ok(keys) = KEYS.try_read() {
+            if !down {
+                let left = mods() & !bit;
+                let still_wheel = left != 0 && keys.iter().any(|k| is_wheel(k.vk) && k.mods & left != 0);
+                if !still_wheel {
+                    wheel::release();
+                }
+            } else if keys.iter().any(|k| is_wheel(k.vk) && k.mods & bit != 0) {
+                wheel::listen();
+            }
+        } else if !down {
             wheel::release();
-            hold(false);
-        } else if KEYS.try_read().is_ok_and(|keys| keys.iter().any(|k| is_wheel(k.vk))) {
-            wheel::listen();
-            let all = mods() | bit_of(vk);
-            hold(KEYS.try_read().is_ok_and(|keys| keys.iter().any(|k| is_wheel(k.vk) && k.mods & all == k.mods)));
         }
     }
     let Some(taken) = TAKEN.get(vk as usize) else { return false };
@@ -179,7 +192,9 @@ fn handle(down: bool, k: &KBDLLHOOKSTRUCT) -> bool {
         return true;
     }
     if !again && mods & (WIN | ALT) != 0 {
-        nudge(); // or letting go of Win or Alt would open Start or a menu
+        // or letting go of Win or Alt would open Start or a menu. From here and not by a message to this thread: Windows asks
+        // the hook about all keys that are waiting before it hands out messages, and that Win is up could be among them
+        nudge();
     }
     post(key.id);
     true

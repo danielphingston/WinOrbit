@@ -63,11 +63,12 @@ impl Tree {
     /// Fills `area` with what is zoomed into, with `gap` between neighbours and titles `title` high over tabs. `min` is the smallest size a window is known to take, zeros if unknown.
     pub fn arrange(&self, area: Rect, gap: i32, title: i32, min: &dyn Fn(Win) -> [i32; 2]) -> Layout {
         let mut out = Layout { gap, title, ..Layout::default() };
-        self.put(self.zoom, area, min, &mut out);
+        let mut needs = HashMap::new();
+        self.put(self.zoom, area, min, &mut needs, &mut out);
         out
     }
 
-    fn put(&self, id: Id, r: Rect, min: &dyn Fn(Win) -> [i32; 2], out: &mut Layout) {
+    fn put(&self, id: Id, r: Rect, min: &dyn Fn(Win) -> [i32; 2], needs: &mut HashMap<Id, [i32; 2]>, out: &mut Layout) {
         if id != self.zoom && !self.fits(id, r, out, min) {
             return self.collapse(id, r, out);
         }
@@ -79,22 +80,25 @@ impl Tree {
                 let strip = self.strip(*t, kids, on, r, out.title);
                 let below = strip.rect.h;
                 out.strips.push(strip);
-                return self.put(on, Rect::new(r.x, r.y + below, r.w, (r.h - below).max(1)), min, out);
+                return self.put(on, Rect::new(r.x, r.y + below, r.w, (r.h - below).max(1)), min, needs, out);
             }
             Some(Kind::Split { axis, kids, .. }) if !kids.is_empty() => (*axis, kids),
             _ => return,
         };
         let shares: Vec<f64> = kids.iter().map(|k| self.nodes[k].share).collect();
-        let mut least: Vec<i32> = kids.iter().map(|&k| self.need(k, out, min)[axis as usize]).collect();
+        let mut least: Vec<i32> = kids.iter().map(|&k| self.need(k, out, min, needs)[axis as usize]).collect();
         let room = r.along(axis) - out.gap * (kids.len() as i32 - 1);
         let mut icons = 0; // how many windows at the end have no room
         if least.iter().sum::<i32>() > room {
             least = kids.iter().map(|&k| self.compact(k, out, min)[axis as usize]).collect();
+            let mut total: i32 = least.iter().sum();
             for i in (1..kids.len()).rev() {
-                if id != self.zoom || least.iter().sum::<i32>() <= room {
+                if id != self.zoom || total <= room {
                     break;
                 }
-                least[i] = least[i].min(out.small());
+                let next = least[i].min(out.small());
+                total -= least[i] - next;
+                least[i] = next;
                 icons = kids.len() - i;
             }
         }
@@ -111,7 +115,7 @@ impl Tree {
                     out.nodes.insert(k, part);
                     out.wins.push((w, part));
                 }
-                Kind::Split { .. } => self.put(k, part, min, out),
+                Kind::Split { .. } => self.put(k, part, min, needs, out),
             }
             at += len + out.gap;
         }
@@ -158,12 +162,20 @@ impl Tree {
         }
     }
 
-    /// The smallest width and height everything below `id` fits into.
-    fn need(&self, id: Id, of: &Layout, min: &dyn Fn(Win) -> [i32; 2]) -> [i32; 2] {
-        match &self.nodes[&id].kind {
-            Kind::Win(w) => min(*w),
-            Kind::Split { tabs, axis, kids, .. } => self.around(*tabs, *axis, kids.iter().map(|&k| self.need(k, of, min)), of),
+    /// The smallest width and height everything below `id` fits into (memoized so spiral trees stay O(N)).
+    fn need(&self, id: Id, of: &Layout, min: &dyn Fn(Win) -> [i32; 2], memo: &mut HashMap<Id, [i32; 2]>) -> [i32; 2] {
+        if let Some(&cached) = memo.get(&id) {
+            return cached;
         }
+        let got = match &self.nodes[&id].kind {
+            Kind::Win(w) => min(*w),
+            Kind::Split { tabs, axis, kids, .. } => {
+                let vals: Vec<[i32; 2]> = kids.iter().map(|&k| self.need(k, of, min, memo)).collect();
+                self.around(*tabs, *axis, vals.into_iter(), of)
+            }
+        };
+        memo.insert(id, got);
+        got
     }
 
     /// What a split needs, from what its children do.

@@ -10,9 +10,6 @@ use crate::sys::frames::Frame;
 use crate::sys::strips::{Face, Strip};
 use crate::sys::{focus, windows};
 
-/// How long programs take to draw themselves at a new size.
-const REDRAWN: Duration = Duration::from_millis(350);
-
 impl App {
     /// Makes the screen look as the model says. `focus`: also gives the focus to the window that should have it.
     pub(super) fn apply(&mut self, focus: bool) {
@@ -21,7 +18,6 @@ impl App {
         }
         let plan = self.model.plan();
         self.take_off();
-        self.flights.forget();
         self.mark(&plan);
         self.label(&plan);
         let mut moved = false;
@@ -31,6 +27,7 @@ impl App {
                     continue; // `tick` tries again
                 }
                 self.hidden.remove(&p.win);
+                self.uncloak_tries.remove(&p.win);
             }
             self.title(p);
             moved |= self.held.is_none_or(|h| h.0 != p.win) && self.send(p);
@@ -58,27 +55,16 @@ impl App {
         self.spaces_on_dock();
         if moved {
             self.retries = 2;
+            self.settle_waits = 0;
         }
         if moved || focus {
             unsafe { SetTimer(self.window, SETTLE, 150, None) };
-        }
-        if hook::held() {
-            self.likely(true, REDRAWN);
         }
     }
 
     /// Nothing is over the tiles: no game, no WinOrbit map, which still covers the screen while it flies into a window.
     fn in_sight(&self) -> bool {
         (self.model.knows(focus::front()) || focus::nobody()) && !windows::map_is_open()
-    }
-
-    /// A zoom may come, no sooner than after `wait`, or no longer.
-    pub(super) fn likely(&self, yes: bool, wait: Duration) {
-        let scene = self.scene.as_ref().filter(|_| yes && !self.paused && !self.away && self.model.look.zoom_ms > 0 && self.in_sight());
-        match scene {
-            Some(s) => self.flights.ready(s.area, wait),
-            None => self.flights.forget(),
-        }
     }
 
     /// Shows the way there, if this is a zoom.

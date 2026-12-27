@@ -4,8 +4,8 @@
 //! program already owns (PowerToys, a media player) stays with that program.
 use windows::core::{w, Interface, PCSTR, PCWSTR};
 use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as MediaSessions;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::Foundation::{FreeLibrary, HWND};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -119,11 +119,12 @@ pub fn run_dialog() {
     type RunFileDlg = unsafe extern "system" fn(HWND, HICON, PCWSTR, PCWSTR, PCWSTR, u32);
     unsafe {
         // Exported by number only, unchanged since Windows 95.
-        let Ok(lib) = LoadLibraryW(w!("shell32.dll")) else { return };
+        let Ok(lib) = LoadLibraryExW(w!("shell32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
         if let Some(f) = GetProcAddress(lib, PCSTR(61 as _)) {
             let f: RunFileDlg = std::mem::transmute(f);
             f(HWND::default(), HICON::default(), PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 0);
         }
+        let _ = FreeLibrary(lib);
     }
 }
 

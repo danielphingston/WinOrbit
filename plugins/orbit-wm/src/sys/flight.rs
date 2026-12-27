@@ -3,7 +3,7 @@
 //! A thread of its own draws, so that keys are taken in the meantime. It has windows only while something flies.
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use orbit_wm::core::flight::Flight;
@@ -11,7 +11,7 @@ use orbit_wm::core::geom::Rect;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -32,17 +32,7 @@ struct Job {
     seen: Sender<()>,
 }
 
-enum Ask {
-    Fly(Job),
-    /// Take a picture of this part of the screen then, as a zoom is likely.
-    Ready(Rect, Instant),
-    Forget,
-}
-
-/// How old a picture may be that was taken ahead: a video goes on in the meantime.
-const FRESH: Duration = Duration::from_millis(1500);
-
-pub struct Flights(Sender<Ask>);
+pub struct Flights(Sender<Job>);
 
 /// Whether the user wants things to move, in the settings of Windows.
 fn wanted() -> bool {
@@ -64,22 +54,10 @@ impl Flights {
             return;
         }
         let (seen, answer) = channel();
-        if self.0.send(Ask::Fly(Job { flight, time: Duration::from_millis(ms as u64), seen })).is_ok() {
+        if self.0.send(Job { flight, time: Duration::from_millis(ms as u64), seen }).is_ok() {
             // Windows may be busy: then the zoom comes first
             _ = answer.recv_timeout(Duration::from_millis(150));
         }
-    }
-
-    /// The keys for a zoom are held down: a picture taken ahead lets it begin sooner.
-    pub fn ready(&self, area: Rect, wait: Duration) {
-        if wanted() {
-            _ = self.0.send(Ask::Ready(area, Instant::now() + wait));
-        }
-    }
-
-    /// The screen is about to change, or no zoom will come.
-    pub fn forget(&self) {
-        _ = self.0.send(Ask::Forget);
     }
 }
 
@@ -89,9 +67,19 @@ struct Piece {
     layers: [Layer; 4],
 }
 
+/// Destroyed AFTER all DWM thumbnail `Layer` fields drop so `DwmUnregisterThumbnail` sees a live destination HWND.
+struct StageWindow(HWND);
+
+impl Drop for StageWindow {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+}
+
 /// What everything moves on. There is nothing on it but the pictures, so that the windows below are seen around them.
 struct Stage {
-    window: HWND,
     flight: Flight,
     time: Duration,
     begun: Instant,
@@ -104,20 +92,32 @@ struct Stage {
     pieces: Vec<Piece>,
     side: i32,
     _picture: Picture,
+    /// Must remain the last field so all layers unregister before the HWND is destroyed.
+    window: StageWindow,
 }
 
 impl Stage {
-    fn new(flight: Flight, time: Duration, hurried: bool, picture: Picture) -> Self {
+    fn new(flight: Flight, time: Duration, hurried: bool, mut picture: Picture) -> Option<Self> {
         let ex = WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP;
-        let window = window(CLASS, ex, flight.area);
-        let base = Layer::new(window, picture.window);
+        let win = window(CLASS, ex, flight.area);
+        if win.is_null() || picture.window.is_null() {
+            if !win.is_null() {
+                unsafe { DestroyWindow(win) };
+            }
+            return None;
+        }
+        let base = Layer::new(win, picture.window);
         let shell = unsafe { GetShellWindow() };
         let mut all: RECT = unsafe { zeroed() };
         unsafe { GetWindowRect(shell, &mut all) };
-        let side = SIDE * unsafe { GetDpiForWindow(window) } as i32 / 96;
-        let desk = (Layer::new(window, shell), (all.left, all.top));
-        let pieces = picture.cut(&flight).into_iter().map(|cut| Piece { cut, layers: std::array::from_fn(|_| Layer::new(window, picture.window)) }).collect();
-        Self { window, flight, time, begun: Instant::now(), hurried, base, desk, pieces, side, _picture: picture }
+        let side = SIDE * unsafe { GetDpiForWindow(win) }.max(96) as i32 / 96;
+        let desk = (Layer::new(win, shell), (all.left, all.top));
+        let pieces = picture.cut(&flight).into_iter().map(|cut| Piece { cut, layers: std::array::from_fn(|_| Layer::new(win, picture.window)) }).collect();
+        Some(Self { flight, time, begun: Instant::now(), hurried, base, desk, pieces, side, _picture: picture, window: StageWindow(win) })
+    }
+
+    fn hwnd(&self) -> HWND {
+        self.window.0
     }
 
     fn done(&self) -> f64 {
@@ -126,7 +126,7 @@ impl Stage {
 
     fn draw(&self, t: f64) {
         let a = self.flight.area;
-        unsafe { SetLayeredWindowAttributes(self.window, 0, self.flight.alpha(t), LWA_ALPHA) };
+        unsafe { SetLayeredWindowAttributes(self.hwnd(), 0, self.flight.alpha(t), LWA_ALPHA) };
         let whole = Rect::new(0, 0, a.w, a.h);
         if self.flight.opens || (self.hurried && self.begun.elapsed() < SETTLED) {
             self.base.show(whole, whole);
@@ -171,49 +171,25 @@ impl Stage {
     }
 }
 
-impl Drop for Stage {
-    fn drop(&mut self) {
-        unsafe { DestroyWindow(self.window) };
-    }
-}
-
-fn run(jobs: &Receiver<Ask>) {
+fn run(jobs: &Receiver<Job>) {
     for name in [CLASS, picture::CLASS] {
         let name = wide(name);
         unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: name.as_ptr(), ..zeroed() }) };
     }
-    // programs that draw themselves anew keep the PC busy just then
-    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
-    let mut picture: Option<Picture> = None;
-    let mut due: Option<(Rect, Instant)> = None;
-    loop {
-        let ask = match due {
-            Some((_, at)) => jobs.recv_timeout(at.saturating_duration_since(Instant::now())),
-            None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match ask {
-            Ok(Ask::Fly(job)) => {
-                let old = picture.take().filter(|p| p.area == job.flight.area && p.at.elapsed() < FRESH);
-                due = fly(jobs, job, old);
-            }
-            Ok(Ask::Ready(area, at)) => due = Some((area, at)),
-            Ok(Ask::Forget) => (picture, due) = (None, None),
-            Err(RecvTimeoutError::Timeout) => picture = due.take().map(|d| Picture::take(d.0)),
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
+    // Slight boost during flights without starving input or audio threads.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+    while let Ok(job) = jobs.recv() {
+        fly(jobs, job);
     }
 }
 
-/// Until all is over. Returns when to take the next picture.
-fn fly(jobs: &Receiver<Ask>, first: Job, mut picture: Option<Picture>) -> Option<(Rect, Instant)> {
-    let (mut next, mut now, mut due) = (Some(first), None::<Stage>, None);
+/// Until all is over. The picture is taken only now and not as soon as Win is down, which would look like spying to an
+/// antivirus; and a window that waits for that would hold up whatever Windows sends to all windows.
+fn fly(jobs: &Receiver<Job>, first: Job) {
+    let (mut next, mut now) = (Some(first), None::<Stage>);
     loop {
-        while let (None, Ok(ask)) = (&next, jobs.try_recv()) {
-            match ask {
-                Ask::Fly(job) => next = Some(job),
-                Ask::Ready(area, at) => due = Some((area, at)),
-                Ask::Forget => due = None,
-            }
+        if next.is_none() {
+            next = jobs.try_recv().ok();
         }
         if let Some(mut job) = next.take() {
             if let Some(old) = &now {
@@ -222,15 +198,15 @@ fn fly(jobs: &Receiver<Ask>, first: Job, mut picture: Option<Picture>) -> Option
                 unsafe { DwmFlush() }; // the picture shows exactly this
                 job.flight.take_over(&old.flight, t);
             }
-            let picture = picture.take().unwrap_or_else(|| {
-                let new = Picture::take(job.flight.area);
-                unsafe { DwmFlush() }; // until then Windows shows nothing of it
-                new
-            });
-            let mut stage = Stage::new(job.flight, job.time, now.is_some(), picture);
+            let picture = Picture::take(job.flight.area);
+            unsafe { DwmFlush() }; // until then Windows shows nothing of it
+            let Some(mut stage) = Stage::new(job.flight, job.time, now.is_some(), picture) else {
+                _ = job.seen.send(());
+                return;
+            };
             stage.draw(0.0);
             unsafe {
-                ShowWindow(stage.window, SW_SHOWNOACTIVATE);
+                ShowWindow(stage.hwnd(), SW_SHOWNOACTIVATE);
                 DwmFlush();
                 stage.begun = Instant::now();
                 stage.draw(0.0);
@@ -239,7 +215,7 @@ fn fly(jobs: &Receiver<Ask>, first: Job, mut picture: Option<Picture>) -> Option
             _ = job.seen.send(());
             now = Some(stage); // the old one goes only now
         }
-        let stage = now.as_ref()?;
+        let Some(stage) = now.as_ref() else { return };
         let t = stage.done();
         stage.draw(t);
         unsafe {
@@ -250,7 +226,7 @@ fn fly(jobs: &Receiver<Ask>, first: Job, mut picture: Option<Picture>) -> Option
             DwmFlush(); // the next picture of the screen
         }
         if t >= 1.0 {
-            return due;
+            return;
         }
     }
 }

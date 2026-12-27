@@ -39,17 +39,29 @@ impl Thumbs {
         Self { dest, live: HashMap::new(), count: 0 }
     }
 
-    /// True if syncing `want` will update any thumbnail's visibility, bounds or opacity.
+    /// True if syncing `want` will update any thumbnail's visibility, bounds, opacity or Z-order.
     pub fn needs_sync(&self, want: &[ThumbReq]) -> bool {
-        if want.iter().any(|q| {
+        for (i, q) in want.iter().enumerate() {
             let state = Some(thumb_state(q));
-            self.live.get(&(q.hwnd, q.dock)).is_none_or(|t| t.id != 0 && t.shown != state)
-        }) {
-            return true;
+            let Some(t) = self.live.get(&(q.hwnd, q.dock)) else { return true };
+            // not for one that Windows refuses: the caller would wait for the graphics card at every frame
+            if t.id != 0 && t.shown != state {
+                return true;
+            }
+            if want[..i].iter().any(|o| o.rect.intersects(&q.rect) && self.live.get(&(o.hwnd, o.dock)).is_some_and(|ot| ot.nth > t.nth)) {
+                return true;
+            }
         }
         self.live.iter().any(|(&(hwnd, dock), t)| {
             t.shown.is_some() && !want.iter().any(|q| q.hwnd == hwnd && q.dock == dock)
         })
+    }
+
+    /// Unregisters all DWM thumbnails (used when hidden for a long time or while gaming).
+    pub fn clear(&mut self) {
+        for (_, mut t) in self.live.drain() {
+            t.end();
+        }
     }
 
     /// Makes exactly `want` visible, later ones over earlier ones. Unchanged thumbnails are not touched.
@@ -57,8 +69,11 @@ impl Thumbs {
         for (i, q) in want.iter().enumerate() {
             let nth = |q: &ThumbReq| self.live.get(&(q.hwnd, q.dock)).map(|t| t.nth);
             let mine = nth(q);
-            if mine.is_some() && want[..i].iter().any(|o| o.rect.intersects(&q.rect) && nth(o) > mine) {
-                self.live.remove(&(q.hwnd, q.dock)).into_iter().for_each(|t| t.end());
+            let retry_failed = self.live.get(&(q.hwnd, q.dock)).is_some_and(|t| t.id == 0);
+            if retry_failed || (mine.is_some() && want[..i].iter().any(|o| o.rect.intersects(&q.rect) && nth(o) > mine)) {
+                if let Some(mut t) = self.live.remove(&(q.hwnd, q.dock)) {
+                    t.end();
+                }
             }
             let t = self.live.entry((q.hwnd, q.dock)).or_insert_with(|| {
                 self.count += 1;
@@ -88,10 +103,11 @@ impl Thumbs {
 }
 
 impl Thumb {
-    fn end(&self) {
+    fn end(&mut self) {
         if self.id != 0 {
+            let id = std::mem::replace(&mut self.id, 0);
             unsafe {
-                let _ = DwmUnregisterThumbnail(self.id);
+                let _ = DwmUnregisterThumbnail(id);
             }
         }
     }
@@ -99,7 +115,7 @@ impl Thumb {
 
 impl Drop for Thumbs {
     fn drop(&mut self) {
-        self.live.values().for_each(Thumb::end);
+        self.clear();
     }
 }
 
