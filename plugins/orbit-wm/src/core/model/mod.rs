@@ -3,6 +3,7 @@ mod commands;
 mod homes;
 mod marks;
 mod scratch;
+mod sizes;
 mod view;
 
 use std::collections::{BTreeMap, HashMap};
@@ -54,6 +55,8 @@ pub(in crate::core) struct Known {
     pub(in crate::core) rect: Rect,
     /// The smallest size it has shown it takes, zeros if unknown.
     pub(in crate::core) min: [i32; 2],
+    /// What was thought to be its smallest size when that was last put to the test.
+    tested: [i32; 2],
     /// It belongs to the scratchpad, shown or not.
     scratch: bool,
     /// It fills the screen by itself, as a game does: it has its workspace, but nobody moves it. Among the floating ones.
@@ -165,7 +168,7 @@ impl Model {
         let name = owner.or_else(|| self.home_of(&a)).unwrap_or_else(|| self.monitors[screen].shown.clone());
         self.opened += 1;
         let (about, nth) = (a.about.clone(), self.opened);
-        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false, whole: a.whole, marks: vec![], about, nth });
+        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], tested: [0, 0], scratch: false, whole: a.whole, marks: vec![], about, nth });
         self.spaces.entry(name.clone()).or_insert_with(|| Space::on(screen));
         self.put(&name, a.win, a.floating || a.whole);
         let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
@@ -254,23 +257,6 @@ impl Model {
         self.put(to, win, floating);
         self.seek(to);
         self.prune();
-    }
-
-    /// A window that was told to be `told` large is `is` large: learns how small it gets. False if that is not news.
-    pub fn learn(&mut self, win: Win, told: [i32; 2], is: [i32; 2], slack: i32) -> bool {
-        let Some(k) = self.wins.get_mut(&win) else { return false };
-        let before = k.min;
-        for i in 0..2 {
-            // larger than told: it goes no further. Smaller than we thought it could get: then it can
-            if is[i] > told[i] + slack || is[i] + slack < k.min[i] {
-                k.min[i] = is[i];
-            }
-        }
-        let news = k.min != before;
-        if news {
-            self.keep_in_sight(Seek::Enter);
-        }
-        news
     }
 
     pub fn full(&self, win: Win) -> bool {

@@ -193,32 +193,43 @@ impl Tree {
         self.focus(a);
     }
 
-    /// Moves the edge of `win` on that side outwards (or inwards). False if nothing lies there.
-    pub fn resize(&mut self, win: Win, dir: Dir, by: Amount, now: &Layout) -> bool {
-        let Some(mut from) = self.find(win) else { return false };
+    /// Moves the edge of `win` on that side outwards (or inwards), from where it is `now`. Returns the windows that have to get
+    /// smaller for that, none if nothing lies there.
+    pub fn resize(&mut self, win: Win, dir: Dir, by: Amount, now: &Layout) -> Option<Vec<Win>> {
+        let mut from = self.find(win)?;
         // there is no edge between tabs
         let (id, n, p) = loop {
-            let Some((id, n)) = self.neighbour(from, dir) else { return false };
-            let Some((p, _)) = self.seat(id) else { return false };
+            let (id, n) = self.neighbour(from, dir)?;
+            let (p, _) = self.seat(id)?;
             if self.tabs(p).is_none() {
                 break (id, n, p);
             }
             from = p;
         };
         if !self.holds(self.zoom, p) {
-            return false; // zoomed in, its edge is that of the screen
+            return None; // zoomed in, its edge is that of the screen
         }
         let by = match by {
             Amount::Percent(p) => p as f64 / 100.0,
             Amount::Pixels(px) => match now.room(p, dir.axis(), self.kids(p).len()) {
-                ..=0 => return false, // it is behind another tab
+                ..=0 => return None, // it is behind another tab
                 room => px as f64 / room as f64,
             },
         };
+        // a window that needs more than its share has got it: then the edge is not where the shares say
+        let room = now.room(p, dir.axis(), self.kids(p).len()).max(1) as f64;
+        let real: Option<Vec<(Id, f64)>> = self.kids(p).iter().map(|&k| Some((k, now.place(k)?.along(dir.axis()) as f64 / room))).collect();
+        // but for what was rounded to whole pixels
+        let elsewhere = |r: &Vec<(Id, f64)>| r.iter().any(|(k, share)| (share - self.nodes[k].share).abs() * room > 2.0);
+        for (k, share) in real.filter(elsewhere).into_iter().flatten() {
+            if let Some(node) = self.nodes.get_mut(&k) {
+                node.share = share;
+            }
+        }
         let (mine, theirs) = (self.nodes[&id].share, self.nodes[&n].share);
         let both = mine + theirs;
         if both <= 2.0 * LEAST {
-            return false;
+            return None;
         }
         let new = (mine + by).clamp(LEAST, both - LEAST);
         for (id, share) in [(id, new), (n, both - new)] {
@@ -226,6 +237,6 @@ impl Tree {
                 node.share = share;
             }
         }
-        true
+        Some(self.behind(if by > 0.0 { n } else { id }).1)
     }
 }

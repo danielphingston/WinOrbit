@@ -363,6 +363,36 @@ fn how_small_a_window_gets_is_learned_and_forgotten() {
 }
 
 #[test]
+fn a_wrong_smallest_size_does_not_stop_resizing() {
+    let mut m = desk("");
+    open(&mut m, 1..=2);
+    let half = rect(&m, 1);
+    let wrong = |m: &mut Model| assert!(m.learn(1, [half.w, half.h], [700, half.h], 4));
+    wrong(&mut m);
+    let a = rect(&m, 1);
+    assert_eq!(a.w, 700);
+    // dragged to a smaller size: that proves it, and the edge goes from where it was seen
+    m.dropped(1, a, Rect { w: 300, ..a }, (0, 0));
+    assert!((rect(&m, 1).w - 300).abs() <= 1, "{:?}", rect(&m, 1));
+    // the same for the keys, and for a neighbour
+    for (win, line) in [(1, "resize shrink width 100 px"), (2, "resize grow width 100 px")] {
+        let mut m = desk("");
+        open(&mut m, 1..=2);
+        wrong(&mut m);
+        m.focused(win);
+        run(&mut m, line);
+        assert!((rect(&m, 1).w - 600).abs() <= 1, "{line}: {:?}", rect(&m, 1));
+        // it was right after all: learned again, and from then on believed
+        let r = rect(&m, 1);
+        assert!(m.learn(1, [r.w, r.h], [700, r.h], 4));
+        run(&mut m, line);
+        assert_eq!(rect(&m, 1).w, 700, "{line}");
+        m.set_monitors(vec![screen(1, 0), screen(2, 1000)]);
+        assert!(rect(&m, 1).w < 700, "other screens, other sizes");
+    }
+}
+
+#[test]
 fn hidden_workspaces_are_laid_out_as_they_will_be_seen() {
     let mut m = desk("");
     open(&mut m, 1..=3);

@@ -91,11 +91,11 @@ fn a_whole_split_can_be_selected_and_moved() {
 fn an_edge_moves_and_only_its_neighbour_gives_way() {
     let mut t = of(3);
     let now = t.arrange(SCREEN, 0, 20, &|_| [0, 0]);
-    assert!(t.resize(1, Dir::Right, Amount::Pixels(100), &now));
+    assert_eq!(t.resize(1, Dir::Right, Amount::Pixels(100), &now), Some(vec![2]));
     let near = |t: &Tree, w, want: i32| (at(t, w).w - want).abs() <= 1;
-    assert!(near(&t, 1, 433) && near(&t, 2, 233) && near(&t, 3, 333));
-    assert!(!t.resize(1, Dir::Left, Amount::Percent(10), &now) && !t.resize(1, Dir::Up, Amount::Percent(10), &now));
-    assert!(t.resize(1, Dir::Right, Amount::Percent(-500), &now));
+    assert!(near(&t, 1, 433) && near(&t, 2, 233) && near(&t, 3, 333), "{:?}", [1, 2, 3].map(|w| at(&t, w).w));
+    assert!(t.resize(1, Dir::Left, Amount::Percent(10), &now).is_none() && t.resize(1, Dir::Up, Amount::Percent(10), &now).is_none());
+    assert_eq!(t.resize(1, Dir::Right, Amount::Percent(-500), &now), Some(vec![1]));
     assert!(near(&t, 1, 50));
 }
 
@@ -209,7 +209,7 @@ fn tabs_show_one_window_under_the_titles_of_all() {
     assert!(!t.focus_dir(Dir::Left) && t.focus_dir(Dir::Down) && t.seen() == [3]);
     // there is no edge to move between them
     let now = t.arrange(SCREEN, 0, 20, &|_| [0, 0]);
-    assert!(!t.resize(3, Dir::Up, Amount::Percent(10), &now));
+    assert!(t.resize(3, Dir::Up, Amount::Percent(10), &now).is_none());
     t.layout(&Reshape::Turn);
     assert_eq!((t.seen().len(), at(&t, 1).h), (3, 800), "side by side as before");
 }
@@ -238,7 +238,7 @@ fn a_split_can_be_a_tab_and_tabs_part_of_a_split() {
     t.layout(&Reshape::To(TABBED));
     t.insert(3);
     let now = t.arrange(SCREEN, 0, 20, &|_| [0, 0]);
-    assert!(t.resize(3, Dir::Left, Amount::Pixels(100), &now));
+    assert!(t.resize(3, Dir::Left, Amount::Pixels(100), &now).is_some());
     assert_eq!((at(&t, 1).w, at(&t, 3)), (400, Rect::new(400, 20, 600, 780)));
     // going there from outside shows the tab that was in front, not the nearest one
     t.focus(1);

@@ -283,6 +283,42 @@ def sizes():
     ok('and tiled again after', soon(lambda: wide('D') < screen / 2, 5), R('D'))
 
 
+def resizing():
+    """With the mouse and with keys, also after a program could not get smaller for a while."""
+    fit = lambda a, b: abs(R(a)[2] + 14 - R(b)[0]) <= 8
+
+    def drag(by):
+        x, y = R('A')[2] + 2, (R('A')[1] + R('A')[3]) // 2  # the edge to take hold of lies just outside of what is seen
+        at(x, y)
+        time.sleep(.15)
+        mouse(2)
+        for i in range(1, 11):
+            at(x + by * i // 10, y)
+            time.sleep(.03)
+        mouse(4)
+
+    stiff = '$f.MinimumSize=New-Object Drawing.Size 1700,300; ' + later(4000, '$f.MinimumSize=New-Object Drawing.Size 200,200')
+    for how in 'mouse', 'keys':
+        form('A', later(2500, stiff.replace('$t', '$q').replace('$q.Stop', '$this.Stop')))
+        form('B')
+        half = wide('A')
+        ok('needs more room for a while', soon(lambda: wide('A') >= 1680 and fit('A', 'B'), 5), (half, R('A'), R('B')))
+        time.sleep(4.5)
+        was = wide('A')
+        if how == 'mouse':
+            drag(-700)
+        else:
+            k('Win+Left')
+            msg('resize shrink width 700 px')
+        time.sleep(1.2)
+        ok(f'{how}: smaller, and stays so', abs(was - 700 - wide('A')) < 40 and fit('A', 'B'), (was, R('A'), R('B')))
+        if how == 'mouse':
+            drag(300)
+            time.sleep(1.2)
+            ok('mouse: larger again', abs(was - 400 - wide('A')) < 40 and fit('A', 'B'), (was, R('A'), R('B')))
+        close('A', 'B')
+
+
 def spiral():
     """New windows split the tile with the focus along its longer side."""
     for n in 'ABCDE':
@@ -567,7 +603,7 @@ def guard_late():
     return pid and tell('--guard', str(gone)).returncode == 0
 
 
-PARTS = [keys, titles, sizes, spiral, crowd, zoom, start_menu, outside, homes, game, ends]
+PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, game, ends]
 
 
 def main():

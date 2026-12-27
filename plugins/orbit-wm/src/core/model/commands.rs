@@ -2,7 +2,6 @@
 use super::*;
 use crate::core::command::{Adjust, Zoom};
 use crate::core::geom::Dir;
-use crate::core::tree::Amount;
 
 impl Model {
     /// What a rule or a shortcut does to one window.
@@ -161,60 +160,6 @@ impl Model {
             } else {
                 k.rect.y = k.rect.y.saturating_add(by);
             }
-        }
-    }
-
-    fn resize(&mut self, win: Win, lifted: bool, dir: Dir, either: bool, px: i32, by: Amount) {
-        if lifted {
-            if let Some(k) = self.wins.get_mut(&win) {
-                let across = matches!(dir, Dir::Left | Dir::Right);
-                let len = if across { &mut k.rect.w } else { &mut k.rect.h };
-                let new = len.saturating_add(px).clamp(80, 16_384);
-                let grown = new - *len;
-                *len = new;
-                if !dir.forward() {
-                    if across {
-                        k.rect.x = k.rect.x.saturating_sub(grown);
-                    } else {
-                        k.rect.y = k.rect.y.saturating_sub(grown);
-                    }
-                }
-            }
-            return;
-        }
-        let Some(now) = self.spaces.get(self.here()).map(|s| self.layout(s)) else { return };
-        let tree = &mut self.space().tree;
-        if !tree.resize(win, dir, by, &now) && either {
-            tree.resize(win, dir.back(), by, &now);
-        }
-    }
-
-    /// The end of a drag with the mouse, from `was` to `now` (visible frames). A moved tile trades places with the one under
-    /// the pointer, a resized one takes the edges it touches with it.
-    pub fn dropped(&mut self, win: Win, was: Rect, now: Rect, pointer: (i32, i32)) {
-        let Some(name) = self.space_of(win).map(str::to_string) else { return };
-        if self.floats(win) {
-            if let Some(k) = self.wins.get_mut(&win) {
-                k.rect = now;
-            }
-            return;
-        }
-        let Some(layout) = self.spaces.get(&name).map(|s| self.layout(s)) else { return };
-        if (was.w, was.h) != (now.w, now.h) {
-            if let Some(s) = self.spaces.get_mut(&name) {
-                for (dir, px) in now.grown_since(&was).into_iter().filter(|g| g.1 != 0) {
-                    s.tree.resize(win, dir, Amount::Pixels(px), &layout);
-                }
-            }
-            return;
-        }
-        if let Some(&(other, _)) = layout.wins.iter().find(|(w, r)| *w != win && r.contains(pointer)) {
-            if let Some(s) = self.spaces.get_mut(&name) {
-                s.tree.swap(win, other);
-            }
-        } else if let Some(m) = self.monitors.iter().position(|m| m.full.contains(pointer)) {
-            let to = self.monitors[m].shown.clone();
-            self.send(win, &to);
         }
     }
 }

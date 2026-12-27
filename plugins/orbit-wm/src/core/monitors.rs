@@ -39,6 +39,7 @@ impl Model {
             self.spaces.entry(now[i].shown.clone()).or_insert_with(|| Space::on(i));
         }
         self.monitors = now;
+        self.forget_sizes();
         self.prune();
         self.keep_in_sight(Seek::Enter);
     }
