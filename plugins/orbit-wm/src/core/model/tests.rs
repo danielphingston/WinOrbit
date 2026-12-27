@@ -167,6 +167,10 @@ fn programs_open_where_they_were_last() {
     n.read_notes(&(m.notes() + "discord.exe\t4\nbad\nx\t__i3_scratch\n"));
     assert_eq!((comes(&mut n, 1, "zen.exe", Came::Before), comes(&mut n, 2, "discord.exe", Came::New)), ("3".into(), "9".into()));
     assert_eq!(n.notes(), "discord.exe\t9\nzen.exe\t3\n");
+    comes(&mut n, 3, "late.exe", Came::New);
+    n.last.clear();
+    n.configure(&Config::parse("remember_workspace [exe=\"late\"]"));
+    assert_eq!(n.notes(), "late.exe\t1\n", "turned on while it is open");
     n.remove(1);
     n.configure(&Config::parse("remember_workspace no"));
     assert_eq!(comes(&mut n, 1, "zen.exe", Came::New), "1");

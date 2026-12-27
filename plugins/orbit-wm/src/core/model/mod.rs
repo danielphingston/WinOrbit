@@ -112,6 +112,7 @@ impl Model {
         (self.look, self.own) = (c.look.clone(), c.look.clone());
         (self.rules, self.back_and_forth) = (c.rules.clone(), c.back_and_forth);
         (self.split, self.home, self.remember) = (c.split, c.home.clone(), c.remember.clone());
+        self.known().into_iter().for_each(|w| self.note(w)); // those that are open already
     }
 
     pub fn here(&self) -> &str {
