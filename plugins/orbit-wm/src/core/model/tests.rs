@@ -4,7 +4,8 @@ use crate::core::geom::Dir;
 
 fn desk(config: &str) -> Model {
     let mut m = Model::default();
-    m.configure(&Config::parse(config));
+    // most of these are about rows, as i3 has them
+    m.configure(&Config::parse(&format!("auto_split no\n{config}")));
     m.set_monitors(vec![screen(1, 0)]);
     m
 }
@@ -336,4 +337,43 @@ fn windows_that_get_no_smaller_stay_on_the_screen() {
     let work = m.monitors[0].work;
     assert!((1..=4).all(|w| rect(&m, w).w == 400 && work.covers(&rect(&m, w))));
     assert!(rect(&m, 1).x < rect(&m, 2).x && rect(&m, 2).x < rect(&m, 3).x);
+}
+
+#[test]
+fn new_windows_wind_inwards() {
+    let mut m = desk("auto_split yes");
+    open(&mut m, 1..=5);
+    let r: Vec<Rect> = (1..=5).map(|w| rect(&m, w)).collect();
+    // beside, below, beside, below
+    assert!(r[1].x > r[0].right() - 1 && r[1].y == r[0].y);
+    assert!(r[2].y > r[1].bottom() - 1 && r[2].x == r[1].x);
+    assert!(r[3].x > r[2].right() - 1 && r[3].y == r[2].y);
+    assert!(r[4].y > r[3].bottom() - 1 && r[4].x == r[3].x);
+    // the first one keeps its half
+    assert!((r[0].w - 500).abs() < 10 && r[0].h > 700);
+
+    // a large tile in the middle of a row is halved itself, and the user's own choice comes first
+    let mut m = desk("auto_split yes");
+    open(&mut m, 1..=2);
+    let half = rect(&m, 1).w;
+    m.focused(1);
+    run(&mut m, "split h");
+    open(&mut m, 3..=3);
+    assert!(rect(&m, 3).y == rect(&m, 1).y && rect(&m, 3).w < half / 2 + 5 && rect(&m, 2).w == half);
+    // that was for one window only
+    open(&mut m, 4..=4);
+    assert!(rect(&m, 4).x == rect(&m, 3).x && rect(&m, 4).y > rect(&m, 3).y);
+
+    // tabs get more tabs, and moving to a workspace winds as well
+    let mut m = desk("auto_split yes");
+    open(&mut m, 1..=1);
+    run(&mut m, "layout tabbed");
+    open(&mut m, 2..=3);
+    assert_eq!(m.plan().strips[0].tabs.len(), 3);
+    for _ in 0..3 {
+        run(&mut m, "move container to workspace 2");
+    }
+    run(&mut m, "workspace 2");
+    let r: Vec<Rect> = [3, 2, 1].map(|w| rect(&m, w)).to_vec();
+    assert!(r[1].x > r[0].x && r[1].y == r[0].y && r[2].y > r[1].y && r[2].x == r[1].x, "{r:?}");
 }

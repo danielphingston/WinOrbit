@@ -37,8 +37,7 @@ impl Model {
                     }
                     (true, false) => {
                         s.floating.retain(|&w| w != win);
-                        s.tree.insert(win);
-                        s.lifted = false;
+                        self.put(&name, win, false);
                         if let Some(k) = self.wins.get_mut(&win) {
                             k.scratch = false;
                         }
@@ -112,7 +111,7 @@ impl Model {
                     self.show(&name);
                 }
             }
-            Command::Split(axis) => self.space().tree.split(*axis),
+            Command::Split(axis) => self.space().tree.choose(*axis),
             Command::Layout(how) => self.space().tree.layout(how),
             Command::Resize { dir, either, px, by } => {
                 if let Some(w) = win {

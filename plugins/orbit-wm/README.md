@@ -11,7 +11,7 @@ On its own, built with `cargo build --release -p orbit-wm`, it is `target\releas
 | `Win+Shift+1` .. `0` | Sends the window there |
 | `Win+Page Up` / `Page Down` | Previous, next workspace |
 | `Win`+arrows, `Win+Shift`+arrows | Focus, move |
-| `Win+H`, `Win+B` | The next window opens beside this one, or below it |
+| `Win+H`, `Win+B` | The next window opens beside this one, or below it. Otherwise it takes half of this tile along its longer side (`auto_split no` turns that off) |
 | `Win+T` | Turns the split around, or makes one of tabs again |
 | `Win+W`, `Win+Shift+W` | Tabbed, stacked: one window at a time under the titles of all. A click or the wheel on the titles changes it, as do the arrows |
 | `Win+F` | Full screen |
@@ -35,7 +35,7 @@ Tiles can be dragged with the mouse: onto another one to trade places, by an edg
 `%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
-Not in i3: `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+Not in i3: `auto_split yes|no`, `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
 regular expressions. Marks are on windows, not on splits. Not supported yet: `bar { }`, moving the mouse to focus.
 
 ## Limits

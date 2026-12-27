@@ -117,7 +117,7 @@ impl App {
         let mut tiles = 0;
         for &(w, sort) in &new {
             // many at once: halves of halves, instead of one row of slivers
-            if first && sort == Sort::Tile {
+            if first && sort == Sort::Tile && self.model.in_rows {
                 if tiles >= 2 {
                     self.model.run(&Command::Split(None));
                 }

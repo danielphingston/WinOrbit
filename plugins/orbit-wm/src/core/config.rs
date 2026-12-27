@@ -30,6 +30,8 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub start: Vec<Start>,
     pub back_and_forth: bool,
+    /// `auto_split no`
+    pub in_rows: bool,
     /// Line number and what is wrong with it.
     pub problems: Vec<(usize, String)>,
 }
@@ -119,6 +121,7 @@ impl Config {
                     _ => return Err("title_bars is show or hide".into()),
                 }
             }
+            "auto_split" => self.in_rows = !yes(rest)?,
             "show_marks" => look.marks = yes(rest)?,
             "dock_workspaces" => look.dock = Look::read_dock(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,

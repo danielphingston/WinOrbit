@@ -7,10 +7,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::command::{Command, Set, Where};
 use super::config::{Config, Look};
-use super::geom::Rect;
+use super::geom::{Axis, Rect};
 use super::monitors::Monitor;
 use super::rules::{About, Criteria, Rule};
-use super::tree::{Tree, Win};
+use super::tree::{ROOT, Tree, Win};
 pub use scratch::SCRATCHPAD;
 
 #[derive(Debug, Clone, Default)]
@@ -80,6 +80,8 @@ pub struct Model {
     own: Look,
     rules: Vec<Rule>,
     back_and_forth: bool,
+    /// New windows go next to the one with the focus, instead of into half of its tile.
+    pub in_rows: bool,
     opened: u64,
 }
 
@@ -93,6 +95,7 @@ impl Model {
     pub fn configure(&mut self, c: &Config) {
         (self.look, self.own) = (c.look.clone(), c.look.clone());
         (self.rules, self.back_and_forth) = (c.rules.clone(), c.back_and_forth);
+        self.in_rows = c.in_rows;
     }
 
     pub fn here(&self) -> &str {
@@ -152,11 +155,30 @@ impl Model {
         self.opened += 1;
         let (about, nth) = (a.about.clone(), self.opened);
         self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false, marks: vec![], about, nth });
-        let s = self.spaces.entry(name).or_insert_with(|| Space::on(screen));
-        if a.floating { s.floating.push(a.win) } else { s.tree.insert(a.win) }
-        s.lifted = a.floating;
+        self.spaces.entry(name.clone()).or_insert_with(|| Space::on(screen));
+        self.put(&name, a.win, a.floating);
         let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
         run.iter().for_each(|c| self.run_on(a.win, c));
+    }
+
+    /// Onto a workspace, with the focus of it.
+    fn put(&mut self, name: &str, win: Win, floating: bool) {
+        let axis = self.spaces.get(name).filter(|_| !floating && !self.in_rows).and_then(|s| self.longer(s));
+        let Some(s) = self.spaces.get_mut(name) else { return };
+        if axis.is_some() {
+            s.tree.split(axis);
+        }
+        if floating { s.floating.push(win) } else { s.tree.insert(win) }
+        s.lifted = floating;
+    }
+
+    /// Which way to halve the tile with the focus: along its longer side. One after the other, they wind inwards in a spiral.
+    fn longer(&self, s: &Space) -> Option<Axis> {
+        let on = s.tree.open_to_split()?;
+        let mut all = s.clone();
+        all.tree.zoom = ROOT; // its real size, however close it is
+        let r = self.layout(&all).wins.into_iter().find(|w| w.0 == on)?.1;
+        Some(if r.w >= r.h { Axis::Across } else { Axis::Down })
     }
 
     pub fn remove(&mut self, win: Win) {
@@ -225,9 +247,8 @@ impl Model {
             s.full = s.full.filter(|&w| w != win);
         }
         let at = self.at;
-        let s = self.spaces.entry(to.to_string()).or_insert_with(|| Space::on(at));
-        if floating { s.floating.push(win) } else { s.tree.insert(win) }
-        s.lifted = floating;
+        self.spaces.entry(to.to_string()).or_insert_with(|| Space::on(at));
+        self.put(to, win, floating);
         self.prune();
     }
 

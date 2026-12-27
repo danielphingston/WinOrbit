@@ -4,6 +4,23 @@ use crate::core::arrange::Layout;
 use crate::core::geom::Dir;
 
 impl Tree {
+    /// `split` on request of the user, which the next window follows also where it would split its tile by itself.
+    pub fn choose(&mut self, axis: Option<Axis>) {
+        self.split(axis);
+        self.chosen = self.focus;
+    }
+
+    /// The window whose tile the next one may share. None if it has its place already: as a tab, next to a whole split, or
+    /// where the user said.
+    pub fn open_to_split(&self) -> Option<Win> {
+        let (p, _) = self.seat(self.focus)?;
+        let said = self.chosen == self.focus || (p != ROOT && self.kids(p).len() == 1);
+        match self.nodes[&self.focus].kind {
+            Kind::Win(w) if !said && self.tabs(p).is_none() => Some(w),
+            _ => None,
+        }
+    }
+
     /// The next window opens beside (`Across`) or below (`Down`) the selected one. None: the other way than now.
     pub fn split(&mut self, axis: Option<Axis>) {
         let Some((p, i)) = self.seat(self.focus) else {

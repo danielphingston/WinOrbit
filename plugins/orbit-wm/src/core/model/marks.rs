@@ -62,9 +62,8 @@ impl Model {
         }
         if let Some(s) = self.spaces.get_mut(&space) {
             s.tree.focus(to);
-            s.tree.insert(win);
-            s.lifted = false;
         }
+        self.put(&space, win, false);
         if let Some(k) = self.wins.get_mut(&win) {
             k.space = space;
         }

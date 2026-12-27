@@ -46,12 +46,14 @@ pub struct Tree {
     focus: Id,
     /// The part that fills the screen. What is selected is always in it.
     pub(in crate::core) zoom: Id,
+    /// The window that the user has chosen a split for, until something opens there.
+    chosen: Id,
 }
 
 impl Default for Tree {
     fn default() -> Self {
         let root = Node { parent: NONE, share: 1.0, kind: Kind::Split { axis: Axis::Across, tabs: None, kids: vec![], last: NONE } };
-        Self { nodes: BTreeMap::from([(ROOT, root)]), next: ROOT + 1, focus: ROOT, zoom: ROOT }
+        Self { nodes: BTreeMap::from([(ROOT, root)]), next: ROOT + 1, focus: ROOT, zoom: ROOT, chosen: NONE }
     }
 }
 
@@ -268,6 +270,7 @@ impl Tree {
         let (parent, at) = self.seat(self.focus).map_or((ROOT, self.kids(ROOT).len()), |(p, i)| (p, i + 1));
         let id = self.add(Kind::Win(win));
         self.attach(parent, at, id);
+        self.chosen = NONE;
         self.select(id);
     }
 
