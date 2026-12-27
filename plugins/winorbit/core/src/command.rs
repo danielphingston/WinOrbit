@@ -78,6 +78,8 @@ pub enum Command {
     ResetBlocks,
     /// An image file behind the map, or none.
     Wallpaper { path: Option<String> },
+    /// Whatever Windows has, also when that changes.
+    WallpaperOfWindows,
     WallpaperDim { by: f64 },
     Undo,
     Redo,
@@ -170,6 +172,7 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("WinRust bar: hide", ShowBar { on: false }, false);
     add("Reset block positions", ResetBlocks, false);
     add("Wallpaper: none", Wallpaper { path: None }, false);
+    add("Wallpaper: same as Windows", WallpaperOfWindows, false);
     add("Wallpaper: brighter", WallpaperDim { by: -0.1 }, false);
     add("Wallpaper: dimmer", WallpaperDim { by: 0.1 }, false);
     add("Alt+Tab over administrator windows: on", AdminWindows { on: true }, false);

@@ -44,6 +44,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             return LRESULT(0);
         }
         WM_ACTIVATE | WM_DISPLAYCHANGE => queue(),
+        WM_SETTINGCHANGE if w.0 == SPI_SETDESKWALLPAPER.0 as usize => queue(),
         _ if m == taskbar_message() => QUEUE.with_borrow_mut(|q| q.push_back((WM_TASKBAR, w, l))),
         _ => {}
     }

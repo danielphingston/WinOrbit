@@ -19,7 +19,7 @@ use crate::ui::world::{Thing, WINDOWS};
 impl Host {
     pub(super) fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) {
         // From here on the user decides what is in front.
-        if !matches!(m, WM_DATA | WM_ACTIVATE | WM_TASKBAR | WM_DISPLAYCHANGE | WM_MOUSEMOVE | WM_CAPTURECHANGED) {
+        if !matches!(m, WM_DATA | WM_ACTIVATE | WM_TASKBAR | WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_MOUSEMOVE | WM_CAPTURECHANGED) {
             self.arriving = None;
         }
         match m {
@@ -45,6 +45,7 @@ impl Host {
             }
             WM_ACTIVATE => self.activated(w.0 & 0xFFFF != 0),
             WM_DISPLAYCHANGE => self.display_changed(),
+            WM_SETTINGCHANGE => self.look_at_wallpaper(),
             WM_CLOSE => {
                 if !self.shell {
                     self.quit = true;
@@ -100,6 +101,7 @@ impl Host {
                         self.summon(None);
                     }
                 }
+                Err(Msg::Paper(p)) => self.wallpaper_seen(p),
                 Err(Msg::Pictures(frame, seen)) => self.pictures_seen(frame, seen),
                 Err(Msg::Done(r)) => self.say(r.unwrap_or_else(|e| e)),
                 Err(Msg::Sound(r)) => self.sound_changed(r),

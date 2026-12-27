@@ -138,7 +138,15 @@ impl Host {
             Command::ResetBlocks => self.reset_blocks(),
             Command::Wallpaper { path } => {
                 self.say(if path.is_some() { "Wallpaper set" } else { "Wallpaper removed" });
-                self.change(|cfg| cfg.wallpaper = path);
+                self.change(|cfg| {
+                    cfg.wallpaper = path;
+                    cfg.wallpaper_follows = Some(false);
+                });
+            }
+            Command::WallpaperOfWindows => {
+                self.say("Home now has the wallpaper of Windows");
+                self.change(|cfg| cfg.wallpaper_follows = Some(true));
+                self.look_at_wallpaper();
             }
             Command::WallpaperDim { by } => {
                 self.change(|cfg| cfg.wallpaper_dim = (cfg.wallpaper_dim + by).clamp(0.0, 0.9));

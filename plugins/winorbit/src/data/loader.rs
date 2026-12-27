@@ -12,6 +12,7 @@ use super::files::{self, Listing, Recent};
 use super::steam::{self, Library};
 use super::telemetry::Telemetry;
 use super::text::{self, Chunk};
+use crate::host::Paper;
 use crate::sys::audio::{Output, Sound};
 use crate::sys::gfx::Pixels;
 use crate::sys::shell;
@@ -63,6 +64,8 @@ pub enum Msg {
     Done(Result<String, String>),
     /// A wallpaper was chosen, or the dialog cancelled.
     Picture(Option<String>),
+    /// The wallpaper, as it is now.
+    Paper(Paper),
     /// In which frame it was looked at, and whether each minimised window has a picture.
     Pictures(u32, Vec<(isize, bool)>),
     /// The volume after a change, or why there was none.

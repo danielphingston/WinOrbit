@@ -39,8 +39,7 @@ impl Map {
         alt.push(run("Work over administrator windows", admin, Command::AdminWindows { on: !admin }));
         let mut paper = vec![item("Choose a picture…", Action::PickWallpaper)];
         if let Some(p) = settings::windows_wallpaper() {
-            let on = c.wallpaper.as_ref() == Some(&p);
-            paper.push(run("Same as Windows", on, Command::Wallpaper { path: Some(p) }));
+            paper.push(run("Same as Windows", crate::host::follows(c, Some(&p)), Command::WallpaperOfWindows));
         }
         paper.push(run("None", c.wallpaper.is_none(), Command::Wallpaper { path: None }));
         if let Some(p) = &c.wallpaper {

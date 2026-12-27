@@ -111,6 +111,9 @@ pub struct Config {
     /// Image behind the map.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<String>,
+    /// It is that of Windows, also when Windows gets another one. Not set: in settings from before this was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wallpaper_follows: Option<bool>,
     /// How much of the wallpaper the theme colour covers, 0 to 1.
     pub wallpaper_dim: f64,
     pub groups: Vec<String>,
@@ -148,6 +151,7 @@ impl Default for Config {
             wheel_mode: WheelMode::Settle,
             live_previews: true,
             wallpaper: None,
+            wallpaper_follows: None,
             wallpaper_dim: 0.0,
             groups: vec![],
             placed: BTreeMap::new(),

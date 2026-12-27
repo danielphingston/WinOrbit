@@ -10,6 +10,7 @@ mod main_loop;
 mod message;
 mod modes;
 mod pad;
+mod paper;
 mod pictures;
 mod pointer;
 mod shell_keys;
@@ -45,6 +46,7 @@ use crate::ui::map::Map;
 use crate::ui::world::Thing;
 use hot_edge::HotEdge;
 use pad::Driver;
+pub use paper::{follows, Paper};
 use pointer::Press;
 use switching::Switching;
 
@@ -146,6 +148,8 @@ struct Host {
     check_focus: Option<Instant>,
     /// Until when the map stays in front although other windows open. The first input ends it.
     arriving: Option<Instant>,
+    /// The wallpaper when we last looked.
+    paper: Option<Paper>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -287,6 +291,7 @@ impl Host {
             last_poll: Instant::now(),
             check_focus: None,
             arriving: None,
+            paper: None,
         })
     }
 }

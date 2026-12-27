@@ -84,6 +84,7 @@ impl Host {
             self.visible.store(true, Relaxed);
             self.sampler.unpark();
             self.look_around();
+            self.look_at_wallpaper();
             self.map.tick_clock();
             self.dirty = true;
             self.last_frame = Instant::now();

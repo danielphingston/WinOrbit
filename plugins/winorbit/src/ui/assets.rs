@@ -114,7 +114,10 @@ impl Assets {
             }
             Msg::Image(src, px, None) => {
                 if let Some(i) = tier(px) {
-                    self.images.entry(src).or_default().by_size[i] = Some(Slot::Missing(self.now));
+                    let slot = &mut self.images.entry(src).or_default().by_size[i];
+                    if !matches!(slot, Some(Slot::Ready { .. })) {
+                        *slot = Some(Slot::Missing(self.now));
+                    }
                 }
             }
             Msg::List(path, l) => {
@@ -246,6 +249,12 @@ impl Assets {
         let alpha = ((now - earliest) / FADE).clamp(0.0, 1.0);
         self.busy |= alpha < 1.0;
         Some((img, alpha as f32))
+    }
+
+    /// The file has another picture now. The old one is shown until the new one is there.
+    pub fn reload(&self, src: &ImgSrc) {
+        let there = self.images.get(src).into_iter().flat_map(|s| SIZES.iter().zip(&s.by_size)).filter(|s| s.1.is_some());
+        there.for_each(|(&px, _)| self.loader.request(Job::Image(src.clone(), px)));
     }
 
     /// True once a source is known to have no image at all.

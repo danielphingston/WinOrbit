@@ -41,7 +41,7 @@ impl Host {
         self.edit(cfg);
     }
 
-    fn config_changed(&mut self) {
+    pub(super) fn config_changed(&mut self) {
         self.map.apply_theme();
         self.map.resync();
         let wanted = wanted(&self.map.cfg, self.shell);
