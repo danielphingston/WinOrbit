@@ -198,6 +198,9 @@ impl App {
         }
         let w = focus::front();
         if !self.model.visible(w) {
+            if self.hidden.contains(&w) && self.model.focused_window().is_none() {
+                return focus::give(None); // what is typed must not go to a window that nobody sees
+            }
             // some programs give their window its title or frame only after it was shown
             if w != 0 && !self.model.knows(w) && self.sort(w) != Sort::No {
                 self.look(false);

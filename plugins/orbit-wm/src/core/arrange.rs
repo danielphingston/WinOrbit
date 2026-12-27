@@ -49,6 +49,10 @@ impl Layout {
         self.title * 5 / 2
     }
 
+    pub(in crate::core) fn place(&self, id: Id) -> Option<Rect> {
+        self.nodes.get(&id).copied()
+    }
+
     /// The pixels that a split shares out between its `n` children.
     pub fn room(&self, split: Id, axis: Axis, n: usize) -> i32 {
         self.nodes.get(&split).map_or(0, |r| r.along(axis)) - self.gap * n.saturating_sub(1) as i32

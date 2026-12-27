@@ -121,6 +121,7 @@ impl Config {
                 }
             }
             "auto_split" => self.split = if rest == "golden" { Split::Golden } else if yes(rest)? { Split::Half } else { Split::No },
+            "zoom_animation" => look.zoom_ms = if rest == "no" { 0 } else { rest.trim_end_matches("ms").trim_end().parse().ok().filter(|n| (0..=2000).contains(n)).ok_or("zoom_animation is a number of milliseconds, or no")? },
             "show_marks" => look.marks = yes(rest)?,
             "dock_workspaces" => look.dock = Look::read_dock(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,

@@ -1,6 +1,7 @@
 pub mod arrange;
 pub mod command;
 pub mod config;
+pub mod flight;
 pub mod geom;
 pub mod keys;
 pub mod look;

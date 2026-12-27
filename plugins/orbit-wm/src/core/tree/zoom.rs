@@ -3,7 +3,7 @@ use super::*;
 
 impl Tree {
     /// Whether `inner` is `outer` or lies somewhere in it.
-    pub(super) fn holds(&self, outer: Id, mut inner: Id) -> bool {
+    pub(in crate::core) fn holds(&self, outer: Id, mut inner: Id) -> bool {
         while inner != outer {
             let Some((p, _)) = self.seat(inner) else { return false };
             inner = p;

@@ -19,6 +19,8 @@ pub struct Look {
     pub round: Option<bool>,
     /// Tiles keep their title bars.
     pub titles: bool,
+    /// How long zooming takes, in milliseconds. 0: it is there at once.
+    pub zoom_ms: i32,
     /// The titles of tabs say which marks a window has.
     pub marks: bool,
     /// The workspaces on PowerToys' dock: at which end, and how far from it.
@@ -46,6 +48,7 @@ impl Default for Look {
             titles_of: [None; 3],
             round: None,
             titles: true,
+            zoom_ms: 200,
             marks: true,
             dock: Some((DockSide::Left, 130)),
         }

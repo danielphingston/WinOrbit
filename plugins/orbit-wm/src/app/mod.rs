@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use orbit_wm::core::command::parse_line;
 use orbit_wm::core::config::{Config, MAIN_MODE};
+use orbit_wm::core::flight::Scene;
 use orbit_wm::core::geom::Rect;
 use orbit_wm::core::model::Model;
 use orbit_wm::core::tree::Win;
@@ -23,6 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::sys::cloak::Cloak;
 use crate::sys::dock::{Dock, WM_SPACE};
 use crate::sys::events::{self, Event};
+use crate::sys::flight::{Flights, WM_LANDED};
 use crate::sys::frames::Frames;
 use crate::sys::hook::{self, WM_KEY};
 use crate::sys::icons::IconTiles;
@@ -65,6 +67,9 @@ pub struct App {
     frames: Frames,
     strips: Strips,
     icons: IconTiles,
+    flights: Flights,
+    /// What was on the screen last.
+    scene: Option<Scene>,
     dock: Dock,
     guard: Option<Child>,
     /// The window in the user's hand, and where it was.
@@ -104,6 +109,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 hook::answered();
             }
             WM_TAB => _ = with(|a| a.picked(wp as Win)),
+            WM_LANDED => _ = with(App::landed),
             WM_SPACE => _ = with(|a| a.space_picked(wp)),
             WM_TIMER => {
                 if wp != TICK {
@@ -171,6 +177,8 @@ pub fn run() -> Result<(), String> {
         frames: Frames::new(),
         strips: Strips::new(),
         icons: IconTiles::new(),
+        flights: Flights::new(window),
+        scene: None,
         dock: Dock::default(),
         guard: None,
         held: None,
