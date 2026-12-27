@@ -8,6 +8,7 @@ pub struct Visual {
     /// Where the ring has its colours from. The wallpaper always glows in its own.
     pub colours: Colours,
     pub strength: Strength,
+    pub frames: Frames,
     /// Slow movement only, and nothing that flashes on the beat.
     pub calm: bool,
     /// Only while a program that Windows knows as a player is playing: no games, calls or notifications.
@@ -43,6 +44,16 @@ pub enum Strength {
     Subtle,
     Normal,
     Strong,
+}
+
+/// How often a second home is drawn while it moves to the music. Half as often is about half the work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Frames {
+    #[serde(rename = "30")]
+    Thirty,
+    #[default]
+    #[serde(rename = "60")]
+    Sixty,
 }
 
 impl Visual {
@@ -84,6 +95,24 @@ impl Colours {
     }
 }
 
+impl Frames {
+    pub const ALL: [Frames; 2] = [Frames::Sixty, Frames::Thirty];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Frames::Thirty => "30, uses less power",
+            Frames::Sixty => "60, smoothest",
+        }
+    }
+
+    pub fn hz(self) -> u32 {
+        match self {
+            Frames::Thirty => 30,
+            Frames::Sixty => 60,
+        }
+    }
+}
+
 impl Strength {
     pub const ALL: [Strength; 3] = [Strength::Subtle, Strength::Normal, Strength::Strong];
 
@@ -112,9 +141,12 @@ mod tests {
     #[test]
     fn it_is_off_until_chosen_and_survives_saving() {
         assert_eq!(Config::default().visualiser.effect, Effect::Off);
-        let v = Visual { effect: Effect::Both, colours: Colours::Cover, strength: Strength::Strong, calm: true, players_only: true };
+        let v = Visual { effect: Effect::Both, colours: Colours::Cover, strength: Strength::Strong, frames: Frames::Thirty, calm: true, players_only: true };
         let text = toml::to_string(&Config { visualiser: v, ..Default::default() }).unwrap();
         assert_eq!(toml::from_str::<Config>(&text).unwrap().visualiser, v);
+        // settings from before there was a choice
+        let old = Config::parse("[visualiser]\neffect = \"wallpaper\"").unwrap().visualiser;
+        assert_eq!((old.effect, old.frames), (Effect::Wallpaper, Frames::Sixty));
         assert!(!toml::to_string(&Config::default()).unwrap().contains("visualiser"));
     }
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AltTabStyle, Colours, Dock, Effect, Motion, Pin, Strength, Target, View, WheelMode};
+use crate::config::{AltTabStyle, Colours, Dock, Effect, Frames, Motion, Pin, Strength, Target, View, WheelMode};
 use crate::theme::parse_hex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +91,7 @@ pub enum Command {
     Visualiser { effect: Effect },
     VisualColours { colours: Colours },
     VisualStrength { strength: Strength },
+    VisualFrames { frames: Frames },
     VisualCalm { on: bool },
     VisualPlayersOnly { on: bool },
     Undo,
@@ -195,6 +196,9 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     }
     for strength in self::Strength::ALL {
         add(&format!("Visualiser strength: {}", strength.label()), VisualStrength { strength }, false);
+    }
+    for frames in self::Frames::ALL {
+        add(&format!("Visualiser frames per second: {}", frames.label()), VisualFrames { frames }, false);
     }
     add("Visualiser calm mode: on", VisualCalm { on: true }, false);
     add("Visualiser calm mode: off", VisualCalm { on: false }, false);

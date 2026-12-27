@@ -166,6 +166,7 @@ impl Host {
             Command::Visualiser { .. }
             | Command::VisualColours { .. }
             | Command::VisualStrength { .. }
+            | Command::VisualFrames { .. }
             | Command::VisualCalm { .. }
             | Command::VisualPlayersOnly { .. } => self.visualise(c),
             Command::AdminWindows { on } => {

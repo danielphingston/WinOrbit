@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::geom::R;
 
 pub use choices::{AltTabStyle, Feel, Motion, View, WheelMode, MAX_TUNE, MIN_TUNE};
-pub use visual::{Colours, Effect, Strength, Visual};
+pub use visual::{Colours, Effect, Frames, Strength, Visual};
 
 /// What a pin opens.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

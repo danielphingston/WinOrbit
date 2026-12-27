@@ -16,7 +16,7 @@ impl Host {
             calm: v.calm || map.still,
             players_only: v.players_only,
             cover: v.effect.ring() && v.colours == Colours::Cover,
-            hz: if on_battery { 30 } else { 60 },
+            hz: if on_battery { 30 } else { v.frames.hz() },
         });
         if self.listener.set(want) && want.is_none() {
             self.map.pulse.now = Default::default();
@@ -36,6 +36,7 @@ impl Host {
             }
             Command::VisualColours { colours } => set(self, &|v| v.colours = colours),
             Command::VisualStrength { strength } => set(self, &|v| v.strength = strength),
+            Command::VisualFrames { frames } => set(self, &|v| v.frames = frames),
             Command::VisualCalm { on } => set(self, &|v| v.calm = on),
             Command::VisualPlayersOnly { on } => set(self, &|v| v.players_only = on),
             _ => {}

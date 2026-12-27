@@ -1,6 +1,6 @@
 //! The Options menu.
 use orbit_core::command::{Panel, TUNE};
-use orbit_core::config::{Colours, Effect, Strength, Target, Visual};
+use orbit_core::config::{Colours, Effect, Frames, Strength, Target, Visual};
 use orbit_core::{AltTabStyle, Command, Config, Motion, View, WheelMode};
 
 use super::hud::Action;
@@ -105,10 +105,12 @@ fn visual_rows(v: &Visual) -> Vec<Entry<Action>> {
     let mut rows: Vec<_> = Effect::ALL.iter().map(|&e| run(e.label(), v.effect == e, Command::Visualiser { effect: e })).collect();
     let colours = Colours::ALL.iter().map(|&c| run(c.label(), v.colours == c, Command::VisualColours { colours: c })).collect();
     let strength = Strength::ALL.iter().map(|&s| run(s.label(), v.strength == s, Command::VisualStrength { strength: s })).collect();
+    let frames = Frames::ALL.iter().map(|&f| run(f.label(), v.frames == f, Command::VisualFrames { frames: f })).collect();
     rows.extend([
         Entry::Line,
         Entry::Sub("Colours of the ring".into(), colours),
         Entry::Sub("Strength".into(), strength),
+        Entry::Sub("Frames per second".into(), frames),
         run("Calm, without flashes", v.calm, Command::VisualCalm { on: !v.calm }),
         run("Only while a player is playing", v.players_only, Command::VisualPlayersOnly { on: !v.players_only }),
     ]);
