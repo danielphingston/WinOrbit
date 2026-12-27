@@ -18,6 +18,7 @@ On its own, built with `cargo build --release -p orbit-wm`, it is `target\releas
 | `Win`+wheel, `Win+Ctrl+Up` / `Down` | Zooms into the group of tiles under the pointer, then a smaller one, then one window; and out again |
 | `Win+Y` | Title bars of the tiles off and on |
 | `Win+Shift+Space`, `Win+Ctrl+Space` | Floating on or off, focus between floating windows and tiles |
+| `Win+Shift+\`, `Win+\` | Puts the window aside on the scratchpad; shows it on any workspace, or hides it again |
 | `Win+Shift+A`, `Win+Shift+Z` | Selects the split around the window, or back into it |
 | `Win+Z` | Resizing with the arrows, Esc ends it |
 | `Win+Ctrl+=`, `Win+Ctrl+-` | Wider and narrower gaps |
@@ -34,7 +35,7 @@ Tiles can be dragged with the mouse: onto another one to trade places, by an edg
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
 Not in i3: `zoom in|out|off`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
-regular expressions. Not supported yet: scratchpad, marks, `bar { }`, moving the mouse to focus.
+regular expressions. Not supported yet: marks, `bar { }`, moving the mouse to focus.
 
 ## Limits
 

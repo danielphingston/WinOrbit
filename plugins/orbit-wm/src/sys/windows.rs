@@ -183,9 +183,9 @@ pub fn unmaximise(w: Win) {
     unsafe { ShowWindow(h(w), SW_SHOWNOACTIVATE) };
 }
 
-/// Above the other windows, still without the focus.
-pub fn raise(w: Win) {
-    unsafe { SetWindowPos(h(w), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+/// Right below another window, or above all others for 0. Without the focus.
+pub fn stack(w: Win, below: Win) {
+    unsafe { SetWindowPos(h(w), h(below), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
 }
 
 pub fn close(w: Win) {

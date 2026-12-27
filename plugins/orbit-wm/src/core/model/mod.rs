@@ -1,5 +1,6 @@
 //! The whole desktop: workspaces, their windows, and what the commands do to them.
 mod commands;
+mod scratch;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -9,6 +10,7 @@ use super::geom::Rect;
 use super::monitors::Monitor;
 use super::rules::{About, Rule};
 use super::tree::{Tree, Win};
+pub use scratch::SCRATCHPAD;
 
 #[derive(Debug, Clone, Default)]
 pub struct Space {
@@ -43,6 +45,8 @@ pub(in crate::core) struct Known {
     pub(in crate::core) rect: Rect,
     /// The smallest size it has shown it takes, zeros if unknown.
     pub(in crate::core) min: [i32; 2],
+    /// It belongs to the scratchpad, shown or not.
+    scratch: bool,
 }
 
 /// A window that has just appeared.
@@ -137,9 +141,9 @@ impl Model {
             return;
         }
         let screen = a.monitor.and_then(|id| self.monitors.iter().position(|m| m.id == id)).unwrap_or(self.at);
-        let owner = self.space_of(a.owner).map(str::to_string);
+        let owner = self.space_of(a.owner).filter(|s| *s != SCRATCHPAD).map(str::to_string);
         let name = owner.unwrap_or_else(|| self.monitors[screen].shown.clone());
-        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0] });
+        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], scratch: false });
         let s = self.spaces.entry(name).or_insert_with(|| Space::on(screen));
         if a.floating { s.floating.push(a.win) } else { s.tree.insert(a.win) }
         s.lifted = a.floating;
@@ -161,6 +165,9 @@ impl Model {
     /// The user went to this window by other means: a click, Alt+Tab, the map.
     pub fn focused(&mut self, win: Win) {
         let Some(name) = self.space_of(win).map(str::to_string) else { return };
+        if name == SCRATCHPAD {
+            return self.fetch(win);
+        }
         self.show(&name);
         let s = self.space();
         s.lifted = !s.tree.focus(win);
@@ -185,7 +192,7 @@ impl Model {
     }
 
     fn resolve(&self, to: &Where) -> Option<String> {
-        let mut names: Vec<&String> = self.spaces.keys().collect();
+        let mut names: Vec<&String> = self.spaces.keys().filter(|n| *n != SCRATCHPAD).collect();
         names.sort_by_key(|n| order(n));
         let i = names.iter().position(|n| *n == self.here())?;
         match to {
@@ -231,9 +238,9 @@ impl Model {
         self.run_on(win, &Command::Fullscreen(if on { Set::On } else { Set::Off }));
     }
 
-    /// All workspaces, in order, with how many windows they hold.
+    /// All workspaces but the scratchpad, in order, with how many windows they hold.
     pub fn overview(&self) -> Vec<(&str, usize)> {
-        let mut v: Vec<_> = self.spaces.iter().map(|(n, s)| (n.as_str(), s.windows().len())).collect();
+        let mut v: Vec<_> = self.spaces.iter().filter(|(n, _)| *n != SCRATCHPAD).map(|(n, s)| (n.as_str(), s.windows().len())).collect();
         v.sort_by_key(|v| order(v.0));
         v
     }

@@ -161,6 +161,7 @@ fn no_window_is_lost_whatever_is_pressed() {
         "workspace 2", "workspace 3", "workspace prev", "move container to workspace 2", "move container to workspace 1",
         "floating toggle", "fullscreen", "focus parent", "focus mode_toggle", "resize grow width 10 px", "resize shrink height 30 px",
         "zoom in", "zoom in", "zoom out", "title_bars toggle", "layout tabbed", "layout stacking", "layout toggle all",
+        "move scratchpad", "scratchpad show", "scratchpad show", "floating disable",
     ];
     let mut m = desk("gaps inner 4\ndefault_border pixel 2");
     let (mut seed, mut next, mut open) = (3u64, 1, vec![]);
@@ -214,4 +215,31 @@ fn tabs_behind_are_hidden_until_they_are_picked() {
     assert_eq!((m.plan().hide, m.visible(1)), (vec![2], true));
     run(&mut m, "fullscreen toggle");
     assert!(m.plan().strips.is_empty());
+}
+
+#[test]
+fn the_scratchpad_puts_windows_aside_and_brings_them_anywhere() {
+    let mut m = desk("");
+    open(&mut m, 1..=3);
+    run(&mut m, "move scratchpad; move scratchpad");
+    assert_eq!((m.plan().show.len(), m.plan().hide.len(), m.focused_window()), (1, 2, Some(1)));
+    // half as wide and three quarters as high as the screen, in the middle
+    run(&mut m, "workspace 5; scratchpad show");
+    assert_eq!((m.focused_window(), rect(&m, 3), m.floats(3)), (Some(3), Rect::new(250, 121, 500, 582), true));
+    // one after the other
+    run(&mut m, "scratchpad show");
+    assert!(m.focused_window().is_none());
+    run(&mut m, "scratchpad show");
+    assert_eq!(m.focused_window(), Some(2));
+    // left behind on another workspace, it comes along; it is not one that next and prev go to
+    run(&mut m, "workspace 1; scratchpad show");
+    assert_eq!((m.space_of(2), m.focused_window(), m.overview()), (Some("1"), Some(2), vec![("1", 2)]));
+    run(&mut m, "focus mode_toggle; scratchpad show");
+    assert_eq!(m.focused_window(), Some(2), "seen but without the focus: only gets that");
+    // tiled again, it is a window like any other
+    run(&mut m, "floating disable; scratchpad show");
+    assert_eq!((m.floats(2), m.focused_window(), m.known().len()), (false, Some(3), 3));
+    run(&mut m, "scratchpad show");
+    m.focused(3); // picked on the map
+    assert_eq!((m.space_of(3), m.visible(3)), (Some("1"), true));
 }

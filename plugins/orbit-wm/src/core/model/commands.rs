@@ -7,6 +7,13 @@ use crate::core::tree::Amount;
 impl Model {
     /// What a rule or a shortcut does to one window.
     pub(super) fn run_on(&mut self, win: Win, c: &Command) {
+        match (c, self.space_of(win) == Some(SCRATCHPAD)) {
+            (Command::Stash, _) => return self.stash(win),
+            (Command::Scratchpad, _) => return self.scratchpad_of(win),
+            (Command::Floating(set), true) if !set.of(true) => self.fetch(win),
+            (Command::Fullscreen(_), true) => return,
+            _ => {}
+        }
         let Some(name) = self.space_of(win).map(str::to_string) else { return };
         let Some(s) = self.spaces.get_mut(&name) else { return };
         match c {
@@ -27,6 +34,9 @@ impl Model {
                         s.floating.retain(|&w| w != win);
                         s.tree.insert(win);
                         s.lifted = false;
+                        if let Some(k) = self.wins.get_mut(&win) {
+                            k.scratch = false;
+                        }
                     }
                     _ => {}
                 }
@@ -80,6 +90,11 @@ impl Model {
                 let wins = if lifted { win.into_iter().collect() } else { self.space().tree.selected() };
                 wins.into_iter().for_each(|w| self.send(w, &to));
             }
+            Command::Stash => {
+                let wins = if lifted { win.into_iter().collect() } else { self.space().tree.selected() };
+                wins.into_iter().for_each(|w| self.stash(w));
+            }
+            Command::Scratchpad => self.scratchpad(),
             Command::Go(to) => {
                 let back = self.back_and_forth && matches!(to, Where::Name(n) if n == self.here());
                 if let Some(name) = self.resolve(if back { &Where::Back } else { to }) {

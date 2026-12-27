@@ -189,9 +189,9 @@ impl Config {
             "for_window" => {
                 let (when, run) = Criteria::parse(rest)?;
                 let run = parse_line(run)?;
-                let able = |c: &Command| matches!(c, Command::Floating(_) | Command::Fullscreen(_) | Command::MoveTo(_));
+                let able = |c: &Command| matches!(c, Command::Floating(_) | Command::Fullscreen(_) | Command::MoveTo(_) | Command::Stash);
                 if !run.iter().all(able) {
-                    return Err("a rule can only float, move to a workspace or make fullscreen".into());
+                    return Err("a rule can only float, make fullscreen, or move to a workspace or the scratchpad".into());
                 }
                 self.rules.push(Rule { when, run });
             }

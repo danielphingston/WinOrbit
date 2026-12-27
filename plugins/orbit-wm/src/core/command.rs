@@ -53,6 +53,10 @@ pub enum Command {
     /// In pixels for a floating window; a tile goes one place further.
     Move(Dir, i32),
     MoveTo(Where),
+    /// Onto the scratchpad.
+    Stash,
+    /// Shows a window of the scratchpad, or hides it.
+    Scratchpad,
     Go(Where),
     Split(Option<Axis>),
     Layout(Reshape),
@@ -143,6 +147,7 @@ fn place(rest: &str) -> Option<Where> {
     let rest = rest.strip_prefix("--no-auto-back-and-forth ").unwrap_or(rest);
     Some(match unquote(rest) {
         "" => return None,
+        inner if inner.starts_with("__") => return None, // i3 keeps these to itself, as the scratchpad
         "next" | "next_on_output" => Where::Next,
         "prev" | "prev_on_output" => Where::Prev,
         "back_and_forth" => Where::Back,
@@ -168,11 +173,13 @@ fn one(s: &str) -> Option<Command> {
         },
         "move" => match dir(arg?) {
             Some(d) => Command::Move(d, words.get(1).map_or(Some(10), |n| n.trim_end_matches("px").parse().ok())?),
+            None if words.iter().filter(|w| !matches!(**w, "container" | "window" | "to")).eq(&["scratchpad"]) => Command::Stash,
             None => {
                 let to = ["container to workspace ", "window to workspace ", "to workspace ", "workspace "];
                 Command::MoveTo(place(to.iter().find_map(|p| rest.strip_prefix(p))?)?)
             }
         },
+        "scratchpad" => (rest == "show").then_some(Command::Scratchpad)?,
         "workspace" => Command::Go(place(rest)?),
         "split" => Command::Split(match arg? {
             "h" | "horizontal" => Some(Axis::Across),
@@ -269,6 +276,9 @@ mod tests {
             ("move left 20 px", Command::Move(Dir::Left, 20)),
             ("workspace \"2: web\"", Command::Go(name("2: web"))),
             ("workspace back_and_forth", Command::Go(Where::Back)),
+            ("move container to scratchpad", Command::Stash),
+            ("move scratchpad", Command::Stash),
+            ("scratchpad show", Command::Scratchpad),
             ("split v", Command::Split(Some(Axis::Down))),
             ("layout toggle split", Command::Layout(Reshape::Turn)),
             ("layout stacking", Command::Layout(Reshape::To(Shape::Tabs(Tabs::Stacked)))),
@@ -293,6 +303,6 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert_eq!(parse_line("exec \"a, b; c\"").unwrap(), [Command::Exec("a, b; c".into())]);
         assert!(parse_line("kill; dance").unwrap_err().contains("dance"));
-        assert!(parse("layout toggle round").is_err() && parse("focus").is_err());
+        assert!(parse("layout toggle round").is_err() && parse("focus").is_err() && parse("workspace __x").is_err());
     }
 }

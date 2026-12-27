@@ -1,6 +1,7 @@
 //! From the model's answer to the screen.
 use orbit_wm::core::arrange::Tab;
 use orbit_wm::core::config::Tone;
+use orbit_wm::core::model::SCRATCHPAD;
 use orbit_wm::core::plan::{Placed, Plan};
 
 use super::*;
@@ -33,8 +34,11 @@ impl App {
         if focus {
             focus::give(plan.focus);
             // i3 keeps floating windows above the tiles
-            for p in plan.show.iter().filter(|p| p.floating && Some(p.win) != plan.focus) {
-                windows::raise(p.win);
+            let floats: Vec<Win> = plan.show.iter().filter(|p| p.floating).map(|p| p.win).collect();
+            if floats.last().is_some_and(|&w| Some(w) == plan.focus) {
+                floats.windows(2).rev().for_each(|w| windows::stack(w[0], w[1]));
+            } else {
+                floats.iter().for_each(|&w| windows::stack(w, 0));
             }
         }
         // last, so that Windows never has to find another window for the focus by itself
@@ -89,7 +93,7 @@ impl App {
         for w in plan.show.iter().map(|p| p.win).chain(plan.hide.iter().copied()) {
             let Some(space) = self.model.space_of(w) else { continue };
             if self.marks.get(&w).is_none_or(|s| s != space) {
-                windows::mark(w, Some(space));
+                windows::mark(w, Some(if space == SCRATCHPAD { "Scratchpad" } else { space }));
                 self.marks.insert(w, space.to_string());
             }
         }
