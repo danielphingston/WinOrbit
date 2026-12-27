@@ -7,8 +7,15 @@ use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use super::Host;
 use crate::store;
 use crate::data::loader::Msg;
+use crate::sys::shell::user_shell;
 use crate::sys::{from_wide, hook, keys, taskbar, tiling};
 use crate::ui::world::{pin_thing, Thing};
+
+/// As the shell the watchdog starts it. Then this start would only get in the way.
+pub(super) fn wanted_at_sign_in() -> bool {
+    let shell = user_shell().is_some_and(|s| s.to_lowercase().contains("orbital-watchdog"));
+    !shell && store::load().0.start_with_windows
+}
 
 impl Host {
     /// Replaces the config, remembering the old one for undo.

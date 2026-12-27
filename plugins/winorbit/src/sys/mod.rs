@@ -1,6 +1,7 @@
 //! Everything that talks to Windows.
 pub mod audio;
 pub mod bars;
+pub mod ear;
 pub mod gfx;
 pub mod hook;
 mod win_used;
@@ -10,6 +11,7 @@ pub mod menu;
 pub mod pad;
 pub mod priority;
 pub mod panels;
+pub mod player;
 pub mod settings;
 pub mod shell;
 pub mod shellkeys;

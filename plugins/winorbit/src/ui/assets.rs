@@ -252,9 +252,12 @@ impl Assets {
     }
 
     /// The file has another picture now. The old one is shown until the new one is there.
-    pub fn reload(&self, src: &ImgSrc) {
-        let there = self.images.get(src).into_iter().flat_map(|s| SIZES.iter().zip(&s.by_size)).filter(|s| s.1.is_some());
-        there.for_each(|(&px, _)| self.loader.request(Job::Image(src.clone(), px)));
+    pub fn reload(&self, path: &str) {
+        let of = |src: &ImgSrc| matches!(src, ImgSrc::File(p) | ImgSrc::Glow(p, _) if &**p == path);
+        for (src, slots) in self.images.iter().filter(|i| of(i.0)) {
+            let there = SIZES.iter().zip(&slots.by_size).filter(|s| s.1.is_some());
+            there.for_each(|(&px, _)| self.loader.request(Job::Image(src.clone(), px)));
+        }
     }
 
     /// True once a source is known to have no image at all.

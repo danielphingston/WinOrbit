@@ -4,11 +4,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
+use orbit_core::Col;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use super::ai::Plan;
 use super::files::{self, Listing, Recent};
+use super::glow;
+use super::spectrum::Spectrum;
 use super::steam::{self, Library};
 use super::telemetry::Telemetry;
 use super::text::{self, Chunk};
@@ -31,6 +34,8 @@ pub enum ImgSrc {
     Glyph(char),
     /// An image file decoded directly.
     File(Arc<str>),
+    /// What of an image file can glow, see [`glow::glow`].
+    Glow(Arc<str>, u8),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -41,6 +46,8 @@ pub enum Job {
     Text(Arc<str>, u64, bool),
     Apps,
     Games,
+    /// The colours of an image file.
+    Tints(Arc<str>),
     /// Recently used files, looking for changes below these folders.
     Recents(Vec<Arc<str>>),
 }
@@ -64,6 +71,10 @@ pub enum Msg {
     Done(Result<String, String>),
     /// A wallpaper was chosen, or the dialog cancelled.
     Picture(Option<String>),
+    /// What the computer plays.
+    Heard(Box<Spectrum>),
+    /// The colours of an image file, or of the album cover.
+    Tints(Option<Arc<str>>, [Option<Col>; glow::PARTS]),
     /// The wallpaper, as it is now.
     Paper(Paper),
     /// In which frame it was looked at, and whether each minimised window has a picture.
@@ -167,6 +178,7 @@ fn run(job: Job) -> Msg {
                 ImgSrc::Thumb(n) => shell::shell_image(n, px as i32, false),
                 ImgSrc::Glyph(_) => None,
                 ImgSrc::File(n) => shell::load_image(n, px as u32),
+                ImgSrc::Glow(n, part) => shell::load_image(n, px as u32).map(|p| glow::glow(&p, *part)),
             };
             Msg::Image(src, px, img)
         }
@@ -177,6 +189,10 @@ fn run(job: Job) -> Msg {
         Job::Text(p, at, brief) => {
             let c = text::read(&p, at, brief);
             Msg::Text(p, c)
+        }
+        Job::Tints(p) => {
+            let tints = shell::load_image(&p, 256).map(|i| glow::tints(&i)).unwrap_or_default();
+            Msg::Tints(Some(p), tints)
         }
         Job::Apps => Msg::Apps(apps()),
         Job::Games => Msg::Games(steam::library()),

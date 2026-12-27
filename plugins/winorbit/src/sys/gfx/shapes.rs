@@ -43,6 +43,13 @@ impl Gfx {
         }
     }
 
+    /// A line with round ends.
+    pub fn bar(&self, a: V2, b: V2, width: f64, c: Col) {
+        if c[3] >= 0.004 {
+            unsafe { self.dc.DrawLine(pt(a.x, a.y), pt(b.x, b.y), self.ink(c), width as f32, &self.round_caps) }
+        }
+    }
+
     pub fn disc(&self, c: V2, r: f64, color: Col) {
         self.fill(&R::new(c.x - r, c.y - r, r * 2.0, r * 2.0), r, color);
     }
@@ -66,10 +73,13 @@ impl Gfx {
         }
     }
 
-    /// Soft radial light. One brush is kept and recoloured only when the theme changes.
+    /// Soft radial light. A brush is kept for each of the few colours.
     pub fn glow(&mut self, c: V2, r: f64, color: Col) {
         let rgb = [color[0], color[1], color[2], 1.0];
-        if self.glow.as_ref().is_none_or(|g| g.0 != rgb) {
+        if !self.glows.iter().any(|g| g.0 == rgb) {
+            if self.glows.len() >= 4 {
+                self.glows.clear();
+            }
             let stop = |p: f32, a: f32| D2D1_GRADIENT_STOP { position: p, color: col([rgb[0], rgb[1], rgb[2], a]) };
             let stops = [stop(0.0, 1.0), stop(0.35, 0.45), stop(0.7, 0.1), stop(1.0, 0.0)];
             let made = unsafe {
@@ -84,9 +94,9 @@ impl Gfx {
                     )
                     .and_then(|s| self.dc.CreateRadialGradientBrush(&Default::default(), None, &s))
             };
-            self.glow = made.ok().map(|b| (rgb, b));
+            self.glows.extend(made.ok().map(|b| (rgb, b)));
         }
-        let Some((_, b)) = &self.glow else { return };
+        let Some((_, b)) = self.glows.iter().find(|g| g.0 == rgb) else { return };
         unsafe {
             b.SetCenter(pt(c.x, c.y));
             b.SetRadiusX(r as f32);

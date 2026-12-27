@@ -2,13 +2,16 @@
 use orbit_core::layout::{shelf_body, shelf_title, TITLE_H};
 use orbit_core::{lerp, smooth, Theme, R, V2};
 
+use super::state::NEAR;
 use super::Map;
+use crate::data::loader::ImgSrc;
 use crate::sys::gfx::{Align, Font, Gfx};
 use crate::sys::shell::unix;
 use crate::sys::windows::ThumbReq;
 use crate::ui::a;
 use crate::ui::cards::{Hit, Painter};
 use crate::ui::hud::Action;
+use crate::ui::pulse::{shine, swell};
 use crate::ui::world::{Cluster, Item, Thing};
 
 impl Map {
@@ -20,11 +23,16 @@ impl Map {
         let t = self.theme_now();
         let z = self.cam.zoom();
         let rel = self.cam.lz - self.cam.home_lz();
+        let v = self.cfg.visualiser;
         let papered = self.wallpaper_src.as_ref().is_some_and(|src| {
             let Some((img, fade)) = self.assets.image(src, self.vp.w.max(self.vp.h)) else { return false };
             // Drifts a little closer while zooming in, and steps back so contents stay readable.
-            let near = smooth(0.0, 3.0, rel);
-            g.draw_image(img, &self.vp.scaled(1.0 + 0.08 * near), 0.0, fade);
+            let near = smooth(0.0, NEAR, rel);
+            let at = self.vp.scaled(1.0 + 0.08 * near + swell(&v, &self.pulse.now));
+            g.draw_image(img, &at, 0.0, fade);
+            if let ImgSrc::File(path) = src {
+                shine(g, &mut self.assets, path, &at, &v, &self.pulse.now, 1.0 - near);
+            }
             let dim = self.cfg.wallpaper_dim;
             g.fill(&self.vp, 0.0, a(t.bg, lerp(dim, dim.max(0.8), near)));
             true
@@ -50,6 +58,7 @@ impl Map {
             pictures: &self.pictures,
             alpha: dim,
         };
+        p.ring(self.cam.to_screen(self.world.hub.get()), &v, &self.pulse);
         p.hub(self.cam.to_screen(self.world.hub.get()), &self.clock, &self.insights);
         let held = self.hold.as_ref().map(|h| &*h.id);
         let is_held = |c: &&Cluster| held == Some(&*c.id);

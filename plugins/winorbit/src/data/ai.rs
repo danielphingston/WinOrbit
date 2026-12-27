@@ -33,6 +33,7 @@ Commands:
 {"op":"alt_tab_style","style":"fade"|"fly"|"instant"}
 {"op":"hold_to_stay","on":true}
 {"op":"motion","preset":"calm"|"smooth"|"snappy"|"off"}
+{"op":"visualiser","effect":"off"|"ring"|"wallpaper"|"both"}
 {"op":"undo"} {"op":"redo"} {"op":"rescan"} {"op":"power_toys"}"##;
 
 /// Blocking; run it off the UI thread.

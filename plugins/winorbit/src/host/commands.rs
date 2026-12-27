@@ -151,6 +151,11 @@ impl Host {
             Command::WallpaperDim { by } => {
                 self.change(|cfg| cfg.wallpaper_dim = (cfg.wallpaper_dim + by).clamp(0.0, 0.9));
             }
+            Command::Visualiser { .. }
+            | Command::VisualColours { .. }
+            | Command::VisualStrength { .. }
+            | Command::VisualCalm { .. }
+            | Command::VisualPlayersOnly { .. } => self.visualise(c),
             Command::AdminWindows { on } => {
                 self.map.assets.loader.task(move || Msg::Setting(keys::set_up(on)));
             }

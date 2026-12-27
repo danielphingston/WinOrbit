@@ -11,6 +11,7 @@ pub mod palette;
 mod pills;
 pub mod power;
 pub mod places;
+pub mod pulse;
 pub mod reader;
 mod status;
 pub mod world;

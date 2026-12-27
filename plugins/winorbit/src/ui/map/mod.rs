@@ -19,6 +19,7 @@ use super::assets::Assets;
 use super::cards::{Crumb, Hit};
 use super::menu::Menu;
 use super::palette::Palette;
+use super::pulse::Pulse;
 use super::world::{Sources, Thing, World};
 use crate::data::loader::{ImgSrc, Job, Loader};
 use crate::data::telemetry::Telemetry;
@@ -38,6 +39,8 @@ pub struct Map {
     pub tele: Arc<Telemetry>,
     pub insights: Vec<(String, bool)>,
     pub(super) wallpaper_src: Option<ImgSrc>,
+    /// The music, and the colours to show it in.
+    pub pulse: Pulse,
     pub palette: Palette,
     pub menu: Menu,
     pub hover: Option<Thing>,
@@ -99,6 +102,7 @@ impl Map {
             tele: Arc::default(),
             insights: vec![],
             wallpaper_src: None,
+            pulse: Pulse::default(),
             palette: Palette::default(),
             menu: Menu::default(),
             hover: None,

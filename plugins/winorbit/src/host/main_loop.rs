@@ -132,6 +132,7 @@ impl Host {
         if self.map.next_change() == Some(0.0) {
             self.dirty = true;
         }
+        self.listen();
         self.free_when_resting();
         self.check_hot_edge();
         self.check_pictures();

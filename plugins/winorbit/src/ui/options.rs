@@ -1,6 +1,6 @@
 //! The Options menu.
 use orbit_core::command::{Panel, TUNE};
-use orbit_core::config::Target;
+use orbit_core::config::{Colours, Effect, Strength, Target, Visual};
 use orbit_core::{AltTabStyle, Command, Config, Motion, View, WheelMode};
 
 use super::hud::Action;
@@ -81,6 +81,7 @@ impl Map {
             Entry::Sub("Layout".into(), views),
             Entry::Sub("Theme".into(), themes),
             Entry::Sub("Wallpaper".into(), paper),
+            Entry::Sub("Visualiser".into(), visual_rows(&c.visualiser)),
             Entry::Sub("Taskbar".into(), taskbar_rows(c)),
             Entry::Sub("Tiling".into(), tiling_rows()),
             Entry::Sub("Behaviour".into(), behaviour),
@@ -95,6 +96,22 @@ impl Map {
             run("Quit WinOrbit", false, Command::Quit),
         ]
     }
+}
+
+/// What home does while music plays.
+fn visual_rows(v: &Visual) -> Vec<Entry<Action>> {
+    let run = |label: &str, on: bool, cmd: Command| Entry::Item(label.into(), on, Action::Run(cmd));
+    let mut rows: Vec<_> = Effect::ALL.iter().map(|&e| run(e.label(), v.effect == e, Command::Visualiser { effect: e })).collect();
+    let colours = Colours::ALL.iter().map(|&c| run(c.label(), v.colours == c, Command::VisualColours { colours: c })).collect();
+    let strength = Strength::ALL.iter().map(|&s| run(s.label(), v.strength == s, Command::VisualStrength { strength: s })).collect();
+    rows.extend([
+        Entry::Line,
+        Entry::Sub("Colours of the ring".into(), colours),
+        Entry::Sub("Strength".into(), strength),
+        run("Calm, without flashes", v.calm, Command::VisualCalm { on: !v.calm }),
+        run("Only while a player is playing", v.players_only, Command::VisualPlayersOnly { on: !v.players_only }),
+    ]);
+    rows
 }
 
 /// orbit-wm. Ticked while it runs, however it was started.

@@ -91,7 +91,7 @@ impl Gfx {
                 formats,
                 texts: std::array::from_fn(|_| HashMap::new()),
                 arcs: HashMap::new(),
-                glow: None,
+                glows: vec![],
                 round_caps,
                 frame: 0,
             })

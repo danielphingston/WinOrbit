@@ -129,7 +129,7 @@ pub fn run_dialog() {
 }
 
 pub fn media(what: Media) {
-    let go = || -> windows::core::Result<()> {
+    let go = move || -> windows::core::Result<()> {
         let s = MediaSessions::RequestAsync()?.get()?.GetCurrentSession()?;
         if s.as_raw().is_null() {
             return Ok(());
@@ -143,7 +143,8 @@ pub fn media(what: Media) {
         .get()
         .map(|_| ())
     };
-    let _ = go(); // nothing is playing
+    // On a thread that has messages to see to, as those of the loader, the players never answer.
+    let _ = std::thread::spawn(go).join(); // an error: nothing is playing
 }
 
 pub fn minimize_all(windows: impl Iterator<Item = isize>) {

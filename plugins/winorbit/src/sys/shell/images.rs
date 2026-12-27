@@ -97,11 +97,23 @@ fn wic_factory() -> Result<IWICImagingFactory> {
 
 /// Decodes an image file, scaled down to at most `max` on its longer side.
 pub fn load_image(path: &str, max: u32) -> Option<Pixels> {
+    let open = |wic: &IWICImagingFactory| unsafe {
+        wic.CreateDecoderFromFilename(wide(path).p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)
+    };
+    decode(open, max)
+}
+
+/// The same for the contents of an image file.
+pub fn read_image(data: &[u8], max: u32) -> Option<Pixels> {
+    let stream = unsafe { SHCreateMemStream(Some(data)) }?;
+    decode(|wic| unsafe { wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand) }, max)
+}
+
+fn decode(open: impl FnOnce(&IWICImagingFactory) -> Result<IWICBitmapDecoder>, max: u32) -> Option<Pixels> {
     let go = || -> Result<Pixels> {
         unsafe {
             let wic = wic_factory()?;
-            let dec =
-                wic.CreateDecoderFromFilename(wide(path).p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+            let dec = open(&wic)?;
             let frame = dec.GetFrame(0)?;
             let (mut w, mut h) = (0, 0);
             frame.GetSize(&mut w, &mut h)?;

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use orbit_core::Config;
 
 use super::Host;
-use crate::data::loader::{ImgSrc, Msg};
+use crate::data::loader::Msg;
 use crate::sys::settings::windows_wallpaper;
 
 /// The wallpaper as it was found on the disk.
@@ -63,7 +63,9 @@ impl Host {
         let before = self.paper.replace(now.clone());
         if before.is_some_and(|b| b.path == now.path && b.stamp != now.stamp) && now.stamp.is_some() {
             if let Some(p) = &now.path {
-                self.map.assets.reload(&ImgSrc::File(p.as_str().into()));
+                self.map.assets.reload(p);
+                self.map.pulse.paper = None;
+                self.map.resync();
             }
         }
     }

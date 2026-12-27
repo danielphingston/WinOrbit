@@ -1,6 +1,7 @@
 //! The config file: pins, docks and settings.
 
 mod choices;
+mod visual;
 
 use std::collections::BTreeMap;
 
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::geom::R;
 
 pub use choices::{AltTabStyle, Feel, Motion, View, WheelMode, MAX_TUNE, MIN_TUNE};
+pub use visual::{Colours, Effect, Strength, Visual};
 
 /// What a pin opens.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,6 +118,8 @@ pub struct Config {
     pub wallpaper_follows: Option<bool>,
     /// How much of the wallpaper the theme colour covers, 0 to 1.
     pub wallpaper_dim: f64,
+    #[serde(skip_serializing_if = "Visual::is_default")]
+    pub visualiser: Visual,
     pub groups: Vec<String>,
     /// Blocks the user has moved, by layout and block id: x, y, width, height in world units.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -153,6 +157,7 @@ impl Default for Config {
             wallpaper: None,
             wallpaper_follows: None,
             wallpaper_dim: 0.0,
+            visualiser: Visual::default(),
             groups: vec![],
             placed: BTreeMap::new(),
             docks: vec![],

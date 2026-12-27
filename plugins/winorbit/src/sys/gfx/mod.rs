@@ -46,7 +46,7 @@ pub struct Gfx {
     formats: [IDWriteTextFormat; 5],
     texts: [HashMap<Box<str>, Text>; 5],
     arcs: HashMap<(i32, i32), ID2D1PathGeometry>,
-    glow: Option<(Col, ID2D1RadialGradientBrush)>,
+    glows: Vec<(Col, ID2D1RadialGradientBrush)>,
     round_caps: ID2D1StrokeStyle,
     frame: u64,
     done: Option<Fence>,

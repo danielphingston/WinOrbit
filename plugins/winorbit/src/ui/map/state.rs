@@ -2,18 +2,21 @@
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
+use orbit_core::config::Colours;
 use orbit_core::theme::parse_hex;
 use orbit_core::{smooth, Motion, Theme};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_LONGDATE, ENUM_DATE_FORMATS_FLAGS, TIME_NOSECONDS};
 
 use super::Map;
-use crate::data::loader::{App, ImgSrc, Msg};
+use crate::data::loader::{App, ImgSrc, Job, Msg};
 use crate::sys::from_wide;
 use crate::sys::shell::unix;
 use crate::sys::windows::Win;
 use crate::ui::palette;
 
 const TOAST: f64 = 3.2;
+/// From this much zoom on the wallpaper is dimmed so far that it shows no light.
+pub(super) const NEAR: f64 = 3.0;
 
 fn same_apps(a: &[App], b: &[App]) -> bool {
     fn ids(v: &[App]) -> HashSet<&str> {
@@ -29,6 +32,12 @@ impl Map {
         self.cam.feel = motion.feel(self.cfg.motion_speed);
         self.world.pace = self.cam.feel.cards;
         self.wallpaper_src = self.cfg.wallpaper.as_deref().map(|p| ImgSrc::File(p.into()));
+        let v = &self.cfg.visualiser;
+        if let Some(p) = self.cfg.wallpaper.as_deref().filter(|_| v.effect.ring() && v.colours == Colours::Wallpaper) {
+            if self.pulse.paper.as_ref().is_none_or(|t| *t.0 != *p) {
+                self.assets.loader.request(Job::Tints(p.into()));
+            }
+        }
         self.world.sync(&self.cfg, &self.src, unix(std::time::SystemTime::now()));
         self.cam.set_world(self.world.bounds);
         if self.palette.open {
@@ -123,10 +132,29 @@ impl Map {
                 self.tick_clock();
                 return Ok(true);
             }
+            Some(Msg::Heard(s)) => {
+                self.pulse.now = *s;
+                return Ok(self.pulses());
+            }
+            Some(Msg::Tints(Some(path), t)) => {
+                self.pulse.paper = Some((path, t));
+                return Ok(true);
+            }
+            Some(Msg::Tints(None, t)) => {
+                self.pulse.cover = t;
+                return Ok(true);
+            }
             Some(other) => return Err(other),
         }
         self.resync();
         Ok(true)
+    }
+
+    /// Whether anything on the screen would move to music now. Up close nothing does.
+    pub fn pulses(&self) -> bool {
+        let e = self.cfg.visualiser.effect;
+        let near = self.cam.lz - self.cam.home_lz();
+        near < NEAR && (e.ring() || (e.wallpaper() && self.wallpaper_src.is_some()))
     }
 
     /// Local time and date in the user's own format.

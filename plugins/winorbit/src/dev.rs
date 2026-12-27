@@ -1,15 +1,16 @@
 //! `winorbit --shots <dir>`: renders real data at several zooms to PNG without opening a
 //! window, and reports CPU time per frame while flying between them.
 mod bottom;
+mod cpu;
+mod music;
 
 use std::path::Path;
 use std::time::Instant;
 
 use orbit_core::{View, V2};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Threading::GetCurrentThread;
-use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 
+use self::cpu::{cycles, cycles_per_ms};
 use crate::data::loader::Loader;
 use crate::data::telemetry;
 use crate::store;
@@ -18,6 +19,10 @@ use crate::sys::shell::save_png;
 use crate::sys::windows::WindowList;
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
+
+/// Runs frames for some seconds and says how long each took, in ms.
+type Settle<'a> = dyn Fn(&mut Gfx, &mut Map, f64) -> Result<Vec<f64>, String> + 'a;
+type Shot<'a> = dyn Fn(&mut Gfx, &mut Map, &str) -> Result<(), String> + 'a;
 
 const W: u32 = 2560;
 const H: u32 = 1440;
@@ -82,6 +87,10 @@ pub fn shots(dir: &str) -> Result<(), String> {
 
     settle(&mut g, &mut map, 5.0)?;
     shot(&mut g, &mut map, "01-home")?;
+    music::shots(&mut g, &mut map, &settle, &shot)?;
+    if std::env::var("WINORBIT_ONLY").is_ok_and(|v| v == "music") {
+        return Ok(());
+    }
     map.power_menu();
     map.menu.step(-1);
     let _ = map.menu.enter();
@@ -278,19 +287,4 @@ pub fn shots(dir: &str) -> Result<(), String> {
     std::thread::sleep(std::time::Duration::from_millis(500));
     println!("video memory: {before} MB, after freeing {} MB", g.memory().map_err(e)?);
     Ok(())
-}
-
-/// CPU cycles used by this thread. Unlike wall time this leaves out waiting for the GPU.
-fn cycles() -> u64 {
-    let mut c = 0;
-    unsafe {
-        let _ = QueryThreadCycleTime(GetCurrentThread(), &mut c);
-    }
-    c
-}
-
-fn cycles_per_ms() -> f64 {
-    let (t, c) = (Instant::now(), cycles());
-    while t.elapsed().as_millis() < 50 {}
-    (cycles() - c) as f64 / 50.0
 }

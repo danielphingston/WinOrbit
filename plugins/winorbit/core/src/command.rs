@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AltTabStyle, Dock, Motion, Pin, Target, View, WheelMode};
+use crate::config::{AltTabStyle, Colours, Dock, Effect, Motion, Pin, Strength, Target, View, WheelMode};
 use crate::theme::parse_hex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +81,12 @@ pub enum Command {
     /// Whatever Windows has, also when that changes.
     WallpaperOfWindows,
     WallpaperDim { by: f64 },
+    /// How home moves to what the computer plays.
+    Visualiser { effect: Effect },
+    VisualColours { colours: Colours },
+    VisualStrength { strength: Strength },
+    VisualCalm { on: bool },
+    VisualPlayersOnly { on: bool },
     Undo,
     Redo,
     Rescan,
@@ -175,6 +181,19 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Wallpaper: same as Windows", WallpaperOfWindows, false);
     add("Wallpaper: brighter", WallpaperDim { by: -0.1 }, false);
     add("Wallpaper: dimmer", WallpaperDim { by: 0.1 }, false);
+    for effect in self::Effect::ALL {
+        add(&format!("Visualiser: {}", effect.label()), Visualiser { effect }, false);
+    }
+    for colours in self::Colours::ALL {
+        add(&format!("Visualiser colours: {}", colours.label()), VisualColours { colours }, false);
+    }
+    for strength in self::Strength::ALL {
+        add(&format!("Visualiser strength: {}", strength.label()), VisualStrength { strength }, false);
+    }
+    add("Visualiser calm mode: on", VisualCalm { on: true }, false);
+    add("Visualiser calm mode: off", VisualCalm { on: false }, false);
+    add("Visualiser: only while a player is playing", VisualPlayersOnly { on: true }, false);
+    add("Visualiser: with any sound", VisualPlayersOnly { on: false }, false);
     add("Alt+Tab over administrator windows: on", AdminWindows { on: true }, false);
     add("Alt+Tab over administrator windows: off", AdminWindows { on: false }, false);
     add("Undo", Undo, false);

@@ -16,6 +16,7 @@ mod pointer;
 mod shell_keys;
 mod sound;
 mod switching;
+mod visual;
 mod window;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -31,6 +32,7 @@ use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::data::listen::Listener;
 use crate::data::loader::{Loader, Msg};
 use crate::data::sound::{self as speaker, Ask};
 use crate::data::telemetry;
@@ -38,7 +40,6 @@ use crate::store;
 use crate::sys::gfx::{Gfx, Surface};
 use crate::sys::hook::{self, WM_TOGGLE};
 use crate::sys::priority::normal_after;
-use crate::sys::shell::user_shell;
 use crate::sys::tray::Tray;
 use crate::sys::windows::{Awake, ThumbReq, Thumbs, WindowList};
 use crate::sys::{bars, keys, settings, shellkeys, taskbar};
@@ -79,6 +80,7 @@ struct Host {
     main: Surface,
     over: Surface,
     map: Map,
+    listener: Listener,
     rx: Receiver<Msg>,
     thumbs: Thumbs,
     want: Vec<ThumbReq>,
@@ -180,7 +182,7 @@ pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    if start == Start::SignIn && !wanted_at_sign_in() {
+    if start == Start::SignIn && !config::wanted_at_sign_in() {
         return Ok(());
     }
     normal_after(ARRIVAL);
@@ -195,12 +197,6 @@ pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
     Ok(())
 }
 
-/// As the shell the watchdog starts it. Then this start would only get in the way.
-fn wanted_at_sign_in() -> bool {
-    let shell = user_shell().is_some_and(|s| s.to_lowercase().contains("orbital-watchdog"));
-    !shell && store::load().0.start_with_windows
-}
-
 const ASFW_ANY: u32 = u32::MAX;
 
 impl Host {
@@ -213,6 +209,7 @@ impl Host {
         let out = loader.out.clone();
         let sampler = telemetry::spawn(visible.clone(), move |t| out.send(Msg::Telemetry(t)));
         let speaker = speaker::spawn(loader.out.clone());
+        let listener = Listener::new(loader.out.clone());
         let (cfg, note) = store::load();
         let wanted = config::wanted(&cfg, shell_mode);
         keys::publish(hwnd, wanted);
@@ -244,6 +241,7 @@ impl Host {
             main,
             over,
             map,
+            listener,
             rx,
             thumbs: Thumbs::new(hwnd),
             want: vec![],

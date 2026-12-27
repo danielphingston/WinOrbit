@@ -27,7 +27,7 @@ pub struct Output {
 const FRIENDLY_NAME: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
 
-fn all() -> Result<IMMDeviceEnumerator> {
+pub(super) fn all() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
 
@@ -60,7 +60,7 @@ pub fn toggle_mute() -> Result<()> {
     unsafe { v.SetMute(!v.GetMute()?.as_bool(), null()) }
 }
 
-unsafe fn id(d: &IMMDevice) -> Result<String> {
+pub(super) unsafe fn id(d: &IMMDevice) -> Result<String> {
     let p = d.GetId()?;
     let id = p.to_string().unwrap_or_default();
     CoTaskMemFree(Some(p.0 as _));
