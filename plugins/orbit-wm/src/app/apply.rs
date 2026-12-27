@@ -115,13 +115,19 @@ impl App {
         }
     }
 
+    /// Which tiles stay smaller than their place.
+    pub(super) fn measure(&mut self, plan: &Plan) {
+        let short = |p: &&Placed| !p.floating && windows::frame(p.win).is_some_and(|f| f.w < p.rect.w - SLACK || f.h < p.rect.h - SLACK);
+        self.short = plan.show.iter().filter(short).map(|p| p.win).collect();
+    }
+
     pub(super) fn borders(&mut self, plan: &Plan) {
         let held = self.held.map(|h| h.0);
         let there = |p: &&Placed| p.border.0 > 0 && !self.hidden.contains(&p.win);
         let wanted = plan.show.iter().filter(there).filter(|p| Some(p.win) != held && !windows::maximised(p.win));
         let frames: Vec<Frame> = wanted.map(|p| {
             // a floating window may have moved by itself
-            let r = if p.floating { windows::frame(p.win).unwrap_or(p.rect) } else { p.rect };
+            let r = if p.floating || self.short.contains(&p.win) { windows::frame(p.win).unwrap_or(p.rect) } else { p.rect };
             Frame { win: p.win, rect: r.inset(-p.border.0), colour: p.border.1 }
         }).collect();
         self.frames.sync(&frames);
@@ -188,6 +194,7 @@ impl App {
         } else if news {
             self.apply(false);
         } else {
+            self.measure(&plan);
             self.borders(&plan);
         }
     }

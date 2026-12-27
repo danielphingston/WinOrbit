@@ -146,7 +146,9 @@ pub fn sort(w: Win, screen: Rect) -> Sort {
     if out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 || drop_down(w) {
         return Sort::No;
     }
-    let dialog = class(w) == "#32770" || owner(w) != 0 || style & WS_THICKFRAME == 0;
+    // what cannot be maximised is not made to fill a tile either, as the popups of browser extensions
+    let fixed = style & WS_THICKFRAME == 0 || style & WS_MAXIMIZEBOX == 0;
+    let dialog = class(w) == "#32770" || owner(w) != 0 || fixed;
     if dialog { Sort::Floating } else { Sort::Tile }
 }
 

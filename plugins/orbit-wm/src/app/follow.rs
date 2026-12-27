@@ -189,7 +189,12 @@ impl App {
             // Windows did not bring it back at the first try
             return self.apply(self.model.knows(focus::front()) || focus::nobody());
         }
-        if self.strips.any() {
+        if !self.short.is_empty() {
+            // or it was only slow to grow
+            let plan = self.model.plan();
+            self.measure(&plan);
+            self.borders(&plan);
+        } else if self.strips.any() {
             self.titles(&self.model.plan());
         }
         let w = focus::front();

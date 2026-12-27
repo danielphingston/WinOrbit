@@ -47,6 +47,8 @@ pub struct App {
     /// Where each window was last sent. It is sent again only when that changes, so that one that refuses is not fought.
     sent: HashMap<Win, Rect>,
     marks: HashMap<Win, String>,
+    /// Tiles that do not fill their place, as they have a largest size. Their border goes around what there is.
+    short: HashSet<Win>,
     /// Without their title bars.
     bare: HashSet<Win>,
     /// Maximised by the user: left alone until it no longer is.
@@ -150,6 +152,7 @@ pub fn run() -> Result<(), String> {
         hidden: HashSet::new(),
         sent: HashMap::new(),
         marks: HashMap::new(),
+        short: HashSet::new(),
         bare: HashSet::new(),
         zoomed: HashSet::new(),
         cloak,
