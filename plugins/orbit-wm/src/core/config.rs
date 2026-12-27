@@ -120,6 +120,7 @@ impl Config {
                 }
             }
             "show_marks" => look.marks = yes(rest)?,
+            "dock_workspaces" => look.dock = Look::read_dock(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,
             "for_window" => {
                 let (when, run) = Criteria::parse(rest)?;

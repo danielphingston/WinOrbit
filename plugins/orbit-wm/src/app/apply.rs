@@ -5,6 +5,7 @@ use orbit_wm::core::model::SCRATCHPAD;
 use orbit_wm::core::plan::{Placed, Plan};
 
 use super::*;
+use crate::sys::dock::Button;
 use crate::sys::frames::Frame;
 use crate::sys::strips::{Face, Strip};
 use crate::sys::{focus, windows};
@@ -44,6 +45,7 @@ impl App {
         // last, so that Windows never has to find another window for the focus by itself
         self.hide(&plan);
         self.borders(&plan);
+        self.spaces_on_dock();
         if moved {
             self.retries = 2;
         }
@@ -144,10 +146,21 @@ impl App {
         self.strips.sync(all, &|w| self.frames.behind(w));
     }
 
-    /// Takes borders and titles off the screen.
+    /// The workspaces on PowerToys' dock, and like i3 the mode that the keys are in, if it is another one.
+    pub(super) fn spaces_on_dock(&mut self) {
+        let here = self.model.here();
+        let spaces = self.model.overview().into_iter().map(|(name, _)| {
+            Button { text: name.to_string(), tone: if name == here { Tone::Focused } else { Tone::Behind } }
+        });
+        let mode = (self.mode != MAIN_MODE).then(|| Button { text: self.mode.clone(), tone: Tone::Front });
+        self.dock.sync(spaces.chain(mode).collect(), &self.model.look);
+    }
+
+    /// Takes borders, titles and workspaces off the screen.
     pub(super) fn undress(&mut self) {
         self.frames.sync(&[]);
         self.strips.sync(vec![], &|w| w);
+        self.dock.hide();
     }
 
     /// Shortly after windows were sent somewhere: sends again those that did not go, and learns which ones need more room.

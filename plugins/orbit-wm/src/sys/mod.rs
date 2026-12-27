@@ -1,5 +1,6 @@
 //! Everything that talks to Windows.
 pub mod cloak;
+pub mod dock;
 pub mod events;
 pub mod focus;
 pub mod frames;

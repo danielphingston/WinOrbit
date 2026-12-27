@@ -54,6 +54,9 @@ impl App {
                 Command::Mode(m) => {
                     self.mode = m.clone();
                     self.set_keys();
+                    if !self.paused && !self.away {
+                        self.spaces_on_dock();
+                    }
                 }
                 Command::Tiling(set) => match (self.paused, set.of(!self.paused)) {
                     (false, false) => self.pause(),

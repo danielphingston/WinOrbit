@@ -20,6 +20,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::sys::cloak::Cloak;
+use crate::sys::dock::{Dock, WM_SPACE};
 use crate::sys::events::{self, Event};
 use crate::sys::frames::Frames;
 use crate::sys::hook::{self, WM_KEY};
@@ -53,6 +54,7 @@ pub struct App {
     cloak: Cloak,
     frames: Frames,
     strips: Strips,
+    dock: Dock,
     guard: Option<Child>,
     /// The window in the user's hand, and where it was.
     held: Option<(Win, Rect)>,
@@ -91,6 +93,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 hook::answered();
             }
             WM_TAB => _ = with(|a| a.picked(wp as Win)),
+            WM_SPACE => _ = with(|a| a.space_picked(wp)),
             WM_TIMER => {
                 if wp != TICK {
                     KillTimer(w, wp);
@@ -152,6 +155,7 @@ pub fn run() -> Result<(), String> {
         cloak,
         frames: Frames::new(),
         strips: Strips::new(),
+        dock: Dock::default(),
         guard: None,
         held: None,
         lost_focus: None,

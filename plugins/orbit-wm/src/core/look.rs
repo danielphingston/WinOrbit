@@ -21,6 +21,15 @@ pub struct Look {
     pub titles: bool,
     /// The titles of tabs say which marks a window has.
     pub marks: bool,
+    /// The workspaces on PowerToys' dock: at which end, and how far from it.
+    pub dock: Option<(DockSide, i32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DockSide {
+    Left,
+    Center,
+    Right,
 }
 
 impl Default for Look {
@@ -38,6 +47,7 @@ impl Default for Look {
             round: None,
             titles: true,
             marks: true,
+            dock: Some((DockSide::Left, 130)),
         }
     }
 }
@@ -51,6 +61,20 @@ pub enum Tone {
 }
 
 impl Look {
+    /// `left 130`, `center`, `right 20` or `no`
+    pub fn read_dock(s: &str) -> Result<Option<(DockSide, i32)>, String> {
+        let (side, away) = s.split_once(char::is_whitespace).unwrap_or((s, "0"));
+        let side = match side {
+            "left" => DockSide::Left,
+            "center" => DockSide::Center,
+            "right" => DockSide::Right,
+            "no" => return Ok(None),
+            _ => return Err("dock_workspaces is left, center or right and a number, or no".into()),
+        };
+        let away = away.trim().trim_end_matches("px").trim_end().parse().ok().filter(|n| (-5000..=5000).contains(n));
+        Ok(Some((side, away.ok_or("not a number of pixels")?)))
+    }
+
     /// The background and the text of a title.
     pub fn title(&self, tone: Tone) -> (u32, u32) {
         let part = |c: u32, shift: u32| c >> shift & 0xFF;
@@ -68,4 +92,11 @@ impl Look {
 fn readable_on(back: u32) -> u32 {
     let bright = 299 * (back >> 16 & 0xFF) + 587 * (back >> 8 & 0xFF) + 114 * (back & 0xFF);
     if bright > 140_000 { 0x000000 } else { 0xFFFFFF }
+}
+
+#[test]
+fn the_place_on_the_dock() {
+    assert_eq!(Look::read_dock("right 20 px"), Ok(Some((DockSide::Right, 20))));
+    assert_eq!((Look::read_dock("center"), Look::read_dock("no")), (Ok(Some((DockSide::Center, 0))), Ok(None)));
+    assert!(Look::read_dock("left x").is_err() && Look::read_dock("top").is_err());
 }

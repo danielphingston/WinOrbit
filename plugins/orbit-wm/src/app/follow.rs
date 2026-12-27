@@ -1,13 +1,13 @@
 //! Follows what the user and the programs do to the windows.
 use std::time::Duration;
 
-use orbit_wm::core::command::Command;
+use orbit_wm::core::command::{Command, Where};
 use orbit_wm::core::model::Arrival;
 use windows_sys::Win32::Foundation::POINT;
 
 use super::*;
 use crate::sys::windows::{self, Sort};
-use crate::sys::focus;
+use crate::sys::{dock, focus};
 
 impl App {
     pub(super) fn event(&mut self, what: Event, w: Win) {
@@ -58,6 +58,19 @@ impl App {
             self.model.focused(w);
             self.apply(true);
         }
+    }
+
+    /// A click on a workspace on the dock, or the wheel over them.
+    pub(super) fn space_picked(&mut self, what: usize) {
+        let to = match what {
+            dock::PREV => Where::Prev,
+            dock::NEXT => Where::Next,
+            i => match self.model.overview().get(i) {
+                Some(s) if s.0 != self.model.here() => Where::Name(s.0.to_string()),
+                _ => return,
+            },
+        };
+        self.run(&[Command::Go(to)]);
     }
 
     fn released(&mut self, w: Win) {
@@ -171,6 +184,7 @@ impl App {
         if self.paused || self.away || self.held.is_some() {
             return;
         }
+        self.spaces_on_dock(); // it may have started, moved or come forward
         if self.hidden.iter().any(|&w| self.model.visible(w)) {
             // Windows did not bring it back at the first try
             return self.apply(self.model.knows(focus::front()) || focus::nobody());

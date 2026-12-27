@@ -42,6 +42,8 @@ regular expressions. Marks are on windows, not on splits. Not supported yet: `ba
 
 - Administrator windows are left alone, and shortcuts do not work while one is in front.
 - `Win+L` always locks the PC.
+- With the dock of PowerToys' Command Palette, the workspaces are on it: a click or the wheel switches. `dock_workspaces` in the
+  settings file moves them or turns them off.
 - The drop-down terminal (``Win+` ``) is left alone. Other terminal windows are tiled.
 - Title bars can only be taken off if Windows draws them. Browsers, terminals and many new programs draw their own.
   Without them, tiles cannot be dragged with the mouse, only with the arrows.
