@@ -58,6 +58,32 @@ To remove it, uninstall **WinOrbit** in the same installer. Your settings stay i
 
 All of them, the options, the commands and the limits: **[plugins/winorbit/README.md](plugins/winorbit/README.md)**.
 
+## Tiling
+
+A tiling window manager like i3 comes with WinOrbit. It is off until you turn it on: Options > Tiling > **Tile windows**. New windows then find their own place side by side, on up to ten workspaces, and the map shows each workspace as it looks on the screen.
+
+Its default shortcuts:
+
+| Input | Does |
+|---|---|
+| `Win+1` … `Win+9`, `Win+0` | Go to a workspace |
+| `Win+Shift+1` … `Win+Shift+0` | Send the window to a workspace |
+| `Win+PgUp`, `Win+PgDn` | Previous, next workspace |
+| `Win`+arrows | Move the focus |
+| `Win+Shift`+arrows | Move the window |
+| `Win`+wheel, `Win+Ctrl+Up` and `Down` | Zoom into a group of windows and out again |
+| `Win+W`, `Win+Shift+W`, `Win+T` | Tabs, stacked, back to tiles. `Win+T` again turns them |
+| `Win+H`, `Win+B` | Open the next window beside, below |
+| `Win+F` | Full screen |
+| `Win+Shift+Space` | Let the window float, or tile it again |
+| `Win+Shift+\`, `Win+\` | Put the window aside on the scratchpad, show it again |
+| `Win+Z` | Resize with the arrows, `Esc` ends it |
+| `Win+Y` | Title bars on or off |
+| `Win+Enter`, `Win+Shift+Q` | Terminal, close the window |
+| `Win+Shift+P` | Pause tiling: all windows go back where they were |
+
+They take the place of what Windows does with the same keys. All of them, the gaps, borders, colours and rules are in `%APPDATA%\WinOrbit\orbitwm.conf`, and `Win+F5` reads it again. More in **[plugins/orbit-wm/README.md](plugins/orbit-wm/README.md)**.
+
 ## Development
 
 | Path | What |
