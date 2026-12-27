@@ -154,13 +154,16 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         return false;
     }
     if matches!(vk, VK_LWIN | VK_RWIN) {
-        // While it is held the keyboard presses it again and again, which says nothing new.
         if down {
-            if !held(vk) {
-                WIN_ALONE.store(WIN.load(Relaxed), Relaxed);
-                if WIN.load(Relaxed) {
-                    win_used::watch();
-                }
+            let wanted = WIN.load(Relaxed);
+            // While it is held the keyboard presses it again and again. After a click or a shortcut that would look to
+            // Windows like Win on its own, and open Start.
+            if held(vk) {
+                return wanted;
+            }
+            WIN_ALONE.store(wanted, Relaxed);
+            if wanted {
+                win_used::watch();
             }
             return false;
         }
