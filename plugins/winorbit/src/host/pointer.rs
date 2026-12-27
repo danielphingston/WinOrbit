@@ -173,7 +173,7 @@ impl Host {
             return;
         }
         if !self.map.up() {
-            self.leave(self.came_from, true);
+            self.go_back();
         }
         self.moving = true;
     }

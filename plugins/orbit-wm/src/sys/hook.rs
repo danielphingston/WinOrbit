@@ -3,7 +3,7 @@ use std::ptr::{null, null_mut};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
 
-use orbit_wm::core::keys::{ALT, CTRL, SHIFT, WIN, wheel as is_wheel};
+use orbit_wm::core::keys::{ALT, CTRL, SHIFT, WIN, mouse};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
@@ -144,7 +144,7 @@ fn bit_of(vk: u16) -> u8 {
     }
 }
 
-/// The wheel, which has shortcuts like a key. True if it is one.
+/// The wheel or a button of the mouse, which have shortcuts like a key. True if it is one.
 pub(super) fn turned(vk: u16, whole: bool) -> bool {
     let Ok(keys) = KEYS.try_read() else { return false };
     let Some(key) = keys.iter().find(|k| k.vk == vk && k.mods == mods()).filter(|_| !hangs()) else { return false };
@@ -162,11 +162,11 @@ fn handle(down: bool, k: &KBDLLHOOKSTRUCT) -> bool {
         if let Ok(keys) = KEYS.try_read() {
             if !down {
                 let left = mods() & !bit;
-                let still_wheel = left != 0 && keys.iter().any(|k| is_wheel(k.vk) && k.mods & left != 0);
-                if !still_wheel {
+                let still = left != 0 && keys.iter().any(|k| mouse(k.vk) && k.mods & left != 0);
+                if !still {
                     wheel::release();
                 }
-            } else if keys.iter().any(|k| is_wheel(k.vk) && k.mods & bit != 0) {
+            } else if keys.iter().any(|k| mouse(k.vk) && k.mods & bit != 0) {
                 wheel::listen();
             }
         } else if !down {

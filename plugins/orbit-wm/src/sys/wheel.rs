@@ -1,9 +1,9 @@
-//! The mouse wheel as part of a shortcut. A hook on the mouse sees every movement of it, so it is there only while a key such as
+//! The mouse wheel and the right button as part of a shortcut. A hook on the mouse sees every movement of it, so it is there only while a key such as
 //! Win is held down. It lives on the thread of the keyboard hook.
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
 
-use orbit_wm::core::keys::{WHEEL_DOWN, WHEEL_UP};
+use orbit_wm::core::keys::{RIGHT_BUTTON, WHEEL_DOWN, WHEEL_UP};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
@@ -22,9 +22,13 @@ thread_local! {
     static TURNED: Cell<i32> = const { Cell::new(0) };
     static LAST: Cell<u32> = const { Cell::new(0) };
     static USED: Cell<bool> = const { Cell::new(false) };
+    /// We took the press of the right button: letting go of it is ours, too, even after Win.
+    static PRESSED: Cell<bool> = const { Cell::new(false) };
+    static LEAVING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn listen() {
+    LEAVING.set(false);
     if HOOK.get().is_null() {
         HOOK.set(unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(proc), GetModuleHandleW(null()), 0) });
         TURNED.set(0);
@@ -33,6 +37,9 @@ pub fn listen() {
 }
 
 pub fn release() {
+    if PRESSED.get() {
+        return LEAVING.set(true);
+    }
     let hook = HOOK.replace(null_mut());
     if !hook.is_null() {
         unsafe { UnhookWindowsHookEx(hook) };
@@ -41,11 +48,35 @@ pub fn release() {
 
 unsafe extern "system" fn proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
-        if code == HC_ACTION as i32 && w as u32 == WM_MOUSEWHEEL && turn(((*(l as *const MSLLHOOKSTRUCT)).mouseData >> 16) as i16 as i32) {
+        let ours = code == HC_ACTION as i32
+            && match w as u32 {
+                WM_MOUSEWHEEL => turn(((*(l as *const MSLLHOOKSTRUCT)).mouseData >> 16) as i16 as i32),
+                WM_RBUTTONDOWN => press(),
+                WM_RBUTTONUP => let_go(),
+                _ => false,
+            };
+        if ours {
             return 1;
         }
         CallNextHookEx(null_mut(), code, w, l)
     }
+}
+
+fn press() -> bool {
+    let ours = hook::turned(RIGHT_BUTTON, true);
+    PRESSED.set(ours);
+    if ours && !USED.replace(true) {
+        nudge(); // or letting go of Win would open Start
+    }
+    ours
+}
+
+fn let_go() -> bool {
+    let ours = PRESSED.replace(false);
+    if LEAVING.replace(false) {
+        release();
+    }
+    ours
 }
 
 /// True to keep it from the window under the pointer.

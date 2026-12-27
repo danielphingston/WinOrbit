@@ -203,7 +203,7 @@ impl Host {
     /// Takes a picture or a recording of the screen without the map on it.
     fn leave_for_capture(&mut self, panel: Panel) {
         // Give the map time to get out of the picture.
-        self.leave(self.came_from, true);
+        self.go_back();
         if self.mode == Mode::Shown {
             self.mode = Mode::Leaving { to: None };
             self.moving = true;

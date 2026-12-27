@@ -1,20 +1,25 @@
 //! The whole desktop: workspaces, their windows, and what the commands do to them.
 mod commands;
+mod games;
 mod homes;
 mod marks;
 mod scratch;
 mod sizes;
+mod spaces;
 mod view;
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::choices::{Choices, Home};
 use super::command::{Command, Set, Split, Where};
 use super::config::{Config, Look};
 use super::geom::Rect;
 use super::monitors::Monitor;
 use super::rules::{About, Criteria, Rule};
 use super::tree::{Tree, Win};
-pub use homes::{Came, Remember};
+pub use games::of_a_game;
+pub(in crate::core) use games::secret;
+pub use homes::Came;
 pub use scratch::SCRATCHPAD;
 pub(in crate::core) use view::Seek;
 
@@ -31,6 +36,8 @@ pub struct Space {
     /// It was zoomed into only to see a window that would be an icon. That ends by itself, too.
     by_itself: bool,
     pub(in crate::core) monitor: usize,
+    /// For that of a game: the workspace that was there before.
+    under: Option<String>,
 }
 
 impl Space {
@@ -97,24 +104,25 @@ pub struct Model {
     rules: Vec<Rule>,
     back_and_forth: bool,
     home: Option<String>,
-    remember: Remember,
+    remember: Choices,
+    /// Games have workspaces to themselves.
+    apart: bool,
     /// The workspace that each of those programs was on last.
     last: BTreeMap<String, String>,
     pub split: Split,
     opened: u64,
 }
 
-/// Numbered workspaces come first, by number.
-fn order(name: &str) -> (u32, &str) {
-    let digits = name.find(|c: char| !c.is_ascii_digit()).unwrap_or(name.len());
-    (name[..digits].parse().unwrap_or(u32::MAX), name)
-}
-
 impl Model {
     pub fn configure(&mut self, c: &Config) {
         (self.look, self.own) = (c.look.clone(), c.look.clone());
-        (self.rules, self.back_and_forth) = (c.rules.clone(), c.back_and_forth);
-        (self.split, self.home, self.remember) = (c.split, c.home.clone(), c.remember.clone());
+        (self.split, self.back_and_forth, self.apart) = (c.split, c.back_and_forth, !c.games_stay);
+        self.choose(c);
+    }
+
+    /// Only takes over where programs open.
+    pub fn choose(&mut self, c: &Config) {
+        (self.rules, self.home, self.remember) = (c.rules.clone(), c.home.clone(), c.remember.clone());
         self.known().into_iter().for_each(|w| self.note(w)); // those that are open already
     }
 
@@ -155,6 +163,7 @@ impl Model {
 
     /// Empty workspaces exist only while they are on the screen.
     pub(in crate::core) fn prune(&mut self) {
+        self.clear_stages();
         let shown: Vec<&String> = self.monitors.iter().map(|m| &m.shown).collect();
         self.spaces.retain(|n, s| shown.contains(&n) || !s.windows().is_empty());
     }
@@ -165,14 +174,14 @@ impl Model {
         }
         let screen = a.monitor.and_then(|id| self.monitors.iter().position(|m| m.id == id)).unwrap_or(self.at);
         let owner = self.space_of(a.owner).filter(|s| *s != SCRATCHPAD).map(str::to_string);
-        let name = owner.or_else(|| self.home_of(&a)).unwrap_or_else(|| self.monitors[screen].shown.clone());
         self.opened += 1;
+        let own = self.stage(a.whole, screen);
+        let name = own.or(owner).or_else(|| self.home_of(&a)).unwrap_or_else(|| self.ground(screen));
         let (about, nth) = (a.about.clone(), self.opened);
         self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], tested: [0, 0], scratch: false, whole: a.whole, marks: vec![], about, nth });
         self.spaces.entry(name.clone()).or_insert_with(|| Space::on(screen));
         self.put(&name, a.win, a.floating || a.whole);
-        let run: Vec<Command> = self.rules.iter().filter(|r| r.when.fits(&a.about, &[])).flat_map(|r| r.run.clone()).collect();
-        run.iter().for_each(|c| self.run_on(a.win, c));
+        self.orders(&a.about).iter().for_each(|c| self.run_on(a.win, c));
         self.note(a.win);
         if let Some(name) = self.space_of(a.win).map(str::to_string) {
             self.seek(&name);
@@ -214,64 +223,12 @@ impl Model {
         self.seek(&name);
     }
 
-    fn show(&mut self, name: &str) {
-        if name == self.here() {
-            return;
-        }
-        let m = self.spaces.get(name).map_or(self.at, |s| s.monitor);
-        self.before = Some(self.here().to_string());
-        self.spaces.entry(name.to_string()).or_insert_with(|| Space::on(m));
-        self.monitors[m].shown = name.to_string();
-        self.at = m;
-        self.prune();
-    }
-
-    fn resolve(&self, to: &Where) -> Option<String> {
-        let mut names: Vec<&String> = self.spaces.keys().filter(|n| *n != SCRATCHPAD).collect();
-        names.sort_by_key(|n| order(n));
-        let i = names.iter().position(|n| *n == self.here())?;
-        match to {
-            Where::Name(n) => Some(n.clone()),
-            Where::Next => names.get((i + 1) % names.len()).map(|n| n.to_string()),
-            Where::Prev => names.get((i + names.len() - 1) % names.len()).map(|n| n.to_string()),
-            Where::Back => self.before.clone(),
-        }
-    }
-
-    fn send(&mut self, win: Win, to: &str) {
-        let Some(known) = self.wins.get_mut(&win) else { return };
-        if known.space == to {
-            return;
-        }
-        let from = std::mem::replace(&mut known.space, to.to_string());
-        let mut floating = false;
-        if let Some(s) = self.spaces.get_mut(&from) {
-            floating = !s.tree.remove(win);
-            s.floating.retain(|&w| w != win);
-            s.lifted &= !s.floating.is_empty();
-            s.full = s.full.filter(|&w| w != win);
-        }
-        let at = self.at;
-        self.spaces.entry(to.to_string()).or_insert_with(|| Space::on(at));
-        self.note(win);
-        self.put(to, win, floating);
-        self.seek(to);
-        self.prune();
-    }
-
     pub fn full(&self, win: Win) -> bool {
         self.space_of(win).and_then(|s| self.spaces.get(s)).is_some_and(|s| s.full == Some(win))
     }
 
     pub fn fullscreen(&mut self, win: Win, on: bool) {
         self.run_on(win, &Command::Fullscreen(if on { Set::On } else { Set::Off }));
-    }
-
-    /// All workspaces but the scratchpad, in order, with how many windows they hold.
-    pub fn overview(&self) -> Vec<(&str, usize)> {
-        let mut v: Vec<_> = self.spaces.iter().filter(|(n, _)| *n != SCRATCHPAD).map(|(n, s)| (n.as_str(), s.windows().len())).collect();
-        v.sort_by_key(|v| order(v.0));
-        v
     }
 }
 

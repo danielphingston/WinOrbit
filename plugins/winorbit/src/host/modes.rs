@@ -73,7 +73,7 @@ impl Host {
                 self.jump_home();
             } else if !matches!(was, Mode::Leaving { .. }) {
                 self.soft = false;
-                match self.window_camera(front, step.is_none()) {
+                match self.window_camera(front, step.is_none() && self.from_pin == Some(front)) {
                     Some((c, _)) => self.map.cam.jump(c),
                     None => self.jump_home(),
                 }
@@ -205,6 +205,9 @@ impl Host {
         if to.is_none() && self.shell && activate {
             self.map.cam.fly_home();
             return; // nothing to go to; the map is the desktop
+        }
+        if to.is_some() {
+            self.from_pin = to.filter(|_| dock);
         }
         let style = if to.is_some_and(|h| self.goes_instantly(h)) { AltTabStyle::Instant } else { style };
         self.map.palette.close();

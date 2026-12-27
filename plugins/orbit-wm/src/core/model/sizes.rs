@@ -100,7 +100,7 @@ impl Model {
                 s.tree.swap(win, other);
             }
         } else if let Some(m) = self.monitors.iter().position(|m| m.full.contains(pointer)) {
-            let to = self.monitors[m].shown.clone();
+            let to = self.ground(m);
             self.send(win, &to);
         }
     }

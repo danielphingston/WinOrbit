@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use orbit_wm::core::config::{Config, DEFAULT};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
@@ -44,7 +45,9 @@ pub fn log(line: &str) {
         let _ = std::fs::remove_file(&path);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{line}");
+        let mut t = unsafe { std::mem::zeroed() };
+        unsafe { GetLocalTime(&mut t) };
+        let _ = writeln!(f, "{:02}-{:02} {:02}:{:02}:{:02} {line}", t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     }
 }
 
@@ -59,7 +62,9 @@ pub fn read_config() -> Config {
         }
         DEFAULT.into()
     });
-    Config::parse(&text)
+    // what was chosen in the menu counts for more
+    let chosen = std::fs::read_to_string(folder().join(app::CHOSEN)).unwrap_or_default();
+    Config::parse_all(&[&text, &chosen])
 }
 
 fn running() -> bool {

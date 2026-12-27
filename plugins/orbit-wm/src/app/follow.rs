@@ -28,7 +28,7 @@ impl App {
         }
     }
 
-    fn look_soon(&mut self) {
+    pub(super) fn look_soon(&mut self) {
         // not put off by further reports, or a steady stream of them would put it off for ever
         if std::mem::replace(&mut self.soon, true) {
             return;
@@ -121,6 +121,7 @@ impl App {
         let mut tiles = 0;
         // Prune dead / recycled-PID entries before adopting new windows so recycled HWNDs keep their fresh `Before`.
         self.kept.retain(|&w, b| windows::exists(w) && windows::pid(w) == b.pid);
+        self.came.retain(|&w, _| windows::exists(w));
         for &(w, sort) in &new {
             // many at once: halves of halves, instead of one row of slivers
             if first && sort == Sort::Tile && self.model.split == Split::No {
@@ -136,7 +137,9 @@ impl App {
             return self.pause();
         }
         let front = focus::front();
-        let along = self.config.follow && !first && new.iter().any(|n| n.0 == front) && self.model.space_of(front) != Some(SCRATCHPAD);
+        // to a game that has started, always; but not away from one
+        let follow = self.config.follow && !first && !self.model.playing() && self.model.space_of(front) != Some(SCRATCHPAD);
+        let along = new.iter().any(|n| n.0 == front && (follow || n.1 == Sort::Whole));
         if self.model.visible(front) || along {
             self.model.focused(front);
         }
@@ -145,13 +148,19 @@ impl App {
         self.apply(ours && (new.iter().any(|n| n.0 == front) || focused != self.model.focused_window()));
     }
 
-    fn sort(&self, w: Win) -> Sort {
+    pub(super) fn sort(&self, w: Win) -> Sort {
+        let ignored = self.config.ignore.any() && self.config.ignore.of(&windows::about(w));
+        if ignored { Sort::No } else { self.sort_of(w) }
+    }
+
+    /// Also of windows that are to be left alone.
+    pub(super) fn sort_of(&self, w: Win) -> Sort {
         let on = screens::of(w);
         let screen = self.model.monitors.iter().find(|m| m.id == on).or(self.model.monitors.first());
         screen.map_or(Sort::No, |m| windows::sort(w, m.full))
     }
 
-    fn fills(&self, w: Win) -> bool {
+    pub(super) fn fills(&self, w: Win) -> bool {
         let on = screens::of(w);
         windows::frame(w).is_none_or(|f| self.model.monitors.iter().any(|m| m.id == on && f.inset(-1).covers(&m.full)))
     }
@@ -163,7 +172,8 @@ impl App {
         let floating = sort == Sort::Floating;
         self.kept.entry(w).or_insert(before);
         let came = if first { Came::Before } else if self.met.insert(w) { Came::New } else { Came::Back };
-        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, came, owner: windows::owner(w), monitor: None });
+        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, came, owner: windows::owner(w), monitor: whole.then(|| screens::of(w)) });
+        self.came.entry(w).or_insert((Instant::now(), whole)).1 |= whole;
         if floating || whole {
             self.sent.insert(w, rect); // it stays where it opened
         }
@@ -172,7 +182,7 @@ impl App {
         }
     }
 
-    fn forget(&mut self, w: Win) {
+    pub(super) fn forget(&mut self, w: Win) {
         self.model.remove(w);
         self.sent.remove(&w);
         self.zoomed.remove(&w);
@@ -203,10 +213,7 @@ impl App {
     pub(super) fn note(&mut self) {
         let now = self.model.notes();
         if now != self.noted {
-            let (to, new) = (crate::folder().join(LAST), crate::folder().join("wm-last.tmp"));
-            if let Err(e) = std::fs::write(&new, &now).and_then(|_| std::fs::rename(&new, &to)) {
-                crate::log(&format!("{LAST} could not be written: {e}"));
-            }
+            menu::save(LAST, &now);
             self.noted = now; // not again and again if that fails
         }
     }
@@ -216,6 +223,7 @@ impl App {
         if self.paused || self.away || self.held.is_some() {
             return;
         }
+        self.mind_games();
         self.spaces_on_dock(); // it may have started, moved or come forward
         let plan = self.model.plan();
         // Windows did not bring these back at the first try: again each time, and later on now and then, for as long as it takes
@@ -244,11 +252,8 @@ impl App {
             }
             return;
         }
-        // a game that went from a window to the whole screen, or back, is another sort of window now
-        // one that has come above all others while it is played is still the same
         let whole = self.model.whole(w);
-        let other = if whole { !self.fills(w) } else { self.model.floats(w) && !self.model.full(w) && self.sort(w) == Sort::Whole };
-        if other {
+        if self.other_now(w, whole) {
             self.forget(w);
             self.kept.remove(&w);
             return self.look(false);
@@ -261,16 +266,6 @@ impl App {
                 self.zoomed.remove(&w);
                 self.sent.remove(&w);
             }
-            self.apply(false);
-        }
-    }
-
-    pub(super) fn screens(&mut self) {
-        let now = screens::all();
-        let same = |a: &Model| a.monitors.len() == now.len() && a.monitors.iter().zip(&now).all(|(a, b)| (a.id, a.full, a.work, a.dpi) == (b.id, b.full, b.work, b.dpi));
-        if !same(&self.model) {
-            self.model.set_monitors(now);
-            self.sent.clear();
             self.apply(false);
         }
     }

@@ -73,6 +73,9 @@ impl Model {
     /// The two trade everything about where they are. On one workspace the focus goes along.
     pub(super) fn swap_with_mark(&mut self, win: Win, name: &str) {
         let Some(other) = self.marked(name).filter(|&t| t != win) else { return };
+        if [win, other].iter().any(|&w| self.space_of(w).is_some_and(of_a_game)) {
+            return;
+        }
         let focused = self.focused_window();
         for s in self.spaces.values_mut() {
             s.trade(win, other);

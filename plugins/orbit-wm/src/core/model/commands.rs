@@ -4,6 +4,13 @@ use crate::core::command::{Adjust, Zoom};
 use crate::core::geom::Dir;
 
 impl Model {
+    /// `run_on`, for a choice of the user: everything is in order afterwards.
+    pub fn apply_to(&mut self, win: Win, c: &Command) {
+        self.run_on(win, c);
+        self.prune();
+        self.keep_in_sight(Seek::Near);
+    }
+
     /// What a rule or a shortcut does to one window.
     pub fn run_on(&mut self, win: Win, c: &Command) {
         match (c, self.space_of(win) == Some(SCRATCHPAD)) {
@@ -83,7 +90,7 @@ impl Model {
                 None => {
                     if !self.space().tree.move_dir(*dir) {
                         if let (Some(m), Some(w)) = (self.screen_beside(*dir), win) {
-                            let to = self.monitors[m].shown.clone();
+                            let to = self.ground(m);
                             self.send(w, &to);
                             self.focused(w);
                         }
@@ -100,6 +107,7 @@ impl Model {
                 wins.into_iter().for_each(|w| self.stash(w));
             }
             Command::Scratchpad => self.scratchpad(),
+            Command::Games => self.games(),
             Command::Unmark(name) => self.unmark(None, name.as_deref()),
             Command::On(when, run) => {
                 for w in self.chosen(when) {

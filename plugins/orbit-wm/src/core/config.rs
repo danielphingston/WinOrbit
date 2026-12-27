@@ -1,7 +1,8 @@
 //! i3's config file. What is not understood is reported and skipped, so that one typo does not leave you without shortcuts.
 use super::command::{Command, Set, Split, Where, parse_line, titles, unquote};
 use super::keys;
-use super::model::Remember;
+use super::lines::{fill, joined};
+use super::choices::Choices;
 pub use super::look::{Look, Tone};
 use super::rules::{Criteria, Rule};
 
@@ -33,7 +34,14 @@ pub struct Config {
     pub back_and_forth: bool,
     /// Where a program opens that has no window yet. None: on the workspace in use.
     pub home: Option<String>,
-    pub remember: Remember,
+    pub remember: Choices,
+    /// Programs that are left alone.
+    pub ignore: Choices,
+    /// Full screen games are on the workspaces like all others, instead of having their own.
+    pub games_stay: bool,
+    pub no_menu: bool,
+    /// Whether the shortcut of the window menu is ours in a full screen game, too.
+    pub menu_in_games: bool,
     /// Goes along with a window that opens on another workspace.
     pub follow: bool,
     pub split: Split,
@@ -50,15 +58,29 @@ const IGNORED: [&str; 8] = [
 ];
 
 const MAX_CONFIG_BYTES: usize = 256 * 1024;
-const MAX_LINE_BYTES: usize = 8 * 1024;
 const MAX_VARS: usize = 256;
 
 impl Config {
     pub fn parse(text: &str) -> Self {
+        Self::parse_all(&[text])
+    }
+
+    /// Several files, of which the later ones count for more.
+    pub fn parse_all(texts: &[&str]) -> Self {
         let mut c = Self::default();
+        texts.iter().for_each(|t| c.read(t));
+        // also in files from before there was a menu
+        let menu = Bind { mode: MAIN_MODE.into(), mods: keys::WIN, vk: keys::RIGHT_BUTTON, run: vec![Command::Menu] };
+        if !c.no_menu && !c.binds.iter().any(|b| b.run.contains(&Command::Menu) || (b.mods, b.vk) == (menu.mods, menu.vk)) {
+            c.binds.push(menu);
+        }
+        c
+    }
+
+    fn read(&mut self, text: &str) {
+        let c = self;
         if text.len() > MAX_CONFIG_BYTES {
-            c.problems.push((1, "config file is too large".into()));
-            return c;
+            return c.problems.push((1, "config file is too large".into()));
         }
         let mut vars: Vec<(String, String)> = vec![];
         let mut mode = MAIN_MODE.to_string();
@@ -103,7 +125,6 @@ impl Config {
                 c.problems.push((n, e));
             }
         }
-        c
     }
 
     fn line(&mut self, line: &str, mode: &str) -> Result<(), String> {
@@ -149,8 +170,11 @@ impl Config {
             "show_marks" => look.marks = yes(rest)?,
             "dock_workspaces" => look.dock = Look::read_dock(rest)?,
             "default_workspace" => self.home = if rest == "current" { None } else { Some(workspace(rest)?) },
-            "remember_workspace" if rest.starts_with('[') => self.remember.too(rest)?,
-            "remember_workspace" => self.remember = if yes(rest)? { Remember::All } else { Remember::No },
+            "remember_workspace" => self.remember.read(rest)?,
+            "ignore" if rest.starts_with('[') => self.ignore.read(rest)?,
+            "game_workspace" => self.games_stay = !yes(rest)?,
+            "window_menu" => self.no_menu = !yes(rest)?,
+            "menu_in_games" => self.menu_in_games = yes(rest)?,
             "follow_new_windows" => self.follow = yes(rest)?,
             "workspace_auto_back_and_forth" => self.back_and_forth = yes(rest)?,
             "for_window" => {
@@ -167,7 +191,8 @@ impl Config {
             }
             "assign" => {
                 let (when, to) = Criteria::parse(rest)?;
-                self.rules.push(Rule { when, run: vec![Command::MoveTo(Where::Name(workspace(to)?))] });
+                let run = if to == "current" { Command::Nop } else { Command::MoveTo(Where::Name(workspace(to)?)) };
+                self.rules.push(Rule { when, run: vec![run] });
             }
             "exec" | "exec_always" => match &parse_line(&format!("exec {rest}"))?[..] {
                 [Command::Exec(line)] => self.start.push(Start { line: line.clone(), always: word == "exec_always" }),
@@ -191,7 +216,7 @@ impl Config {
         if mods == 0 && mode == MAIN_MODE && !(0x70..=0x87).contains(&vk) {
             return Err(format!("{combo} alone would no longer reach any program"));
         }
-        if mods == 0 && keys::wheel(vk) {
+        if mods == 0 && keys::mouse(vk) {
             return Err(format!("{combo} needs a key to hold"));
         }
         let run = parse_line(line)?;
@@ -201,55 +226,6 @@ impl Config {
         self.binds.push(Bind { mode: mode.to_string(), mods, vk, run });
         if twice { Err(format!("{combo} is set twice, the last one counts")) } else { Ok(()) }
     }
-}
-
-/// The lines that say something, with those that end in `\` joined to the next.
-fn joined(text: &str) -> Vec<(usize, String)> {
-    let mut out: Vec<(usize, String)> = vec![];
-    let mut open = false;
-    for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-        let line = line.trim();
-        if !open && line.starts_with('#') {
-            continue;
-        }
-        let (part, more) = line.strip_suffix(" \\").map_or((line, false), |l| (l.trim_end(), true));
-        match out.last_mut().filter(|_| open) {
-            Some(last) => last.1 += &format!(" {part}"),
-            None => out.push((i + 1, part.to_string())),
-        }
-        open = more;
-    }
-    out.retain(|l| !l.1.is_empty());
-    out
-}
-
-/// Single-pass `$var` expansion with a hard length cap (prevents exponential "billion laughs" expansion).
-fn fill(line: &str, vars: &[(String, String)]) -> Option<String> {
-    if vars.is_empty() || !line.contains('$') {
-        return (line.len() <= MAX_LINE_BYTES).then(|| line.to_string());
-    }
-    let mut out = String::with_capacity(line.len().min(MAX_LINE_BYTES));
-    let mut rest = line;
-    while !rest.is_empty() {
-        let Some(pos) = rest.find('$') else {
-            if out.len() + rest.len() > MAX_LINE_BYTES { return None; }
-            out.push_str(rest);
-            break;
-        };
-        if out.len() + pos > MAX_LINE_BYTES { return None; }
-        out.push_str(&rest[..pos]);
-        rest = &rest[pos..];
-        if let Some((name, val)) = vars.iter().find(|(n, _)| rest.starts_with(n.as_str())) {
-            if out.len() + val.len() > MAX_LINE_BYTES { return None; }
-            out.push_str(val);
-            rest = &rest[name.len()..];
-        } else {
-            if out.len() + 1 > MAX_LINE_BYTES { return None; }
-            out.push('$');
-            rest = &rest[1..];
-        }
-    }
-    Some(out)
 }
 
 /// `2`, `number 2`, `workspace number 2` or a name.
@@ -274,7 +250,7 @@ fn border(s: &str) -> Result<i32, String> {
     }
 }
 
-fn yes(s: &str) -> Result<bool, String> {
+pub(super) fn yes(s: &str) -> Result<bool, String> {
     match s {
         "on" | "yes" | "true" | "1" => Ok(true),
         "off" | "no" | "false" | "0" => Ok(false),
@@ -320,7 +296,11 @@ mod tests {
     fn mistakes_are_reported_and_the_rest_still_works() {
         let c = Config::parse("bindsym Mod4+x dance\nbar {\n  colors {\n  }\n}\nfoo 1\ngaps inner 7\nbindsym Mod4+l kill\nbindsym x kill");
         assert_eq!(c.problems.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2, 6, 8, 9]);
-        assert_eq!((c.look.inner, c.binds.len()), (7, 0));
+        assert_eq!((c.look.inner, c.binds.len()), (7, 1), "only the menu");
+        // the menu is there without a line for it, once, and can be moved or turned off
+        let menus = |s: &str| Config::parse(s).binds.iter().filter(|b| b.run == [Command::Menu]).map(|b| b.vk).collect::<Vec<_>>();
+        assert_eq!((menus(""), menus(DEFAULT), menus("window_menu no")), (vec![keys::RIGHT_BUTTON], vec![keys::RIGHT_BUTTON], vec![]));
+        assert_eq!((menus("bindsym Mod4+g menu"), menus("bindsym Mod4+button3 kill")), (vec![b'G' as u16], vec![]));
     }
 
     #[test]
@@ -351,9 +331,8 @@ mod tests {
         assert_eq!((read("default_workspace 5\ndefault_workspace current"), read("default_workspace")), ((None, 0), (None, 1)));
         assert!(Config::parse("follow_new_windows yes").follow && !Config::parse(DEFAULT).follow && Config::parse(DEFAULT).home.is_none());
         let kept = |s: &str| (Config::parse(s).remember, Config::parse(s).problems.len());
-        assert_eq!((kept("remember_workspace yes"), kept(DEFAULT)), ((Remember::All, 0), (Remember::No, 0)));
-        assert!(matches!(kept("remember_workspace [exe=\"a\"]\nremember_workspace [exe=\"b\"]"), (Remember::These(all), 0) if all.len() == 2));
-        assert_eq!(kept("remember_workspace [exe=\"a\"] 5"), (Remember::No, 1));
+        assert!(kept("remember_workspace yes").0.any() && !kept(DEFAULT).0.any());
+        assert_eq!(kept("remember_workspace [exe=\"a\"] 5"), (Choices::default(), 1));
         assert_eq!(Config::parse("assign [exe=\"x\"]").problems.len(), 1);
     }
 

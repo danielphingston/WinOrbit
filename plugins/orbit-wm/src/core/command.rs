@@ -71,6 +71,10 @@ pub enum Command {
     Stash,
     /// Shows a window of the scratchpad, or hides it.
     Scratchpad,
+    /// Not in i3: to the game that fills the screen, to the next one, and back.
+    Games,
+    /// Not in i3: opens the menu of the window under the pointer.
+    Menu,
     Go(Where),
     /// Gives the window a name. `add`: next to those it has. `toggle`: or takes it away.
     Mark { name: String, add: bool, toggle: bool },

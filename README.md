@@ -84,6 +84,7 @@ Its default shortcuts:
 | `Win+Z` | Resize with the arrows, `Esc` ends it |
 | `Win+Y` | Title bars on or off |
 | `Win+Enter`, `Win+Shift+Q` | Terminal, close the window |
+| `Win`+right-click a window | Its menu: send it to a workspace, always open its program there or where it was last, float, tabs, leave it alone, close |
 | `Win+Shift+P` | Pause tiling: all windows go back where they were |
 
 They take the place of what Windows does with the same keys. All of them, the gaps, borders, colours and rules are in `%APPDATA%\WinOrbit\orbitwm.conf`, and `Win+F5` reads it again. More in **[plugins/orbit-wm/README.md](plugins/orbit-wm/README.md)**.
@@ -95,6 +96,10 @@ assign [exe="^discord"] 9
 remember_workspace yes
 follow_new_windows yes
 ```
+
+The menu under `Win`+right-click does the same without a file.
+
+A game that fills the screen gets a workspace to itself, where nothing else opens. `Alt+Tab` or the map lead back to it, or a shortcut of your own: `bindsym $mod+Shift+g games show`. `game_workspace no` puts games on the workspaces like everything else.
 
 ## Development
 

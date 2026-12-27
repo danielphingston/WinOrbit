@@ -96,6 +96,9 @@ struct Host {
     mon: R,
     /// Window that was in front when the map was opened.
     came_from: Option<isize>,
+    /// The window that was entered through its preview beside home: only then the way back leads there as well. From all others,
+    /// as after Alt+Tab, it leads to the block with the windows.
+    from_pin: Option<isize>,
     switching: Option<Switching>,
     last_toggle: Option<Instant>,
     /// Wheel movement not yet turned into a step, and when the last bit of it came.
@@ -252,6 +255,7 @@ impl Host {
             tray: (!shell_mode).then(|| Tray::new(hwnd)),
             mon: R::default(),
             came_from: None,
+            from_pin: None,
             switching: None,
             last_toggle: None,
             wheel: (0.0, Instant::now()),

@@ -455,13 +455,16 @@ def outside():
     ok('it is still there', manager() and msg('focus right').returncode == 0 and soon(lambda: front() == 'B'))
 
 
+def add(*lines):
+    """The default config with these lines."""
+    config(False)
+    with open(os.path.join(home, 'WinOrbit', 'orbitwm.conf'), 'a', encoding='utf8') as f:
+        f.write('\n'.join(('', *lines, '')))
+    ok('the config is read again', msg('reload').returncode == 0)
+
+
 def homes():
     """Where programs open: pinned, on the default workspace, or in sight."""
-    def add(*lines):
-        config(False)
-        with open(os.path.join(home, 'WinOrbit', 'orbitwm.conf'), 'a', encoding='utf8') as f:
-            f.write('\n'.join(('', *lines, '')))
-        ok('the config is read again', msg('reload').returncode == 0)
     add('default_workspace 7')
     form('A')
     ok('a new program opens on the default workspace, out of sight', soon(lambda: space('A') and not on('A')), vis())
@@ -506,17 +509,146 @@ def above(a, b):
     return seen.index(a) < seen.index(b) if a in seen and b in seen else None
 
 
-def game():
-    """A window that fills the screen by itself: it is hidden with its workspace and otherwise left alone."""
+# told to close, it becomes a window instead
+SMALL = "$f.Add_FormClosing({$_.Cancel=$true; $f.FormBorderStyle='Sizable'; $f.Bounds=New-Object Drawing.Rectangle 300,200,900,600})"
+GAME = "$f.FormBorderStyle='None'; $f.StartPosition='Manual'; $f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; " + SMALL
+
+
+def play():
+    """A window that fills the screen by itself has a workspace to itself."""
     global running
+    add('bindsym $mod+Shift+g games show')
+    screen = (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+    full = lambda: on('C') and R('C') == screen
+    form('A')
+    form('C', GAME)
+    ok('it is shown at once, alone', soon(lambda: vis() == 'C' and front() == 'C') and full(), vis())
+    form('B')
+    ok('another program opens elsewhere, and the game keeps the focus', soon(lambda: vis() == 'C' and front() == 'C') and full(), vis())
+    k('Win+Shift+G')
+    ok('away from it: the tiles, without the game', soon(lambda: vis() == 'AB' and front() in ('A', 'B')), vis())
+    k('Win+7', 'Win+8')
+    ok('no other workspace has it', vis() == 'AB', vis())
+    k('Win+Shift+G')
+    ok('and back', soon(lambda: vis() == 'C' and front() == 'C') and full(), vis())
+    k('Win+8')
+    u.ShowWindow(P(find('C')), 5)
+    press('Alt+X')  # gives this program the right to do what Alt+Tab does
+    u.SetForegroundWindow(P(find('C')))
+    ok('going to its window leads there', soon(lambda: vis() == 'C' and front() == 'C') and full(), vis())
+    close('C')
+    ok('as a window it is a tile among the others', soon(lambda: vis() == 'ABC' and wide('C') < screen[2] * .8), vis())
+    form('D', GAME)
+    ok('a second one', soon(lambda: vis() == 'D'), vis())
+    tell('--stop')
+    ok('after the end all are there', soon(lambda: vis() == 'ABCD' and R('D') == screen, 5), vis())
+    soon(lambda: not manager(), 5)
+    running = start()
+    ok('started again: alone, with the focus', soon(lambda: vis() == 'D' and front() == 'D'), vis())
+    forms[-1].kill()
+    ok('when it is over, the others are back', soon(lambda: vis() == 'ABC'), vis())
+
+
+def bars():
+    """A game that opens as a window and fills the screen a little later is not touched when a bar comes and goes."""
+    screen = (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+    form('A')
+    form('E', later(2500, "$f.FormBorderStyle='None'; $f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds"))
+    ok('first it is a window', R('E') != screen, R('E'))
+    ok('then it fills the screen', soon(lambda: R('E') == screen, 6), R('E'))
+    ok('and is alone', soon(lambda: vis() == 'E' and front() == 'E'), vis())
+    area = W.RECT()
+    u.SystemParametersInfoW(0x30, 0, C.byref(area), 0)
+    seen = set()
+    try:
+        for less in (6, 0):
+            now = W.RECT(area.left, area.top, area.right, area.bottom - less)
+            u.SystemParametersInfoW(0x2F, 0, C.byref(now), 2)
+            end = time.time() + 1.5
+            while time.time() < end:
+                seen.add((R('E'), len(top('OrbitWmBorder'))))
+                time.sleep(.01)
+    finally:
+        u.SystemParametersInfoW(0x2F, 0, C.byref(area), 2)
+    ok('it stays as it is, without a border', seen == {(screen, 0)}, seen)
+
+
+def menu():
+    """The menu of a window, with Win and the right mouse button."""
+    chosen = os.path.join(home, 'WinOrbit', 'orbitwm-menu.conf')
+    shown = lambda: bool(top('#32768'))
+    middle = lambda n: ((X(n) + R(n)[2]) // 2, (Y(n) + R(n)[3]) // 2)
+    counts = "$f.Add_MouseUp({if ($_.Button -eq 'Right') {$f.Text='live E'}})"
+
+    def click(x, y, win=True):
+        at(x, y)
+        if win:
+            key(vk('Win'))
+            time.sleep(.05)
+        mouse(8)
+        time.sleep(.05)
+        if win:
+            key(vk('Win'), True)  # before the button, which is the harder case
+            time.sleep(.05)
+        mouse(16)
+        time.sleep(.3)
+
+    def pick(n, letters):
+        """Opens it on a window and types the first letters of its entries, as anyone can; Enter for one that is not alone with it."""
+        click(*middle(n))
+        ok(f'it opens on {n}', soon(shown), letters)
+        for x in letters:
+            press(x)
+            time.sleep(.15)
+        time.sleep(.3)
+        return soon(lambda: not shown(), 1)
+
+    form('A')
+    form('B', counts)
+    wide_a = wide('A')
+    click(*middle('A'))
+    ok('it opens on a window without the focus', soon(shown))
+    press('Esc')
+    ok('Escape closes it, and nothing has changed', soon(lambda: not shown() and front() == 'B') and wide('A') == wide_a, front())
+    ok('the program was told of no click', not find('E'))
+    ok('Start stays shut', not u.FindWindowW('Windows.UI.Core.CoreWindow', 'Start') or cloaked(u.FindWindowW('Windows.UI.Core.CoreWindow', 'Start')))
+    pick('A', ['F', 'Enter'])
+    ok('Floating', soon(lambda: wide('A') < wide_a * .95 or wide('B') > wide_a * 1.5), (R('A'), R('B')))
+    msg('[title="^live A$"] floating disable')
+    time.sleep(.4)
+    # Move to > Workspace 7: down to the submenu, into it, and seven down
+    pick('A', ['M'] + ['Down'] * 6 + ['Enter'])
+    ok('Move to workspace 7', soon(lambda: space('A') == 7 and vis() == 'B'), (space('A'), vis()))
+    pick('B', ['A', 'Enter'])
+    ok('Always open on: where it was last', soon(lambda: os.path.isfile(chosen)) and 'remember_workspace [exe="^powershell.exe$"] yes' in open(chosen, encoding='utf8').read())
+    pick('B', ['L', 'Enter'])
+    ok('Left alone: no longer ours', soon(lambda: not space('B') and not space('A') and vis() == 'AB'), (space('A'), space('B'), vis()))
+    pick('B', ['L', 'Enter'])
+    ok('and taken back', soon(lambda: space('B') and space('A')), (space('A'), space('B')))
+    msg('[title="^live B$"] focus')
+    time.sleep(.4)
+    pick('B', ['C', 'Enter'])
+    ok('Close', soon(lambda: not find('B')))
+    click(*middle('A'), win=False)
+    ok('a click without Win is none of ours', not space('A') or not shown())
+    press('Esc')
+    form('B', GAME + '; ' + counts)
+    soon(lambda: vis() == 'B')
+    time.sleep(.7)
+    click(*middle('B'))
+    ok('in a game the click is the game\'s', soon(lambda: find('E')) and not shown())
+
+
+def game():
+    """The same with `game_workspace no`: it is hidden with its workspace and otherwise left alone."""
+    global running
+    add('game_workspace no')
     screen = (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
     full = lambda: R('C') == screen
     form('A')
     form('B')
     tiles = R('A'), R('B')
-    # told to close, it becomes a window instead
-    small = "$f.Add_FormClosing({$_.Cancel=$true; $f.FormBorderStyle='Sizable'; $f.Bounds=New-Object Drawing.Rectangle 300,200,900,600})"
-    like = "$f.FormBorderStyle='None'; $f.StartPosition='Manual'; $f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; " + small
+    like = GAME
     form('C', like)
     ok('it is left as it is', full() and front() == 'C' and (R('A'), R('B')) == tiles, (R('C'), tiles))
     dock, seen = top('OrbitWmDock'), set()
@@ -603,7 +735,7 @@ def guard_late():
     return pid and tell('--guard', str(gone)).returncode == 0
 
 
-PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, game, ends]
+PARTS = [keys, titles, sizes, resizing, spiral, crowd, zoom, start_menu, outside, homes, play, bars, menu, game, ends]
 
 
 def main():

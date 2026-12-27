@@ -1,6 +1,6 @@
 //! The screens and which workspace each of them shows.
 use super::geom::{Dir, Rect};
-use super::model::{Model, SCRATCHPAD, Seek, Space};
+use super::model::{Model, Seek, Space, secret};
 
 #[derive(Debug, Clone, Default)]
 pub struct Monitor {
@@ -33,7 +33,7 @@ impl Model {
         self.at = place(&self.monitors, self.at);
         for i in 0..now.len() {
             let kept = self.monitors.iter().find(|m| m.id == now[i].id).map(|m| m.shown.clone());
-            let name = kept.or_else(|| self.spaces.iter().find(|(n, s)| s.monitor == i && *n != SCRATCHPAD).map(|(n, _)| n.clone()));
+            let name = kept.or_else(|| self.spaces.iter().find(|(n, s)| s.monitor == i && !secret(n)).map(|(n, _)| n.clone()));
             let free = |n: &i32| !self.spaces.contains_key(&n.to_string());
             now[i].shown = name.unwrap_or_else(|| (1..).find(free).unwrap_or(1).to_string());
             self.spaces.entry(now[i].shown.clone()).or_insert_with(|| Space::on(i));

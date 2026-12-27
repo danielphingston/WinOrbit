@@ -63,7 +63,7 @@ impl Host {
             Action::PickWallpaper => {
                 // The map would cover the dialog. It comes back with the choice.
                 if self.mode == Mode::Shown {
-                    self.leave(self.came_from, true);
+                    self.go_back();
                 }
                 self.map.assets.loader.task(|| Msg::Picture(shell::pick_image()));
             }

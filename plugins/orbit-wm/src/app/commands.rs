@@ -64,6 +64,7 @@ impl App {
                     _ => {}
                 },
                 _ if self.paused || self.away => {}
+                Command::Menu => _ = unsafe { PostMessageW(self.window, WM_MENU, 0, 0) },
                 c => changed |= self.model.run(c),
             }
         }
@@ -88,13 +89,15 @@ impl App {
         self.mode = MAIN_MODE.into();
         self.set_keys();
         if !start {
+            self.drop_ignored();
+            self.look_soon(); // others may no longer be left alone
             self.apply(false);
         }
     }
 
-    fn set_keys(&self) {
+    pub(super) fn set_keys(&self) {
         // during a pause only what ends it
-        let kept = |b: &Bind| !self.paused || b.run.iter().any(|c| matches!(c, Command::Tiling(_) | Command::Exit));
+        let kept = |b: &Bind| if self.paused { b.run.iter().any(|c| matches!(c, Command::Tiling(_) | Command::Exit)) } else { !self.for_the_game(b) };
         let mode = if self.paused { MAIN_MODE } else { &self.mode };
         let binds = self.config.binds.iter().enumerate().filter(|(_, b)| b.mode == mode && kept(b));
         let keys = binds.map(|(id, b)| Key { mods: b.mods, vk: b.vk, id, repeats: repeats(b) }).collect();

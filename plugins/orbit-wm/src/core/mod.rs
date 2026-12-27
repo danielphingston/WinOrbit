@@ -1,10 +1,13 @@
 pub mod arrange;
+pub mod choices;
 pub mod command;
 pub mod config;
 pub mod flight;
 pub mod geom;
 pub mod keys;
+mod lines;
 pub mod look;
+pub mod menu;
 pub mod model;
 pub mod monitors;
 mod parse;

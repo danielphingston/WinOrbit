@@ -2,6 +2,8 @@
 mod apply;
 mod commands;
 mod follow;
+mod games;
+mod menu;
 mod settle;
 
 use std::cell::RefCell;
@@ -28,6 +30,7 @@ use crate::sys::flight::Flights;
 use crate::sys::frames::Frames;
 use crate::sys::hook::{self, WM_KEY};
 use crate::sys::icons::IconTiles;
+use crate::sys::popup::WM_MENU;
 use crate::sys::strips::{Strips, WM_TAB};
 use crate::sys::{from_wide, restore, screens, shell, wide};
 
@@ -39,6 +42,8 @@ const SETTLE: usize = 2;
 const TICK: usize = 3;
 /// The screens, or the bars on them, have changed.
 const SCREENS: usize = 4;
+
+pub use menu::CHOSEN;
 
 /// The file with the workspaces that programs were on last.
 const LAST: &str = "wm-last.txt";
@@ -87,6 +92,12 @@ pub struct App {
     away: bool,
     /// `tiling off`
     paused: bool,
+    /// A game fills the screen, and has the mouse to itself.
+    in_game: bool,
+    /// It should fill the screen and did not, when we last looked.
+    less: Option<Win>,
+    /// When each window came, and whether it has ever filled the screen by itself.
+    came: HashMap<Win, (Instant, bool)>,
     retries: u8,
     /// Bounded waits for hung windows in `settle`.
     settle_waits: u8,
@@ -121,6 +132,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 with(|a| a.key(wp));
                 hook::answered();
             }
+            WM_MENU => menu::open(w),
             WM_TAB => _ = with(|a| a.picked(wp as Win)),
             WM_SPACE => _ = with(|a| a.space_picked(wp)),
             WM_TIMER => {
@@ -213,6 +225,9 @@ pub fn run() -> Result<(), String> {
         lost_focus: None,
         away: false,
         paused: false,
+        in_game: false,
+        less: None,
+        came: HashMap::new(),
         retries: 0,
         settle_waits: 0,
         uncloak_tries: HashMap::new(),

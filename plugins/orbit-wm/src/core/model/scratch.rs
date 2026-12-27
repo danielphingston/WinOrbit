@@ -25,6 +25,7 @@ impl Model {
 
     /// Brings a window to the workspace in use and gives it the focus.
     pub(super) fn fetch(&mut self, win: Win) {
+        self.leave_game();
         let (here, work) = (self.here().to_string(), self.monitors[self.at].work);
         if let Some(k) = self.wins.get_mut(&win) {
             if !work.contains(k.rect.middle()) {

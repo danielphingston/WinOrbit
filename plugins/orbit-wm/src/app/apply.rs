@@ -1,7 +1,6 @@
 //! From the model's answer to the screen.
 use orbit_wm::core::arrange::Tab;
 use orbit_wm::core::config::Tone;
-use orbit_wm::core::model::SCRATCHPAD;
 use orbit_wm::core::plan::{Placed, Plan};
 
 use super::*;
@@ -56,6 +55,7 @@ impl App {
         }
         self.borders(&plan);
         self.spaces_on_dock();
+        self.mind_games();
         if moved {
             self.retries = 2;
             self.settle_waits = 0;
@@ -151,10 +151,10 @@ impl App {
 
     fn mark(&mut self, plan: &Plan) {
         for w in plan.show.iter().map(|p| p.win).chain(plan.hide.iter().copied()) {
-            let Some(space) = self.model.space_of(w) else { continue };
-            if self.marks.get(&w).is_none_or(|s| s != space) {
-                windows::mark(w, Some(if space == SCRATCHPAD { "Scratchpad" } else { space }));
-                self.marks.insert(w, space.to_string());
+            let Some(space) = self.model.space_of(w).map(|s| self.model.label(s)) else { continue };
+            if self.marks.get(&w) != Some(&space) {
+                windows::mark(w, Some(&space));
+                self.marks.insert(w, space);
             }
         }
     }

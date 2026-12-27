@@ -1,6 +1,8 @@
 //! Alt+Tab: moving the highlight through the open windows.
 use std::time::Instant;
 
+use orbit_core::AltTabStyle;
+
 use super::{Host, Mode};
 use crate::ui::world::{Thing, WINDOWS};
 
@@ -71,5 +73,10 @@ impl Host {
     pub(super) fn end_switching(&mut self) {
         self.switching = None;
         self.dirty |= std::mem::take(&mut self.map.staying);
+    }
+
+    /// Closes the map without having chosen anything, the way it came.
+    pub(super) fn go_back(&mut self) {
+        self.leave_by(self.came_from, true, AltTabStyle::Fly, self.came_from == self.from_pin);
     }
 }

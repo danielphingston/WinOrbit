@@ -176,6 +176,96 @@ fn programs_open_where_they_were_last() {
     assert_eq!(comes(&mut n, 1, "zen.exe", Came::New), "1");
 }
 
+fn game(m: &mut Model, win: Win, exe: &str) {
+    m.add(Arrival { win, about: About { exe: exe.into(), ..About::default() }, whole: true, came: Came::New, monitor: Some(1), ..Arrival::default() });
+}
+
+#[test]
+fn a_game_has_a_workspace_to_itself() {
+    let mut m = desk("remember_workspace yes");
+    open(&mut m, 1..=1);
+    game(&mut m, 2, "g.exe");
+    assert!(!m.visible(2) && m.here() == "1", "nobody has gone there yet");
+    m.focused(2);
+    assert!(m.playing() && m.visible(2) && !m.visible(1));
+    assert_eq!(m.overview(), [("1", 1)]);
+    // nothing else gets in: not by opening, sending or the scratchpad
+    assert_eq!(comes(&mut m, 3, "a.exe", Came::New), "1");
+    assert_eq!(comes(&mut m, 4, "b.exe", Came::Back), "1");
+    run(&mut m, "mark x");
+    m.run_on(3, &Command::MoveToMark("x".into()));
+    m.run_on(4, &Command::Stash);
+    assert_eq!((m.space_of(3), m.playing()), (Some("1"), true));
+    run(&mut m, "scratchpad show");
+    assert!(!m.playing() && m.visible(4) && m.here() == "1");
+    // but what belongs to it does
+    m.add(Arrival { win: 5, owner: 2, floating: true, ..Arrival::default() });
+    assert_eq!(m.space_of(5), m.space_of(2));
+    m.remove(5);
+    // there and back, and out of it by turns and by number
+    for (out, to) in [("games show", "1"), ("workspace next", "1"), ("workspace prev", "1"), ("workspace 7", "7"), ("workspace back_and_forth", "7")] {
+        run(&mut m, "games show");
+        assert!(m.playing(), "{out}");
+        run(&mut m, out);
+        assert_eq!(m.here(), to, "{out}");
+    }
+    // a second one has its own
+    game(&mut m, 6, "h.exe");
+    assert_ne!(m.space_of(6), m.space_of(2));
+    let label = |m: &Model, w| m.label(m.space_of(w).unwrap());
+    assert_eq!((label(&m, 2), label(&m, 6), label(&m, 3)), ("Game".into(), "Game 2".into(), "1".into()));
+    run(&mut m, "games show");
+    assert!(m.visible(2) && !m.visible(6));
+    run(&mut m, "games show");
+    assert!(m.visible(6) && !m.visible(2));
+    // over: back to where one was, and it is not remembered as a place
+    m.remove(6);
+    assert_eq!((m.here(), m.playing(), m.notes().contains("__"), m.notes().contains("h.exe")), ("7", false, false, false));
+    m.remove(2);
+    run(&mut m, "games show");
+    assert_eq!((m.here(), m.has_games()), ("7", false));
+}
+
+#[test]
+fn a_game_can_be_on_a_workspace_like_all_others() {
+    let mut m = desk("game_workspace no");
+    game(&mut m, 1, "g.exe");
+    assert_eq!((m.space_of(1), m.visible(1)), (Some("1"), true));
+    // a pin counts for more, and one that was moved stays there
+    let mut m = desk("assign [exe=\"^g\"] 5");
+    game(&mut m, 1, "g.exe");
+    assert_eq!(m.space_of(1), Some("5"));
+    let mut m = desk("");
+    game(&mut m, 1, "g.exe");
+    m.focused(1);
+    run(&mut m, "move container to workspace 3");
+    assert_eq!((m.space_of(1), m.here(), m.playing()), (Some("3"), "1", false));
+    m.restage(1);
+    assert!(m.playing() && m.visible(1) && m.overview().is_empty());
+    // on the second screen, with the game over while that screen shows it
+    let mut m = desk("");
+    m.set_monitors(vec![screen(1, 0), screen(2, 1000)]);
+    let there = m.monitors[1].shown.clone();
+    m.add(Arrival { win: 1, whole: true, monitor: Some(2), ..Arrival::default() });
+    m.focused(1);
+    assert!(m.at == 1 && m.monitors[0].shown == "1");
+    m.set_monitors(vec![screen(1, 0)]);
+    assert!(m.knows(1));
+    m.set_monitors(vec![screen(1, 0), screen(2, 1000)]);
+    m.focused(1);
+    m.remove(1);
+    assert!(m.monitors.iter().all(|s| !of_a_game(&s.shown)) && m.monitors[0].shown != m.monitors[1].shown, "{there}");
+}
+
+#[test]
+fn what_is_chosen_later_counts_for_more() {
+    let conf = "assign [exe=\"^a\"] 4\nremember_workspace yes\nassign [exe=\"^a\"] current\nremember_workspace [exe=\"^b\"] no\nassign [exe=\"^c\"] 2\nassign [exe=\"^c\"] 3";
+    let mut m = desk(conf);
+    let home = |m: &Model, exe: &str| m.home(&About { exe: exe.into(), ..About::default() });
+    assert_eq!((home(&m, "a.exe"), home(&m, "b.exe"), home(&m, "c.exe")), (Home::Last, Home::Here, Home::At("3".into())));
+    assert_eq!((comes(&mut m, 1, "a.exe", Came::New), comes(&mut m, 2, "c.exe", Came::New)), ("1".into(), "3".into()));
+}
+
 #[test]
 fn the_mouse_swaps_and_resizes_tiles() {
     let mut m = desk("");

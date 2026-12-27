@@ -100,6 +100,20 @@ pub fn buried(w: Win, ours: &HashSet<Win>) -> bool {
     false
 }
 
+/// The window under the pointer, or the one it is a part of.
+pub fn under_pointer() -> Win {
+    let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    unsafe {
+        GetCursorPos(&mut p);
+        GetAncestor(WindowFromPoint(p), GA_ROOT) as Win
+    }
+}
+
+/// The window that a dialog, or a dialog of that, belongs to.
+pub fn first_owner(w: Win) -> Win {
+    unsafe { GetAncestor(h(w), GA_ROOTOWNER) as Win }
+}
+
 pub fn owner(w: Win) -> Win {
     unsafe { GetWindow(h(w), GW_OWNER) as Win }
 }

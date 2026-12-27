@@ -141,7 +141,7 @@ impl Host {
             }
             VK_ESCAPE | VK_BACK => {
                 if !self.map.up() && k == VK_ESCAPE {
-                    self.leave(self.came_from, true);
+                    self.go_back();
                 }
             }
             VK_HOME => self.map.cam.fly_home(),

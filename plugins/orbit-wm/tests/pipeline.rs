@@ -228,8 +228,38 @@ fn windows_without_room_become_icons_and_come_back() {
 }
 
 #[test]
-fn a_game_has_a_workspace_and_is_never_moved() {
-    let mut d = Desk::usual();
+fn a_game_has_the_screen_to_itself() {
+    let mut d = Desk::new(&format!("{DEFAULT}\nbindsym Mod4+Shift+g games show"), vec![screen(1, 0, 2560, 1440, 96)]);
+    let a = d.opens([0, 0]);
+    let full = d.model.monitors[0].full;
+    let game = d.next;
+    d.next += 1;
+    d.open.insert(game, [0, 0]);
+    d.model.add(Arrival { win: game, rect: full, whole: true, ..Arrival::default() });
+    assert_eq!((d.shown(), d.model.plan().hide.contains(&game)), (vec![a], true));
+    for back in ["Mod4+Shift+g", "Mod4+1", "Mod4+Next", "Mod4+Prior"] {
+        d.press("Mod4+Shift+g");
+        assert_eq!((d.shown(), d.model.focused_window()), (vec![game], Some(game)), "{back}");
+        // whatever opens meanwhile does so elsewhere, and nothing moves the game
+        let new = d.opens([0, 0]);
+        d.press("Mod4+Shift+Left");
+        d.press("Mod4+f");
+        d.press("Mod4+backslash");
+        assert_eq!((d.shown(), d.model.space_of(new)), (vec![game], Some("1")), "{back}");
+        d.press(back);
+        assert!(d.shown().contains(&new) && !d.shown().contains(&game), "{back}");
+        d.closes(new);
+        d.check(back);
+    }
+    d.model.focused(game); // Alt+Tab
+    d.closes(game);
+    assert_eq!((d.shown(), d.model.here()), (vec![a], "1"));
+    d.check("the game is over");
+}
+
+#[test]
+fn a_game_on_a_workspace_like_others_is_never_moved() {
+    let mut d = Desk::new(&format!("{DEFAULT}\ngame_workspace no"), vec![screen(1, 0, 2560, 1440, 96)]);
     let a = d.opens([0, 0]);
     let full = d.model.monitors[0].full;
     let game = d.next;

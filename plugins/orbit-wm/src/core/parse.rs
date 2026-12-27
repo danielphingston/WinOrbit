@@ -156,6 +156,8 @@ fn one(s: &str) -> Option<Command> {
         }
         "unmark" => Command::Unmark(Some(unquote(rest).to_string()).filter(|n| !n.is_empty())),
         "scratchpad" => (rest == "show").then_some(Command::Scratchpad)?,
+        "games" => (rest == "show").then_some(Command::Games)?,
+        "menu" => rest.is_empty().then_some(Command::Menu)?,
         "workspace" => Command::Go(place(rest)?),
         "split" => Command::Split(match arg? {
             "h" | "horizontal" => Some(Axis::Across),
@@ -275,6 +277,8 @@ mod tests {
             ("exec --no-startup-id wt.exe -d .", Command::Exec("wt.exe -d .".into())),
             ("exec \"C:\\a b\\x.exe\" -y", Command::Exec("\"C:\\a b\\x.exe\" -y".into())),
             ("zoom in", Command::Zoom(Zoom::In)),
+            ("games show", Command::Games),
+            ("menu", Command::Menu),
             ("title_bars toggle", Command::Titles(Set::Toggle)),
             ("gaps inner all plus 5", Command::Gaps { outer: false, how: Adjust::Plus, px: 5 }),
         ] {

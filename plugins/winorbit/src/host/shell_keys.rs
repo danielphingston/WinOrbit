@@ -35,7 +35,7 @@ impl Host {
                 self.act(if what == Do::Search { Action::Search } else { Action::Options });
             }
             Do::Desktop => match self.mode {
-                Mode::Shown => self.leave(self.came_from, true),
+                Mode::Shown => self.go_back(),
                 _ => self.summon(None),
             },
             Do::MinimizeAll => shellkeys::minimize_all(self.map.src.windows.iter().map(|w| w.hwnd)),

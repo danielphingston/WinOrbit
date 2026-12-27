@@ -133,14 +133,14 @@ impl Host {
                 self.map.cam.fly_home();
                 self.moving = true;
             }
-            Mode::Shown => self.leave(self.came_from, true),
+            Mode::Shown => self.go_back(),
             _ => self.summon(None),
         }
     }
 
     fn overview(&mut self) {
         if self.mode == Mode::Shown {
-            self.leave(self.came_from, true);
+            self.go_back();
         } else {
             self.summon(None);
             self.map.fly_to(&Thing::Cluster(WINDOWS.into()));

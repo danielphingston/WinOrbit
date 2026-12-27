@@ -15,6 +15,7 @@ On its own, built with `cargo build --release -p orbit-wm`, it is `target\releas
 | `Win+T` | Turns the split around, or makes one of tabs again |
 | `Win+W`, `Win+Shift+W` | Tabbed, stacked: one window at a time under the titles of all. A click or the wheel on the titles changes it, as do the arrows |
 | `Win+F` | Full screen |
+| `Win`+right-click | The menu of the window under the pointer |
 | `Win`+wheel, `Win+Ctrl+Up` / `Down` | Zooms into the group of tiles under the pointer, then a smaller one, then one window; and out again |
 | `Win+Y` | Title bars of the tiles off and on |
 | `Win+Shift+Space`, `Win+Ctrl+Space` | Floating on or off, focus between floating windows and tiles |
@@ -39,7 +40,7 @@ folds it up again. The zoom is animated; `zoom_animation` sets how many millisec
 `%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
-Not in i3: `remember_workspace yes|no|[exe="..."]`, `default_workspace 5|current`, `follow_new_windows yes|no`, `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+Not in i3: `remember_workspace yes|no|[exe="..."] yes|no`, `assign [exe="..."] current`, `ignore [exe="..."]`, `menu`, `window_menu yes|no`, `menu_in_games yes|no`, `game_workspace yes|no`, `games show`, `default_workspace 5|current`, `follow_new_windows yes|no`, `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
 regular expressions. Marks are on windows, not on splits. Not supported yet: `bar { }`, moving the mouse to focus.
 
 Where programs open:
@@ -63,6 +64,8 @@ stay. `%APPDATA%\WinOrbit\wm-last.txt` has the names of the programs that are re
 
 - Administrator windows are left alone, and shortcuts do not work while one is in front.
 - `Win+L` always locks the PC.
+- A window that fills the screen by itself, as a game does, has a workspace to itself, without a number: nothing else opens or can be sent there. Going to the game leads there (Alt+Tab, the map, `games show`), and when it ends, what was there before is back. A pin (`assign`) counts for more. In it Win+right-click is the game's, unless `menu_in_games yes`.
+- What is chosen in the menu for a program is kept in `orbitwm-menu.conf` next to `orbitwm.conf`. It is read last, and so counts for more.
 - A window that fills the screen by itself, as a game does, is hidden and shown with its workspace, but never moved, and lies over or
   behind the tiles. One that stays above all other windows is left alone, and is seen on every workspace.
 - With the dock of PowerToys' Command Palette, the workspaces are on it (without that dock nothing is shown, and all else works): a click or the wheel switches. `dock_workspaces` in the
