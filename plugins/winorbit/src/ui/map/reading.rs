@@ -15,6 +15,18 @@ impl Map {
         self.assets.reader.scroll(&path, rows)
     }
 
+    /// Whether there is a text to scroll at this point.
+    pub fn reads(&self, p: V2) -> bool {
+        !self.over_hud(p) && self.assets.reader.under(p).is_some()
+    }
+
+    /// Moves the text along with a finger that went down by `dy`.
+    pub fn drag_text(&mut self, p: V2, dy: f64) {
+        if let Some(path) = self.assets.reader.under(p) {
+            self.assets.reader.drag(&path, dy);
+        }
+    }
+
     /// The text file being read, wherever the pointer is.
     pub fn open_text(&self) -> Option<Arc<str>> {
         self.assets.reader.current()

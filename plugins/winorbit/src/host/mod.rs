@@ -2,6 +2,8 @@
 mod actions;
 mod commands;
 mod config;
+mod contacts;
+mod fingers;
 mod hangs;
 mod hot_edge;
 mod item_menu;
@@ -46,15 +48,16 @@ use crate::sys::hook::{self, WM_TOGGLE};
 use crate::sys::priority::normal_after;
 use crate::sys::tray::Tray;
 use crate::sys::windows::{Awake, ThumbReq, Thumbs, WindowList};
-use crate::sys::{bars, keys, settings, shellkeys, taskbar};
+use crate::sys::{bars, handle, keys, settings, shellkeys, taskbar};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
 use hot_edge::HotEdge;
 use pad::Driver;
 pub use paper::{follows, Paper};
 use pointer::Press;
+use split::Dive;
 use switching::Switching;
-use touch::Touch;
+use contacts::Touch;
 
 pub const CLASS: PCWSTR = w!("WinOrbitMap");
 
@@ -68,14 +71,6 @@ enum Mode {
     Leaving { to: Option<Dive> },
     /// Shell mode only: behind all windows, as the desktop.
     Docked,
-}
-
-/// The window preview the camera is flying into.
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Dive {
-    hwnd: isize,
-    /// Its preview beside home rather than the one among all windows.
-    dock: bool,
 }
 
 struct Host {
@@ -235,6 +230,7 @@ impl Host {
         taskbar::hide(map.cfg.hide_taskbar && !shell_mode);
         crate::sys::tray_host::sync(map.cfg.hide_taskbar && !shell_mode && !crate::sys::winrust::running());
         bars::watch();
+        handle::spawn(hwnd, visible.clone(), config::home_handle(&map.cfg));
         crate::sys::pad::enable(map.cfg.controller);
         crate::sys::pad::watch(hwnd, visible.clone());
         hangs::watch_for_hangs(shell_mode);

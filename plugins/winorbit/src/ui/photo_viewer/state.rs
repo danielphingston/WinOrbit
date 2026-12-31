@@ -148,7 +148,7 @@ impl Map {
 
     /// Where a picture can be. It gets the whole screen once the controls are sent away.
     pub(super) fn photo_area(&self) -> R {
-        let (s, b) = (self.s, self.photo.bare_k.x.clamp(0.0, 1.0));
+        let (s, b) = (self.ui(), self.photo.bare_k.x.clamp(0.0, 1.0));
         let (top, bottom) = (66.0 * s * (1.0 - b), (104.0 + if self.is_video() { ROOM } else { 0.0 }) * s * (1.0 - b));
         let side = 340.0 * s * self.photo.info_k.x.clamp(0.0, 1.0) * (self.vp.w > 900.0 * s) as u8 as f64;
         R::new(0.0, top, self.vp.w - side, self.vp.h - top - bottom)

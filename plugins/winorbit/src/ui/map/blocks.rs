@@ -32,7 +32,9 @@ impl Map {
         if self.palette.open {
             return None;
         }
-        let out = 5.0 * self.s;
+        // Fingers need wider edges.
+        let wide = if self.touch { 2.0 } else { 1.0 };
+        let out = 5.0 * wide * self.s;
         for c in self.world.clusters.iter().rev() {
             let r = self.cam.to_screen(c.place.get());
             if !r.inset(-out).contains(p) {
@@ -41,9 +43,9 @@ impl Map {
             // Edges are easier to hit near a corner, where both directions apply.
             let side = |a: f64, b: f64, v: f64, d: f64| if v < a + d { -1 } else { (v > b - d) as i8 };
             let edge = |d: f64| (side(r.x, r.right(), p.x, d), side(r.y, r.bottom(), p.y, d));
-            let mut grip = edge(7.0 * self.s);
+            let mut grip = edge(7.0 * wide * self.s);
             if grip != (0, 0) {
-                let wide = edge(20.0 * self.s);
+                let wide = edge(20.0 * wide * self.s);
                 grip = (if grip.0 != 0 { grip.0 } else { wide.0 }, if grip.1 != 0 { grip.1 } else { wide.1 });
             }
             let grip = match grip {
@@ -107,7 +109,13 @@ impl Map {
         if self.over_hud(p) || self.over_button(p) {
             return false;
         }
-        let Some((id, Some(grip))) = self.block_at(p) else { return false };
+        self.take_by(p, None)
+    }
+
+    /// `middle` is what happens to a block that is taken where a mouse would pan.
+    pub(super) fn take_by(&mut self, p: V2, middle: Option<Grip>) -> bool {
+        let Some((id, grip)) = self.block_at(p) else { return false };
+        let Some(grip) = grip.or(middle) else { return false };
         let Some(from) = self.block_rect(&id) else { return false };
         self.hold = Some(Hold { id, from, grip, at: self.cam.point_to_world(p), lines: [None; 2] });
         true

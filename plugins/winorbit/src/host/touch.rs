@@ -1,20 +1,22 @@
-//! Native multi-touch input via `WM_POINTER*`: tap, double-tap, long-press context menu,
-//! single-finger pan / text-scroll / card-drag / block-drag, and two-finger pinch-to-zoom + pan.
+//! Native multi-touch input via `WM_POINTER*`: tap, double-tap, single-finger pan and text-scroll, two-finger
+//! pinch-to-zoom and pan, and holding. A held finger opens the menu, and carries the block, card or window when it moves
+//! on. A swipe always moves the map: what is under it would otherwise decide, which nobody can see beforehand.
 use std::time::Instant;
 
 use orbit_core::V2;
 use windows::Win32::Foundation::WPARAM;
 
+use super::contacts::{pair, pinch_dlz, ring_progress, Contact, Gesture, LONG_FIRE_MS};
+use super::fingers::Lift;
 use super::Host;
 
 pub(super) const WM_POINTERUPDATE: u32 = 0x0245;
 pub(super) const WM_POINTERDOWN: u32 = 0x0246;
 pub(super) const WM_POINTERUP: u32 = 0x0247;
 pub(super) const WM_POINTERCAPTURECHANGED: u32 = 0x024C;
+pub(super) const WM_POINTERACTIVATE: u32 = 0x024B;
 const PT_TOUCH: u32 = 2;
 
-const LONG_SHOW_MS: u64 = 130;
-const LONG_FIRE_MS: u64 = 460;
 const DOUBLE_TAP_MS: u128 = 380;
 
 #[link(name = "user32")]
@@ -28,81 +30,16 @@ pub(super) unsafe fn is_touch_pointer(w: WPARAM) -> bool {
     GetPointerType((w.0 & 0xFFFF) as u32, &mut pt) != 0 && pt == PT_TOUCH
 }
 
-#[derive(Clone, Copy)]
-struct Contact {
-    id: u32,
-    start: V2,
-    pos: V2,
-    last: V2,
-    down_at: Instant,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-enum Gesture { #[default] Idle, Waiting, Pan, Block, Card, Text, Slider, Bar, Pinch, LongPressed }
-
-pub(super) struct Touch {
-    contacts: Vec<Contact>,
-    mode: Gesture,
-    on_hud: bool,
-    had_pinch: bool,
-    pinch_mid: V2,
-    pinch_dist: f64,
-    last_move: Instant,
-    last_tap: Option<(V2, Instant)>,
-}
-
-impl Default for Touch {
-    fn default() -> Self {
-        Self { contacts: vec![], mode: Gesture::Idle, on_hud: false, had_pinch: false, pinch_mid: V2::default(), pinch_dist: 0.0, last_move: Instant::now(), last_tap: None }
-    }
-}
-
-impl Touch {
-    pub(super) fn clear(&mut self) {
-        self.contacts.clear();
-        (self.mode, self.on_hud, self.had_pinch) = (Gesture::Idle, false, false);
-    }
-
-    pub(super) fn active(&self) -> bool {
-        !self.contacts.is_empty()
-    }
-
-    /// True while a single resting finger is charging a long-press ring.
-    pub(super) fn needs_tick(&self) -> bool {
-        self.contacts.len() == 1 && self.mode == Gesture::Waiting && !self.on_hud
-    }
-
-    fn sync_pinch(&mut self) {
-        if self.contacts.len() >= 2 {
-            (self.pinch_mid, self.pinch_dist) = pair(self.contacts[0].pos, self.contacts[1].pos);
-        }
-    }
-}
-
-/// Midpoint and distance between two touch contacts.
-fn pair(a: V2, b: V2) -> (V2, f64) {
-    (V2 { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }, a.dist(b))
-}
-
-/// Log-zoom delta from previous and current finger separation, clamped against jitter spikes.
-fn pinch_dlz(prev_dist: f64, dist: f64) -> Option<f64> {
-    (prev_dist > 10.0 && dist > 10.0).then(|| (dist / prev_dist).ln().clamp(-0.35, 0.35))
-}
-
-/// Long-press ring progress in `0..=1`, or `None` before the visual ring fades in.
-fn ring_progress(elapsed_ms: u64) -> Option<f64> {
-    (elapsed_ms >= LONG_SHOW_MS).then(|| ((elapsed_ms - LONG_SHOW_MS) as f64 / (LONG_FIRE_MS - LONG_SHOW_MS) as f64).clamp(0.0, 1.0))
-}
-
 impl Host {
     pub(super) fn touch_down(&mut self, id: u32, pos: V2) {
         (self.pad.driving, self.settle, self.mouse, self.map.pointer) = (false, None, pos, pos);
         let now = Instant::now();
         self.touch.contacts.retain(|c| c.id != id);
         self.touch.contacts.push(Contact { id, start: pos, pos, last: pos, down_at: now });
-        self.touch.last_move = now;
+        (self.touch.last_move, self.touch.flick) = (now, 0.0);
         if self.touch.contacts.len() >= 2 {
             self.cancel_single_touch();
+            self.touch.zoomed = 0.0;
             self.map.menu.open = false;
             self.touch.sync_pinch();
             (self.touch.mode, self.touch.had_pinch, self.moving) = (Gesture::Pinch, true, true);
@@ -126,6 +63,10 @@ impl Host {
         } else if self.map.grab_bar(pos) {
             (self.touch.mode, self.dirty) = (Gesture::Bar, true);
         } else {
+            // A button must not grow away from under the finger.
+            if !self.map.over_hud(pos) {
+                self.size_controls(Some(true));
+            }
             (self.touch.on_hud, self.touch.mode) = (self.map.over_hud(pos) && !self.map.photo.open, Gesture::Waiting);
             if self.map.menu.open {
                 self.moving |= self.map.point_menu(pos);
@@ -147,6 +88,7 @@ impl Host {
                 } else {
                     self.map.limit_zoom(mid);
                     self.map.cam.pinch(dlz, dx, dy, mid);
+                    self.touch.zoomed += dlz;
                     if dlz > 0.002 {
                         self.enter_window_at(mid, 0.78);
                     }
@@ -167,17 +109,23 @@ impl Host {
             }
             Gesture::Waiting if !self.touch.on_hud && !self.map.menu.open && pos.dist(start) > 10.0 * s => {
                 self.map.touch_ring = None;
-                self.touch.mode = if self.map.open_text().is_some() && self.map.scroll_text(pos, -(pos.y - last.y) / (22.0 * s)) {
-                    Gesture::Text
-                } else if self.map.take(start) { Gesture::Block }
-                else if self.map.begin_card_drag(start) { Gesture::Card }
-                else { Gesture::Pan };
+                // Up and down reads a text that fills the view. Sideways moves the map there too.
+                let reads = (pos.y - start.y).abs() > (pos.x - start.x).abs() && self.map.reads(start);
+                self.touch.mode = if reads { Gesture::Text } else { Gesture::Pan };
                 self.moving = true;
             }
             Gesture::Waiting if self.map.menu.open => self.moving |= self.map.point_menu(pos),
-            Gesture::Block => { self.map.carry(V2 { x: pos.x - start.x, y: pos.y - start.y }, false); self.moving = true; }
-            Gesture::Card => { self.map.move_card_drag(pos); self.moving = true; }
-            Gesture::Text => { self.map.scroll_text(pos, -(pos.y - last.y) / (22.0 * s)); self.moving = true; }
+            Gesture::LongPressed if self.touch.lift != Lift::Nothing && pos.dist(start) > 12.0 * s => {
+                let lift = std::mem::take(&mut self.touch.lift);
+                (self.touch.mode, self.moving) = (if self.carry_off(lift, pos) { Gesture::Carry } else { Gesture::LongPressed }, true);
+            }
+            Gesture::Carry => { self.carry_on(start, pos); self.moving = true; }
+            Gesture::Text => {
+                let (dy, dt) = (pos.y - last.y, self.touch.last_move.elapsed().as_secs_f64().max(1e-3));
+                self.map.drag_text(pos, dy);
+                self.touch.flick = orbit_core::lerp(self.touch.flick, dy / dt, 1.0 - (-dt / 0.04).exp());
+                self.moving = true;
+            }
             Gesture::Pan => {
                 if self.map.photo.open { self.map.drag_photo(pos, V2 { x: pos.x - last.x, y: pos.y - last.y }, self.touch.last_move.elapsed().as_secs_f64()); }
                 else { self.map.cam.drag(pos.x - last.x, pos.y - last.y, self.touch.last_move.elapsed().as_secs_f64()); }
@@ -196,12 +144,15 @@ impl Host {
             let rem = &mut self.touch.contacts[0];
             (rem.start, rem.last) = (rem.pos, rem.pos);
             let at = rem.pos;
-            (self.touch.mode, self.touch.last_move) = (Gesture::Pan, Instant::now());
+            // On the map it has to move a little first: two fingers are never lifted at once, and that is no pan.
+            (self.touch.mode, self.touch.last_move) = (Gesture::Waiting, Instant::now());
             if self.map.photo.open {
                 self.map.end_pinch_photo();
                 self.map.grab_photo(at);
                 // It may have been closed by that. The rest of the gesture is not meant for the map.
                 (self.map.photo_dragging, self.touch.mode) = (true, if self.map.photo.open { Gesture::Pan } else { Gesture::LongPressed });
+            } else {
+                self.pinched(at, self.touch.zoomed.exp());
             }
             return;
         }
@@ -215,14 +166,13 @@ impl Host {
             return self.cancel_single_touch();
         }
         match mode {
-            Gesture::Block => {
-                if let Some(cfg) = self.map.drop_block(true) {
-                    self.edit(cfg);
-                }
+            Gesture::Carry => {
+                self.put_down();
                 self.moving = true;
             }
-            Gesture::Card => {
-                self.finish_card_drop();
+            // A flicked text goes on a little.
+            Gesture::Text if self.touch.last_move.elapsed().as_secs_f64() < 0.06 => {
+                self.map.drag_text(pos, self.touch.flick * 0.3);
                 self.moving = true;
             }
             Gesture::Pan => {
@@ -230,12 +180,6 @@ impl Host {
                     self.map.drop_photo(self.touch.last_move.elapsed().as_secs_f64());
                 } else {
                     self.map.cam.end_drag(self.touch.last_move.elapsed().as_secs_f64());
-                }
-                self.moving = true;
-            }
-            Gesture::Pinch => {
-                if !self.map.photo.open {
-                    self.map.cam.end_drag(0.04);
                 }
                 self.moving = true;
             }
@@ -256,10 +200,12 @@ impl Host {
             self.touch.last_tap = Some((pos, Instant::now()));
             if self.map.photo.open { self.photo_tap(pos) } else { self.click_at(pos) }
         }
+        self.ask_keyboard();
     }
 
     /// Drives the touch long-press feedback ring and opens the context menu after `LONG_FIRE_MS`.
     pub(super) fn touch_tick(&mut self) {
+        self.drop_keyboard();
         if !self.touch.needs_tick() || self.map.menu.open || self.map.palette.open {
             self.dirty |= self.map.touch_ring.take().is_some();
             return;
@@ -277,6 +223,7 @@ impl Host {
                     crate::sys::tray_host::click(h, u, false, pos);
                 }
             } else {
+                self.touch.lift = self.liftable(c.start);
                 self.item_menu(c.pos);
             }
         } else if let Some(prog) = ring_progress(ms) {
@@ -289,33 +236,7 @@ impl Host {
         if self.map.holding() {
             self.map.drop_block(false);
         }
-        if self.map.dragging_card() {
-            self.map.cancel_card_drag();
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pair_and_pinch_dlz_measure_spread_and_ignore_tiny_distances() {
-        let (mid, dist) = pair(V2 { x: 100.0, y: 200.0 }, V2 { x: 200.0, y: 200.0 });
-        assert_eq!(mid, V2 { x: 150.0, y: 200.0 });
-        assert!((dist - 100.0).abs() < 1e-6);
-        assert!(pinch_dlz(5.0, 50.0).is_none());
-        let zoom_in = pinch_dlz(100.0, 120.0).unwrap();
-        assert!(zoom_in > 0.18 && zoom_in < 0.19);
-        assert_eq!(pinch_dlz(100.0, 500.0), Some(0.35));
-    }
-
-    #[test]
-    fn long_press_ring_waits_then_fills_to_one() {
-        assert_eq!(ring_progress(0), None);
-        assert_eq!(ring_progress(LONG_SHOW_MS - 1), None);
-        assert_eq!(ring_progress(LONG_SHOW_MS), Some(0.0));
-        assert!(ring_progress(300).unwrap() > 0.5);
-        assert_eq!(ring_progress(LONG_FIRE_MS), Some(1.0));
+        self.map.cancel_card_drag();
+        (self.map.split, self.touch.lift) = (None, Lift::Nothing);
     }
 }

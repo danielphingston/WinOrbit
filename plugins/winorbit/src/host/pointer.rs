@@ -190,6 +190,12 @@ impl Host {
 
     /// Click or touch tap at `p`: switches to another group or zooms out when clicking outside the current group.
     pub(super) fn click_at(&mut self, p: V2) {
+        if self.map.tap_leads_out(p) {
+            self.last_click = None; // a quick second tap must not lead back in
+            self.map.up();
+            self.moving = true;
+            return;
+        }
         if let Some((t, r)) = self.map.other_group_at(p) {
             self.map.fly_to_rect(&t, r);
             self.moving = true;

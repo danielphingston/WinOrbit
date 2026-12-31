@@ -80,18 +80,18 @@ impl Scroll {
 impl Map {
     /// Below the title and the filters, which need a line of their own on narrow screens.
     pub(super) fn library_rect(&self) -> R {
-        let (s, vp) = (self.s, self.vp);
+        let (s, vp) = (self.ui(), self.vp);
         let top = if self.narrow() { 122.0 } else { 72.0 } * s;
         R::new(SIDE * s, top, vp.w - (SIDE + RAIL + 8.0) * s, vp.h - top)
     }
 
     pub(super) fn narrow(&self) -> bool {
-        self.vp.w < 1000.0 * self.s
+        self.vp.w < 1000.0 * self.ui()
     }
 
     /// The grid as it is now. Also keeps the scrolling within it.
     pub(super) fn grid(&mut self) -> Grid {
-        let (r, s) = (self.library_rect(), self.s);
+        let (r, s) = (self.library_rect(), self.ui());
         let v = &mut self.photo;
         let grid = Grid::new(&v.groups, r.w, v.cell.max(80.0) * s, 6.0 * s, 48.0 * s);
         v.scroll.max = (grid.height + 20.0 * s - r.h).max(0.0);
@@ -121,11 +121,11 @@ impl Map {
 
     fn reveal(&mut self, grid: &Grid) {
         let (r, c) = (self.library_rect(), grid.cell(&self.photo.groups, self.photo.index));
-        let (y, room) = (self.photo.scroll.y, 60.0 * self.s);
+        let (y, room) = (self.photo.scroll.y, 60.0 * self.ui());
         if c.y - room < y {
             self.photo.scroll.to(c.y - room);
-        } else if c.bottom() + 20.0 * self.s > y + r.h {
-            self.photo.scroll.to(c.bottom() + 20.0 * self.s - r.h);
+        } else if c.bottom() + 20.0 * self.ui() > y + r.h {
+            self.photo.scroll.to(c.bottom() + 20.0 * self.ui() - r.h);
         }
     }
 
@@ -145,7 +145,7 @@ impl Map {
     }
 
     pub(super) fn draw_library(&mut self, g: &mut Gfx, grid: &Grid, alpha: f64) {
-        let (s, t, r) = (self.s, self.theme_now(), self.library_rect());
+        let (s, t, r) = (self.ui(), self.theme_now(), self.library_rect());
         if self.photo.items.is_empty() {
             let what = match self.photo.filter {
                 Filter::All => "Nothing in this folder can be shown here".into(),
@@ -178,7 +178,7 @@ impl Map {
 
     fn draw_cell(&mut self, g: &mut Gfx, n: usize, c: R, alpha: f64) {
         let Some(m) = self.photo.items.get(n).cloned() else { return };
-        let (s, t, flying) = (self.s, self.theme_now(), self.photo.grid_k.x < 0.995);
+        let (s, t, flying) = (self.ui(), self.theme_now(), self.photo.grid_k.x < 0.995);
         let here = n == self.photo.index;
         // The current one is on its way here.
         if !(here && flying) {
@@ -195,7 +195,7 @@ impl Map {
 
     /// A square with a file in it: the picture, or an icon and the name.
     pub(super) fn thumbnail(&mut self, g: &mut Gfx, m: &Media, c: &R, radius: f64, alpha: f64) {
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         g.fill(c, radius, a(t.card, 0.7 * alpha));
         let thumb = ImgSrc::Thumb(m.path.clone());
         let mark = self.photo.mark(&m.path);
@@ -234,7 +234,7 @@ impl Map {
 
     /// Where the rail on the right is, and the handle on it.
     pub(super) fn rail(&self) -> Option<(R, R)> {
-        let (r, s, v) = (self.library_rect(), self.s, &self.photo.scroll);
+        let (r, s, v) = (self.library_rect(), self.ui(), &self.photo.scroll);
         if v.max <= 0.0 {
             return None;
         }
@@ -246,7 +246,7 @@ impl Map {
 
     fn draw_rail(&mut self, g: &mut Gfx, grid: &Grid, alpha: f64) {
         let Some((track, h)) = self.rail() else { return };
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         let held = self.photo.on_rail();
         let wide = if held || track.contains(self.pointer) { 8.0 } else { 4.0 } * s;
         let bar = R::new(h.right() - 8.0 * s - wide, h.y, wide, h.h);
@@ -261,7 +261,7 @@ impl Map {
 
     /// A short text on a rounded ground.
     pub(super) fn bubble(&self, g: &mut Gfx, text: &str, at: V2, align: Align, alpha: f64) {
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         let w = g.text_width(text, Font::Bold, 14.0 * s) + 28.0 * s;
         let x = match align {
             Align::Left => at.x,

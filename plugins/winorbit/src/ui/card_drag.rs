@@ -109,7 +109,7 @@ impl Map {
     /// Draws the floating drag preview pill on the HUD layer so it stays above DWM window previews.
     pub fn draw_card_drag_hud(&mut self, g: &mut Gfx) {
         let Some(d) = &self.card_drag else { return };
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         let action = match (&d.target, &d.from_group) {
             (Some(dest), Some(_)) => format!("Move to {}", group_label(dest.as_deref())),
             (Some(dest), None) => format!("Pin to {}", group_label(dest.as_deref())),

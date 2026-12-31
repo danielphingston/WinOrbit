@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AltTabStyle, Colours, Dock, Effect, Frames, Motion, Pin, Side, Strength, Target, View, WheelMode};
+use crate::config::{AltTabStyle, Colours, Dock, Effect, Frames, Input, Motion, Pin, Side, Strength, Target, View, WheelMode};
 use crate::theme::parse_hex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +60,9 @@ pub enum Command {
     MoveWidget { id: String, side: Side },
     SmallInstant { on: bool },
     Controller { on: bool },
+    Input { input: Input },
+    HomeHandle { on: bool },
+    TouchKeyboard { on: bool },
     /// Shows what a taskbar has at its right end, while there is none.
     StatusIcons { on: bool },
     /// Unfolds the buttons at the bottom right.
@@ -170,6 +173,13 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Open at sign-in: off", OpenAtSignIn { on: false }, false);
     add("Game controller: on", Controller { on: true }, false);
     add("Game controller: off", Controller { on: false }, false);
+    for input in self::Input::ALL {
+        add(&format!("Size of the controls: {}", input.label()), Input { input }, false);
+    }
+    for (word, on) in [("on", true), ("off", false)] {
+        add(&format!("Touch: bar at the bottom that leads home: {word}"), HomeHandle { on }, false);
+        add(&format!("Touch: keyboard on the screen: {word}"), TouchKeyboard { on }, false);
+    }
     add("Small windows switch instantly: on", SmallInstant { on: true }, false);
     add("Small windows switch instantly: off", SmallInstant { on: false }, false);
     add("Tiling window manager: on", Tiling { on: true }, false);

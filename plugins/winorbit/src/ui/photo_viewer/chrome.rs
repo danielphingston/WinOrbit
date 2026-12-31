@@ -34,7 +34,7 @@ impl Map {
         let c = k * self.photo.chrome.x.clamp(0.0, 1.0) * (1.0 - smooth(0.0, 0.5, gk));
         if c > 0.01 {
             // Over what goes beyond its area the controls need a ground of their own.
-            let (s, t, vp) = (self.s, self.theme_now(), self.vp);
+            let (s, t, vp) = (self.ui(), self.theme_now(), self.vp);
             let under = if self.photo.stage.close() || self.photo.stage.long() { 1.0 } else { self.photo.bare_k.x.clamp(0.0, 1.0) };
             for band in [R::new(0.0, 0.0, vp.w, 62.0 * s), R::new(0.0, vp.h - 92.0 * s, vp.w, 92.0 * s)] {
                 g.fill(&band, 0.0, a([t.bg[0] * 0.5, t.bg[1] * 0.5, t.bg[2] * 0.5, 1.0], 0.93 * under * c));
@@ -55,7 +55,7 @@ impl Map {
 
     /// Buttons from right to left. Returns where they begin.
     fn draw_tools(&mut self, g: &mut Gfx, tools: Vec<Tool>, alpha: f64) -> f64 {
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         let size = 42.0 * s;
         let mut x = self.vp.w - 12.0 * s;
         for (i, tool) in tools.into_iter().enumerate() {
@@ -87,7 +87,7 @@ impl Map {
     }
 
     fn draw_title(&mut self, g: &mut Gfx, alpha: f64) {
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         let Some(m) = self.photo.current().cloned() else { return };
         let photos = self.photo.count(Filter::Photos);
         let star = self.photo.mark(&m.path).star;
@@ -118,7 +118,7 @@ impl Map {
 
     /// Large targets at both sides, only where there is something to go to.
     fn draw_sides(&mut self, g: &mut Gfx, alpha: f64) {
-        let (s, t, area) = (self.s, self.theme_now(), self.photo_area());
+        let (s, t, area) = (self.ui(), self.theme_now(), self.photo_area());
         let (i, n) = (self.photo.index, self.photo.items.len());
         let size = 48.0 * s;
         let sides = [(i > 0, area.x + 14.0 * s, "\u{E76B}", PhotoAct::Prev), (i + 1 < n, area.right() - 14.0 * s - size, "\u{E76C}", PhotoAct::Next)];
@@ -136,12 +136,12 @@ impl Map {
     }
 
     pub(super) fn strip_rect(&self) -> R {
-        R::new(0.0, self.vp.h - 92.0 * self.s, self.vp.w, 92.0 * self.s)
+        R::new(0.0, self.vp.h - 92.0 * self.ui(), self.vp.w, 92.0 * self.ui())
     }
 
     /// Pixels from one picture of the strip to the next.
     pub(super) fn strip_step(&self) -> f64 {
-        STEP * self.s
+        STEP * self.ui()
     }
 
     fn draw_strip(&mut self, g: &mut Gfx, alpha: f64) {
@@ -149,7 +149,7 @@ impl Map {
         if n < 2 {
             return;
         }
-        let (s, t, r) = (self.s, self.theme_now(), self.strip_rect());
+        let (s, t, r) = (self.ui(), self.theme_now(), self.strip_rect());
         let (step, at, mid) = (self.strip_step(), self.photo.strip.x, r.center());
         // Nothing beside it may be taken for the picture.
         self.photo_hit(r, PhotoAct::Body, alpha);
@@ -185,13 +185,13 @@ impl Map {
             return;
         }
         if let Some((now, all)) = self.page_now().filter(|p| p.1 > 1) {
-            let at = V2 { x: self.photo_area().center().x, y: self.strip_rect().y - 14.0 * self.s };
+            let at = V2 { x: self.photo_area().center().x, y: self.strip_rect().y - 14.0 * self.ui() };
             self.bubble(g, &format!("Page {now} of {all}"), at, Align::Center, alpha);
         }
     }
 
     fn draw_info(&mut self, g: &mut Gfx, alpha: f64) {
-        let (s, t, vp) = (self.s, self.theme_now(), self.vp);
+        let (s, t, vp) = (self.ui(), self.theme_now(), self.vp);
         let Some(m) = self.photo.current().cloned() else { return };
         let mut rows = vec![("Name", m.name().to_string())];
         rows.extend(self.photo.facts.get(&m.path).map(|f| f.rows.clone()).unwrap_or_default());
@@ -208,7 +208,7 @@ impl Map {
     }
 
     fn draw_library_bar(&mut self, g: &mut Gfx, alpha: f64) {
-        let (s, t) = (self.s, self.theme_now());
+        let (s, t) = (self.ui(), self.theme_now());
         let mut tools = vec![tool("\u{E711}", "Close  Esc", PhotoAct::Close, false)];
         if self.photo.count(Filter::Photos) > 1 {
             tools.push(tool("\u{E786}", "Slideshow  Space", PhotoAct::Slideshow, false));

@@ -46,6 +46,8 @@ pub struct Painter<'a> {
     pub vp: R,
     /// Physical pixels per logical pixel.
     pub s: f64,
+    /// Nothing is pointed at before it is touched, so buttons that wait for that are always there.
+    pub touch: bool,
     pub unix: i64,
     pub tele: &'a Telemetry,
     pub hover: Option<&'a Thing>,

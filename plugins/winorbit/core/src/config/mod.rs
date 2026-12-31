@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use choices::{AltTabStyle, Feel, Motion, View, WheelMode, MAX_TUNE, MIN_TUNE};
+pub use choices::{AltTabStyle, Feel, Input, Motion, View, WheelMode, MAX_TUNE, MIN_TUNE};
 pub use visual::{Colours, Effect, Frames, Strength, Visual};
 pub use widget::{TodoItem, Widget};
 
@@ -85,6 +85,12 @@ pub struct Config {
     pub small_instant: bool,
     /// A game controller steers the map.
     pub controller: bool,
+    /// Whether the controls have the size for fingers.
+    pub input: Input,
+    /// On touch screens: the bar at the bottom of other programs that leads home.
+    pub home_handle: bool,
+    /// A tap on something to type in brings up the keyboard on the screen, if there is no other.
+    pub touch_keyboard: bool,
     /// What the buttons do has been explained once.
     pub controller_explained: bool,
     /// The buttons at the bottom right are unfolded.
@@ -150,6 +156,9 @@ impl Default for Config {
             inline_photo_viewer: true,
             small_instant: false,
             controller: true,
+            input: Input::Auto,
+            home_handle: true,
+            touch_keyboard: true,
             controller_explained: false,
             buttons_open: false,
             status_icons: true,

@@ -7,6 +7,14 @@ use crate::data::loader::Msg;
 use crate::sys::windows::monitor_at;
 use crate::sys::{shellkeys, tiling};
 
+/// The window preview the camera is flying into.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Dive {
+    pub(super) hwnd: isize,
+    /// Its preview beside home rather than the one among all windows.
+    pub(super) dock: bool,
+}
+
 impl Host {
     /// Puts a window on one half of the screen, and the one that was in front before the map on the other.
     pub(super) fn split(&mut self, h: isize, side: Side) {

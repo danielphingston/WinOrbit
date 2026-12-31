@@ -127,14 +127,14 @@ impl Map {
 
     /// The bar, and the part of it that shows how far the video is.
     fn film_bar(&self) -> (R, R) {
-        let (s, area) = (self.s, self.photo_area());
+        let (s, area) = (self.ui(), self.photo_area());
         let y = self.strip_rect().y - (BAR + 8.0) * s;
         let bar = R::centered(V2 { x: area.center().x, y: y + BAR * s / 2.0 }, (area.w - 24.0 * s).min(860.0 * s), BAR * s);
         (bar, R::new(bar.x + 116.0 * s, bar.y, bar.w - 236.0 * s, bar.h))
     }
 
     pub(super) fn over_film_bar(&self, p: V2) -> bool {
-        self.is_video() && self.photo.film.is_some() && self.photo.chrome.x > 0.5 && self.film_bar().1.inset(-8.0 * self.s).contains(p)
+        self.is_video() && self.photo.film.is_some() && self.photo.chrome.x > 0.5 && self.film_bar().1.inset(-8.0 * self.ui()).contains(p)
     }
 
     /// Goes to the place in the video that belongs to this point of the bar.
@@ -167,7 +167,7 @@ impl Map {
     }
 
     pub(super) fn draw_film_bar(&mut self, g: &mut Gfx, alpha: f64) {
-        let (s, t, area) = (self.s, self.theme_now(), self.photo_area());
+        let (s, t, area) = (self.ui(), self.theme_now(), self.photo_area());
         let now = self.photo.film.as_ref().map(|f| f.now.clone());
         let playing = now.as_ref().is_some_and(|n| n.playing);
         let failed = now.as_ref().is_some_and(|n| n.failed);

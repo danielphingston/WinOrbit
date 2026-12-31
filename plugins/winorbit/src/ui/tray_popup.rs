@@ -65,7 +65,7 @@ impl Map {
         if k <= 0.01 {
             return;
         }
-        let (s, t, vp, ptr) = (self.s, self.theme_now(), self.vp, self.pointer);
+        let (s, t, vp, ptr) = (self.ui(), self.theme_now(), self.vp, self.pointer);
         for item in &mut self.tray_popup.items {
             if item.gpu.is_none() {
                 if let Some(p) = &item.pixels {

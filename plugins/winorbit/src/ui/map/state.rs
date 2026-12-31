@@ -85,7 +85,7 @@ impl Map {
         {
             return None;
         }
-        if self.unfold.x != self.cfg.buttons_open as u8 as f64 {
+        if self.unfold.x != self.cfg.buttons_open as u8 as f64 || self.finger.x != self.touch as u8 as f64 || self.split.is_some() {
             return None;
         }
         let mut h = std::hash::DefaultHasher::new();
@@ -96,7 +96,7 @@ impl Map {
         let wing_slot = ((self.cam.c.x - self.cam.home().0.x) / self.world.bounds.w.max(1.0) * 2.0).round() as i32;
         let has_w = (self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Left), self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Right));
         (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.tray, self.cfg.buttons_open, self.vp.w as u32, self.vp.h as u32, wing_slot, has_w, self.over_button(self.pointer)).hash(&mut h);
-        (self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
+        (self.touch, self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
         Some(h.finish())
     }
 
@@ -208,6 +208,7 @@ impl Map {
         moving |= self.world.step(dt);
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);
         moving |= self.unfold.settle(self.cfg.buttons_open as u8 as f64, 22.0, dt, 0.004);
+        moving |= self.finger.settle(self.touch as u8 as f64, 24.0, dt, 0.004);
         moving |= self.step_menu(dt);
         moving |= self.tray_popup.tick(dt);
         moving |= self.tick_photo(dt);

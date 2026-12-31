@@ -1,7 +1,7 @@
 //! Changing the configuration, with undo.
 use orbit_core::command::pin_for;
 use orbit_core::config::{MAX_TUNE, MIN_TUNE};
-use orbit_core::{Command, Config, V2};
+use orbit_core::{Command, Config, Input, V2};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 
@@ -9,7 +9,7 @@ use super::Host;
 use crate::store;
 use crate::data::loader::Msg;
 use crate::sys::shell::user_shell;
-use crate::sys::{from_wide, hook, keys, taskbar, tiling};
+use crate::sys::{from_wide, handle, hook, keys, taskbar, tiling};
 use crate::ui::world::{pin_thing, Thing};
 
 /// As the shell the watchdog starts it. Then this start would only get in the way.
@@ -61,6 +61,8 @@ impl Host {
         let wanted = wanted(&self.map.cfg, self.shell);
         hook::retarget(self.hwnd, wanted);
         keys::publish(self.hwnd, wanted);
+        self.size_controls(None);
+        handle::set(home_handle(&self.map.cfg));
         crate::sys::pad::enable(self.map.cfg.controller);
         taskbar::hide(self.map.cfg.hide_taskbar && !self.shell);
         crate::sys::tray_host::sync(self.map.cfg.hide_taskbar && !self.shell && !crate::sys::winrust::running());
@@ -134,6 +136,11 @@ impl Host {
 /// As the shell the map also stands in for what Explorer's keys open.
 pub(super) fn wanted(cfg: &Config, shell: bool) -> hook::Wanted {
     hook::Wanted { alt_tab: cfg.alt_tab, win: cfg.win_key || shell, win_tab: shell }
+}
+
+/// Whoever only wants a mouse has no use for it.
+pub(super) fn home_handle(cfg: &Config) -> bool {
+    cfg.home_handle && cfg.input != Input::Mouse
 }
 
 /// A multiplier after one more step, within its limits. Lands on exactly 1 on the way.

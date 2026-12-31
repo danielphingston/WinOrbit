@@ -58,6 +58,20 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Shift+← →, M | Ten seconds back or on, sound on or off |
 | Enter | Open in its own program |
 
+**Touch:** fingers and the mouse work side by side. Buttons and menus grow when a finger touches the map and shrink back when the mouse moves (Options > Touch and mouse).
+
+| Finger | Does |
+|---|---|
+| Tap, double-tap | Click, open |
+| Tap the title of the block one is in | One level out |
+| Swipe | Moves the map, or scrolls the text that fills it |
+| Pinch | Zooms, and comes to rest at the nearest view |
+| Hold | Menu, as with a right-click |
+| Hold, then move | Carries the block or card. A window goes to one half of the screen at either side |
+| Pull up the bar at the bottom of a program | Home. Rest before letting go for the windows |
+
+The bar only shows on touch screens after a touch, gets out of the way of the mouse and stays out of full-screen programs. The keyboard on the screen comes for the search, notes and to-do lists, unless a real one is attached. The back button on the side of a mouse goes one level out.
+
 **Bottom edge:** without a taskbar, holding the pointer at the bottom centre of the screen for 0.4 seconds opens home. Options > Behaviour > Bottom edge opens home sets another time, turns it off, or turns it on with a taskbar as well. `bottom 300` in the search sets any time in milliseconds.
 
 **Game controller** (Xbox and compatible, Options > Behaviour > Game controller):

@@ -8,6 +8,7 @@ pub mod hub;
 pub mod hud;
 pub mod map;
 pub mod menu;
+mod menu_place;
 mod options;
 pub mod palette;
 pub mod photo_viewer;
@@ -20,6 +21,7 @@ pub mod reader;
 mod status;
 pub mod tray_popup;
 pub mod widgets;
+mod wings;
 pub mod world;
 
 use orbit_core::Col;

@@ -1,6 +1,7 @@
 //! Owns the world, camera and data, and turns them into frames.
 mod blocks;
 mod draw;
+mod fingers;
 mod focus;
 mod neighbour;
 mod reading;
@@ -11,7 +12,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use orbit_core::theme::NamedTheme;
-use orbit_core::{Camera, Config, Spring, Target, Theme, R, V2};
+use orbit_core::{Camera, Config, Input, Spring, Target, Theme, R, V2};
 
 use self::blocks::Hold;
 use self::neighbour::Spot;
@@ -60,6 +61,11 @@ pub struct Map {
     aim: Option<(V2, V2)>,
     /// The file whose scroll bar the user holds.
     pub bar: Option<Arc<str>>,
+    /// The controls have the size for fingers, and how far they have grown.
+    pub touch: bool,
+    pub(super) finger: Spring,
+    /// The window a finger carries, and where to.
+    pub split: Option<(isize, V2)>,
     /// The block the user is moving or resizing.
     hold: Option<Hold>,
     /// A card being dragged onto Pinned or a pin group.
@@ -132,6 +138,9 @@ impl Map {
             hits: vec![],
             hud_hits: vec![],
             bar: None,
+            touch: cfg.input == Input::Touch,
+            finger: Spring::at((cfg.input == Input::Touch) as u8 as f64),
+            split: None,
             hold: None,
             card_drag: None,
             touch_ring: None,

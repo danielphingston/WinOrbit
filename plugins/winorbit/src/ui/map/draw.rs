@@ -49,6 +49,7 @@ impl Map {
             cam: &self.cam,
             vp: self.vp,
             s: self.s,
+            touch: self.touch,
             unix: unix(std::time::SystemTime::now()),
             tele: &self.tele,
             hover: self.hover.as_ref(),

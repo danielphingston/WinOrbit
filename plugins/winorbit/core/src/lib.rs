@@ -15,7 +15,7 @@ pub mod vdf;
 
 pub use camera::Camera;
 pub use command::Command;
-pub use config::{AltTabStyle, Config, Dock, Feel, Motion, Pin, Side, Target, TodoItem, View, WheelMode, Widget};
+pub use config::{AltTabStyle, Config, Dock, Feel, Input, Motion, Pin, Side, Target, TodoItem, View, WheelMode, Widget};
 pub use geom::{ease_in_out, lerp, smooth, Spring, SpringRect, R, V2};
 pub use marks::Marks;
 pub use stage::Stage;

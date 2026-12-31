@@ -47,7 +47,7 @@ impl Map {
         let Some(m) = self.photo.current().cloned() else {
             return self.nothing(g, "Nothing here to show", k * (1.0 - gk));
         };
-        let (s, vp, area) = (self.s, self.vp, self.photo_area());
+        let (s, vp, area) = (self.ui(), self.vp, self.photo_area());
         let (size, closest) = (self.size_of(&m, area), self.closest(&m, area));
         self.photo.stage.set(area, size, closest);
         // Out of its card on the map, and into its place in the grid.
@@ -119,7 +119,7 @@ impl Map {
 
     /// How large a file is shown when all of it is seen. A document only fits in its width.
     fn size_of(&mut self, m: &Media, area: R) -> V2 {
-        let s = self.s;
+        let s = self.ui();
         if m.kind == Kind::Text {
             return V2 { x: area.w, y: area.h };
         }
@@ -139,11 +139,11 @@ impl Map {
     }
 
     fn page_width(&self, area: R) -> f64 {
-        (area.w - 40.0 * self.s).min(1000.0 * self.s).min(area.h * 1.25)
+        (area.w - 40.0 * self.ui()).min(1000.0 * self.ui()).min(area.h * 1.25)
     }
 
     fn text_rect(&self, area: R) -> R {
-        R::centered(area.center(), (area.w - 40.0 * self.s).min(1000.0 * self.s), area.h)
+        R::centered(area.center(), (area.w - 40.0 * self.ui()).min(1000.0 * self.ui()), area.h)
     }
 
     /// The largest zoom that makes sense: twice as large as its own pixels.
@@ -188,7 +188,7 @@ impl Map {
         let thumb = ImgSrc::Thumb(m.path.clone());
         let large = picture(m);
         let ready = self.assets.image(&large, px).is_some_and(|i| i.1 >= 1.0);
-        let mut drawn = false;
+        let (mut drawn, radius) = (false, 3.0 * self.ui());
         for src in [&thumb, &large] {
             if *src == thumb && ready && large != thumb {
                 continue;
@@ -198,7 +198,7 @@ impl Map {
             // Half way round it has to be smaller to fit.
             let mid = (left.to_radians().sin().abs() * (1.0 - r.w.min(r.h) / r.w.max(r.h).max(1.0)) * 0.6).clamp(0.0, 1.0);
             let (own, angle) = (own.scaled(1.0 - mid), turn as f64 * 90.0 + left);
-            g.turned(r.center(), angle, |g| g.draw_image(img, &own, 3.0 * self.s, fade * alpha as f32));
+            g.turned(r.center(), angle, |g| g.draw_image(img, &own, radius, fade * alpha as f32));
             drawn = true;
         }
         drawn
@@ -206,7 +206,7 @@ impl Map {
 
     /// What there is to say about a file that cannot be drawn, or not yet.
     fn stand_in(&mut self, g: &mut Gfx, m: &Media, area: &R, alpha: f64) {
-        let (s, t, c) = (self.s, self.theme_now(), area.center());
+        let (s, t, c) = (self.ui(), self.theme_now(), area.center());
         if !self.assets.missing(&picture(m)) {
             return self.nothing(g, "Loading…", alpha * 0.8);
         }
@@ -221,12 +221,12 @@ impl Map {
     }
 
     pub(super) fn nothing(&mut self, g: &mut Gfx, text: &str, alpha: f64) {
-        let (s, c) = (self.s, self.vp.center());
+        let (s, c) = (self.ui(), self.vp.center());
         g.text(text, Font::Body, 16.0 * s, c.x, c.y - 11.0 * s, self.vp.w * 0.8, Align::Center, a(self.theme_now().muted, alpha));
     }
 
     fn draw_pages(&mut self, g: &mut Gfx, m: &Media, dx: f64, dy: f64, alpha: f64) {
-        let (s, t, all) = (self.s, self.theme_now(), self.photo.stage.rect());
+        let (s, t, all) = (self.ui(), self.theme_now(), self.photo.stage.rect());
         let Some(pages) = self.photo.pages.get(&m.path) else { return };
         let k = self.photo.stage.zoom();
         let mut y = all.y + PAGE_GAP * s * k + dy;
@@ -255,7 +255,7 @@ impl Map {
     /// The page in the middle of the screen, from 1, and how many there are.
     pub(super) fn page_now(&self) -> Option<(usize, usize)> {
         let pages = self.photo.pages.get(&self.photo.current()?.path).filter(|p| !p.is_empty())?;
-        let (all, gap) = (self.photo.stage.rect(), PAGE_GAP * self.s * self.photo.stage.zoom());
+        let (all, gap) = (self.photo.stage.rect(), PAGE_GAP * self.ui() * self.photo.stage.zoom());
         let (mut y, mid) = (all.y + gap, self.photo_area().center().y);
         let n = pages.iter().take_while(|p| {
             y += all.w * p.1 as f64 / p.0 as f64 + gap;

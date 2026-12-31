@@ -3,6 +3,7 @@ pub mod audio;
 pub mod bars;
 pub mod ear;
 pub mod gfx;
+pub mod handle;
 pub mod hook;
 mod win_used;
 pub mod keys;

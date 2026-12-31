@@ -103,6 +103,7 @@ impl Host {
                 self.change(|cfg| cfg.controller = on);
                 self.say(if on { "Hold View and Menu together to open the map" } else { "Controllers are ignored" });
             }
+            Command::Input { .. } | Command::HomeHandle { .. } | Command::TouchKeyboard { .. } => self.touch_setting(c),
             Command::StatusIcons { on } => self.change(|cfg| cfg.status_icons = on),
             Command::Buttons { on } => self.change(|cfg| cfg.buttons_open = on),
             Command::SmallInstant { on } => {

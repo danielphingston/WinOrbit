@@ -70,7 +70,11 @@ impl Host {
             y: (l.0 >> 16 & 0xFFFF) as i16 as f64 - self.mon.y,
         };
         match m {
-            WM_MOUSEMOVE => self.mouse_move(pos()),
+            WM_MOUSEMOVE => {
+                self.mouse_seen(pos());
+                self.mouse_move(pos());
+            }
+            WM_XBUTTONUP if w.0 >> 16 & 0xFFFF == XBUTTON1 as usize => self.back_button(),
             WM_LBUTTONDOWN => self.mouse_down(pos()),
             WM_LBUTTONUP => self.mouse_up(pos()),
             WM_LBUTTONDBLCLK => self.double_click(),
