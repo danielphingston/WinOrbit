@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
 use windows::core::{s, w};
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
@@ -202,7 +202,8 @@ type NvmlTemp = extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
 
 /// NVIDIA's management library, called in-process. (The first prototype started nvidia-smi.exe every 10 s.)
 struct Nvml {
-    _lib: HMODULE,
+    lib: HMODULE,
+    shutdown: Option<extern "C" fn() -> i32>,
     dev: *mut c_void,
     name: String,
     util: NvmlUtil,
@@ -211,14 +212,33 @@ struct Nvml {
     temp: NvmlTemp,
 }
 
+impl Drop for Nvml {
+    fn drop(&mut self) {
+        if let Some(f) = self.shutdown {
+            let _ = f();
+        }
+        let _ = unsafe { FreeLibrary(self.lib) };
+    }
+}
+
 impl Nvml {
     fn load() -> Option<Nvml> {
         unsafe {
+            struct Guard(HMODULE, Option<extern "C" fn() -> i32>);
+            impl Drop for Guard {
+                fn drop(&mut self) {
+                    if let Some(f) = self.1 { let _ = f(); }
+                    if !self.0.is_invalid() { let _ = unsafe { FreeLibrary(self.0) }; }
+                }
+            }
             let lib = LoadLibraryExW(w!("nvml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+            let mut guard = Guard(lib, None);
             let init: extern "C" fn() -> i32 = std::mem::transmute(GetProcAddress(lib, s!("nvmlInit_v2"))?);
             if init() != 0 {
                 return None;
             }
+            let shutdown = GetProcAddress(lib, s!("nvmlShutdown")).map(|p| std::mem::transmute::<FarProc, extern "C" fn() -> i32>(p));
+            guard.1 = shutdown;
             let get: extern "C" fn(u32, *mut *mut c_void) -> i32 =
                 std::mem::transmute(GetProcAddress(lib, s!("nvmlDeviceGetHandleByIndex_v2"))?);
             let mut dev = std::ptr::null_mut();
@@ -235,7 +255,8 @@ impl Nvml {
             let mem = std::mem::transmute::<FarProc, NvmlMem>(GetProcAddress(lib, s!("nvmlDeviceGetMemoryInfo"))?);
             let power = GetProcAddress(lib, s!("nvmlDeviceGetPowerUsage")).map(|p| std::mem::transmute::<FarProc, NvmlPower>(p));
             let temp = std::mem::transmute::<FarProc, NvmlTemp>(GetProcAddress(lib, s!("nvmlDeviceGetTemperature"))?);
-            Some(Nvml { _lib: lib, dev, name, util, mem, power, temp })
+            std::mem::forget(guard);
+            Some(Nvml { lib, shutdown, dev, name, util, mem, power, temp })
         }
     }
 

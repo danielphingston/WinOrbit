@@ -55,6 +55,7 @@ unsafe fn read_bitmap(bmp: HBITMAP) -> Option<Pixels> {
         return None;
     }
     let (w, h) = (b.bmWidth, b.bmHeight.abs());
+    let len = usize::try_from(w).ok().and_then(|w| usize::try_from(h).ok()?.checked_mul(w)?.checked_mul(4)).filter(|&n| n > 0)?;
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -66,8 +67,11 @@ unsafe fn read_bitmap(bmp: HBITMAP) -> Option<Pixels> {
         },
         ..Default::default()
     };
-    let mut data = vec![0u8; (w * h * 4) as usize];
+    let mut data = vec![0u8; len];
     let dc = GetDC(None);
+    if dc.is_invalid() {
+        return None;
+    }
     let n = GetDIBits(dc, bmp, 0, h as u32, Some(data.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
     ReleaseDC(None, dc);
     if n == 0 {

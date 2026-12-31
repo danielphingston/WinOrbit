@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{from_wide, wide};
 pub use awake::Awake;
-pub use front::{full_screen_in_front, maximised, take, to_front};
+pub use front::{full_screen_in_front, is_fullscreen_window, maximised, take, to_front};
 pub use thumbs::{is_flat, ThumbReq, Thumbs};
 
 #[derive(Debug, Clone, PartialEq)]

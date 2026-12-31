@@ -230,8 +230,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             hide_taskbar_if_shown();
             desk_icons::ensure();
-            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
-            if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
+            if !FULLSCREEN.load(Relaxed) {
+                if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
+                if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
+            }
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here

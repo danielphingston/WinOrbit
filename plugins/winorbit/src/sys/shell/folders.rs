@@ -66,3 +66,7 @@ pub fn pictures() -> PathBuf {
 pub fn home() -> String {
     known_folder(&FOLDERID_Profile).map_or_else(|| r"C:\".into(), |p| p.to_string_lossy().into_owned())
 }
+
+pub fn program_files() -> PathBuf {
+    known_folder(&FOLDERID_ProgramFiles).unwrap_or_else(|| r"C:\Program Files".into())
+}

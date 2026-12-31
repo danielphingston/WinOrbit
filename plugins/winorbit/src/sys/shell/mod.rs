@@ -15,7 +15,7 @@ use windows::Win32::System::Com::*;
 
 pub use apps::{app_usage, installed_apps};
 pub use dialogs::pick_image;
-pub use folders::{app_data, home, pictures, recent_files, unix};
+pub use folders::{app_data, home, pictures, program_files, recent_files, unix};
 pub use images::{load_image, read_image, save_png, shell_image};
 pub use open::{handler_exe, open, powertoys, terminal};
 pub use registry::{mark_startup_done, reg_set_dword, reg_string, set_user_shell, user_shell};

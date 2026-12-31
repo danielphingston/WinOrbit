@@ -113,9 +113,12 @@ impl Outbox {
 }
 
 type Queue = Arc<(Mutex<Vec<Job>>, Condvar)>;
+type TaskFn = Box<dyn FnOnce() -> Msg + Send + 'static>;
+type TaskQueue = Arc<(Mutex<std::collections::VecDeque<TaskFn>>, Condvar)>;
 
 pub struct Loader {
     queue: Queue,
+    tasks: TaskQueue,
     pub out: Outbox,
 }
 
@@ -124,6 +127,7 @@ impl Loader {
         let (tx, rx) = channel();
         let out = Outbox { tx, hwnd: hwnd.0 as isize, notified: Arc::new(AtomicBool::new(false)) };
         let queue: Queue = Default::default();
+        let tasks: TaskQueue = Default::default();
         for i in 0..3 {
             let (q, out) = (queue.clone(), out.clone());
             std::thread::Builder::new()
@@ -145,7 +149,28 @@ impl Loader {
                 })
                 .expect("spawn loader");
         }
-        (Loader { queue, out }, rx)
+        for i in 0..2 {
+            let (q, out) = (tasks.clone(), out.clone());
+            std::thread::Builder::new()
+                .name(format!("task-{i}"))
+                .spawn(move || {
+                    shell::init_com();
+                    loop {
+                        let f = {
+                            let mut list = q.0.lock().unwrap_or_else(|e| e.into_inner());
+                            loop {
+                                match list.pop_front() {
+                                    Some(f) => break f,
+                                    None => list = q.1.wait(list).unwrap_or_else(|e| e.into_inner()),
+                                }
+                            }
+                        };
+                        out.send(f());
+                    }
+                })
+                .expect("spawn task worker");
+        }
+        (Loader { queue, tasks, out }, rx)
     }
 
     pub fn request(&self, job: Job) {
@@ -159,13 +184,10 @@ impl Loader {
         }
     }
 
-    /// Runs `f` on a throwaway thread and reports its outcome as a toast.
+    /// Runs `f` on the bounded task pool and reports its outcome as a message.
     pub fn task(&self, f: impl FnOnce() -> Msg + Send + 'static) {
-        let out = self.out.clone();
-        std::thread::spawn(move || {
-            shell::init_com();
-            out.send(f())
-        });
+        self.tasks.0.lock().unwrap_or_else(|e| e.into_inner()).push_back(Box::new(f));
+        self.tasks.1.notify_one();
     }
 }
 

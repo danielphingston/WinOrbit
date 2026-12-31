@@ -141,6 +141,11 @@ impl Gfx {
             r => r.ok().map(|_| true),
         }
     }
+
+    /// Commits a frame immediately without waiting for vblank (used before showing a hidden window).
+    pub fn present_now(&self, s: &Surface) -> Result<()> {
+        unsafe { s.swap.Present(0, DXGI_PRESENT(0)).ok() }
+    }
 }
 
 impl Drop for Surface {

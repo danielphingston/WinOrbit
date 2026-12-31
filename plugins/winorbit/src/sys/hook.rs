@@ -48,9 +48,25 @@ pub fn install(target: HWND, wanted: Wanted) {
     std::thread::Builder::new()
         .name("keyboard-hook".into())
         .spawn(|| unsafe {
-            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), None, 0) else { return };
+            let set = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), None, 0).ok();
+            let Some(mut hook) = set() else { return };
+            // Windows silently drops low-level hooks after sleep or brief stalls: renew periodically.
+            let timer = SetTimer(None, 0, 60_000, None);
             let mut m = MSG::default();
-            while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+            while GetMessageW(&mut m, None, 0, 0).as_bool() {
+                if m.message == WM_TIMER {
+                    if GetAsyncKeyState(VK_LWIN.0 as i32) >= 0 && GetAsyncKeyState(VK_RWIN.0 as i32) >= 0 {
+                        win_used::stop();
+                    }
+                    if let Some(fresh) = set() {
+                        let _ = UnhookWindowsHookEx(hook);
+                        hook = fresh;
+                    }
+                }
+            }
+            if timer != 0 {
+                let _ = KillTimer(None, timer);
+            }
             win_used::stop();
             let _ = UnhookWindowsHookEx(hook);
         })
@@ -188,37 +204,44 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         return true;
     }
     if SESSION.load(Relaxed) {
-        let step = match vk {
-            // Auto-repeat does not count, so holding both keys means "hold", not "spin".
-            VK_TAB if down && TAB_DOWN.swap(true, Relaxed) => return true,
-            VK_TAB => Some(if held(VK_SHIFT) { -1 } else { 1 }),
-            VK_RIGHT | VK_DOWN => Some(1),
-            VK_LEFT | VK_UP => Some(-1),
-            _ => None,
-        };
-        match vk {
-            _ if step.is_some() => {
-                if down {
-                    post(WM_ALTTAB, step.unwrap_or(1));
-                } else if vk == VK_TAB {
-                    TAB_DOWN.store(false, Relaxed);
+        // Recover if Alt release was lost to UAC, Win+L, or Ctrl+Alt+Del.
+        if !alt && !held(VK_MENU) && !held(VK_LMENU) && !held(VK_RMENU) {
+            SESSION.store(false, Relaxed);
+            TAB_DOWN.store(false, Relaxed);
+            post(WM_ALTTAB_END, 0);
+        } else {
+            let step = match vk {
+                // Auto-repeat does not count, so holding both keys means "hold", not "spin".
+                VK_TAB if down && TAB_DOWN.swap(true, Relaxed) => return true,
+                VK_TAB => Some(if held(VK_SHIFT) { -1 } else { 1 }),
+                VK_RIGHT | VK_DOWN => Some(1),
+                VK_LEFT | VK_UP => Some(-1),
+                _ => None,
+            };
+            match vk {
+                _ if step.is_some() => {
+                    if down {
+                        post(WM_ALTTAB, step.unwrap_or(1));
+                    } else if vk == VK_TAB {
+                        TAB_DOWN.store(false, Relaxed);
+                    }
+                    return true;
                 }
-                return true;
-            }
-            VK_ESCAPE => {
-                if down {
+                VK_ESCAPE => {
+                    if down {
+                        SESSION.store(false, Relaxed);
+                        post(WM_ALTTAB_END, 0);
+                    }
+                    return true;
+                }
+                VK_LMENU | VK_RMENU | VK_MENU if !down => {
                     SESSION.store(false, Relaxed);
-                    post(WM_ALTTAB_END, 0);
+                    post(WM_ALTTAB_END, 1);
                 }
-                return true;
+                _ => {}
             }
-            VK_LMENU | VK_RMENU | VK_MENU if !down => {
-                SESSION.store(false, Relaxed);
-                post(WM_ALTTAB_END, 1);
-            }
-            _ => {}
+            return false;
         }
-        return false;
     }
     if down && alt && vk == VK_TAB && ALT_TAB.load(Relaxed) && !held(VK_CONTROL) {
         SESSION.store(true, Relaxed);

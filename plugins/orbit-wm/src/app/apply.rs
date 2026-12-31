@@ -73,7 +73,7 @@ impl App {
     /// Nothing is over the tiles: no game, no WinOrbit map, which still covers the screen while it flies into a window.
     fn in_sight(&self) -> bool {
         let front = focus::front();
-        ((self.model.knows(front) && !self.model.whole(front)) || focus::nobody()) && !windows::map_is_open()
+        !self.game_in_front() && ((self.model.knows(front) && !self.model.whole(front)) || focus::nobody()) && !windows::map_is_open()
     }
 
     /// All that a window which fills the screen can bury: ours, but for those that do so themselves.

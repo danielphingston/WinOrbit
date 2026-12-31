@@ -67,9 +67,13 @@ pub fn start(line: &str) {
     });
 }
 
-/// Only shortcuts may do that, not what other programs send.
+/// Only shortcuts may do that, not what other programs send (including inside `[...] ...` criteria blocks).
 pub fn starts_programs(run: &[Command]) -> bool {
-    run.iter().any(|c| matches!(c, Command::Exec(_)))
+    run.iter().any(|c| match c {
+        Command::Exec(_) => true,
+        Command::On(_, inner) => starts_programs(inner),
+        _ => false,
+    })
 }
 
 /// Hands a line of commands to the running window manager.
@@ -95,5 +99,17 @@ mod tests {
         assert_eq!(super::split(r#""C:\a b\x.exe" -d ."#), (r"C:\a b\x.exe", "-d ."));
         assert_eq!(super::split("wt.exe  -d ."), ("wt.exe", "-d ."));
         assert_eq!(super::split("wt.exe"), ("wt.exe", ""));
+    }
+
+    #[test]
+    fn ipc_rejects_nested_exec_inside_criteria() {
+        assert!(super::parse_line(r#"[class="foo"] exec calc.exe"#).is_err());
+        let nested = [orbit_wm::core::command::Command::On(
+            orbit_wm::core::rules::Criteria::default(),
+            vec![orbit_wm::core::command::Command::Exec("calc.exe".into())],
+        )];
+        assert!(super::starts_programs(&nested));
+        let safe = super::parse_line(r#"[class="foo"] focus"#).unwrap();
+        assert!(!super::starts_programs(&safe));
     }
 }

@@ -2,26 +2,58 @@
 use orbit_wm::core::command::Command;
 use orbit_wm::core::config::Bind;
 use orbit_wm::core::keys;
+use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
 
 use super::*;
 use crate::sys::focus;
 use crate::sys::windows::Sort;
 
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    /// TRUE while any device owns a video present source exclusively (d3dkmthk.h).
+    fn D3DKMTCheckExclusiveOwnership() -> u8;
+}
+
 /// Many games open as a window and fill the screen some time later. A browser that does so for a video was there for longer.
 const STARTING: Duration = Duration::from_secs(60);
+/// Consecutive 500 ms ticks a game must stay non-fullscreen before being re-tiled (avoids mode-switch flicker).
+const LEAVE_TICKS: u8 = 4;
+
+fn owns_screen(quns: Option<i32>, kernel: bool) -> bool {
+    kernel || quns == Some(3) // QUNS_RUNNING_D3D_FULL_SCREEN
+}
+
+/// True when a Direct3D game owns a display exclusively.
+pub(super) fn exclusive_fullscreen() -> bool {
+    let mut q = 0;
+    let quns = unsafe { SHQueryUserNotificationState(&mut q) >= 0 }.then_some(q);
+    owns_screen(quns, unsafe { D3DKMTCheckExclusiveOwnership() } != 0)
+}
 
 impl App {
+    /// True when any fullscreen game is active, including `WS_EX_TOPMOST` games that `sort()` skips.
+    pub(super) fn game_in_front(&self) -> bool {
+        if exclusive_fullscreen() || self.model.playing() {
+            return true;
+        }
+        let w = focus::front();
+        if self.model.knows(w) { self.model.whole(w) } else { !focus::nobody() && w != self.window as Win && self.fills(w) }
+    }
+
     /// Whether a window went from a window to the whole screen, or back, and is another sort of window now.
     pub(super) fn other_now(&mut self, w: Win, whole: bool) -> bool {
         if whole {
             // one that has come above all others while it is played is still the same, and so is one that was smaller for a
             // moment, as when its picture is set up anew: it would be made a tile, with a border, until it fills the screen again
-            let less = !self.fills(w);
-            let again = std::mem::replace(&mut self.less, less.then_some(w)) == Some(w);
-            if less && again {
+            let less = !exclusive_fullscreen() && !self.fills(w);
+            let hits = if less { self.less.filter(|l| l.0 == w).map_or(1, |l| l.1.saturating_add(1)) } else { 0 };
+            self.less = (hits > 0).then_some((w, hits));
+            if hits >= LEAVE_TICKS {
+                self.less = None;
                 crate::log(&format!("{} no longer fills the screen: tiled", crate::sys::windows::about(w).exe));
+                return true;
             }
-            return less && again;
+            return false;
         }
         self.less = None;
         let game = || self.came.get(&w).is_some_and(|c| c.1 || c.0.elapsed() < STARTING);
@@ -47,8 +79,7 @@ impl App {
 
     /// In a full screen game the shortcut on the mouse is the game's, unless the config says otherwise.
     pub(super) fn mind_games(&mut self) {
-        let w = focus::front();
-        let game = !self.config.menu_in_games && if self.model.knows(w) { self.model.whole(w) } else { !focus::nobody() && w != self.window as Win && self.fills(w) };
+        let game = !self.config.menu_in_games && self.game_in_front();
         if game != self.in_game {
             self.in_game = game;
             self.set_keys();
@@ -58,5 +89,19 @@ impl App {
     /// Whether a shortcut is to be left to the game that is played.
     pub(super) fn for_the_game(&self, b: &Bind) -> bool {
         self.in_game && keys::mouse(b.vk) && b.run.contains(&Command::Menu)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::owns_screen;
+
+    #[test]
+    fn exclusive_fullscreen_detects_d3d_and_kernel_ownership() {
+        assert!(owns_screen(Some(3), false));
+        assert!(owns_screen(Some(5), true));
+        assert!(owns_screen(None, true));
+        assert!(!owns_screen(Some(2), false));
+        assert!(!owns_screen(Some(5), false));
     }
 }

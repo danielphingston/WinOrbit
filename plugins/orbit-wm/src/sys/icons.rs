@@ -209,7 +209,11 @@ impl IconTiles {
                     SetWindowPos(w, h(above), r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
                 }
                 if before.as_ref() != Some(&t) {
-                    InvalidateRect(w, null(), 0);
+                    if before.is_none() {
+                        RedrawWindow(w, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+                    } else {
+                        InvalidateRect(w, null(), 0);
+                    }
                 }
             }
         }

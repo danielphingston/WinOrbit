@@ -91,14 +91,21 @@ unsafe extern "system" fn tidy(h: HWND, _: LPARAM) -> BOOL {
     TRUE
 }
 
-/// False if the window has the mark by itself, does not answer or may not be changed.
+/// False if the window has the mark by itself, is fullscreen, does not answer or may not be changed.
 fn mark(h: HWND) -> bool {
     unsafe {
+        if super::is_fullscreen_window(h) {
+            return false; // never mutate GWL_EXSTYLE on a fullscreen game: it breaks DirectFlip / MPO
+        }
         let ex = GetWindowLongW(h, GWL_EXSTYLE);
         if ex & WS_EX_TRANSPARENT.0 as i32 != 0 || IsHungAppWindow(h).as_bool() || SetPropW(h, OURS, HANDLE(1 as _)).is_err() {
             return false;
         }
-        SetWindowLongW(h, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT.0 as i32);
+        SetLastError(ERROR_SUCCESS);
+        if SetWindowLongW(h, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT.0 as i32) == 0 && GetLastError() != ERROR_SUCCESS {
+            let _ = RemovePropW(h, OURS);
+            return false;
+        }
         announce(h);
     }
     true

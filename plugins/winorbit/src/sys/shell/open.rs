@@ -18,8 +18,7 @@ pub fn open(target: &str, args: &[String]) -> std::result::Result<(), String> {
     if let Some(id) = target.strip_prefix(r"shell:AppsFolder\").filter(|id| id.contains('!')) {
         return activate(id);
     }
-    let quoted: Vec<String> =
-        args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect();
+    let quoted: Vec<String> = args.iter().map(|a| quote_arg(a)).collect();
     let (file, params) = (wide(target), wide(&quoted.join(" ")));
     let dir = Path::new(target).parent().filter(|d| d.is_dir()).map(|d| wide(&d.to_string_lossy()));
     let r = unsafe {
@@ -82,4 +81,46 @@ pub fn handler_exe(command: &str) -> Option<String> {
         }
     }
     Some(from_wide(&buf))
+}
+
+/// Quotes one argument using Windows `CommandLineToArgvW` rules (handles spaces, quotes, and trailing backslashes).
+fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '"')) {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut slashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => slashes += 1,
+            '"' => {
+                for _ in 0..slashes * 2 + 1 { out.push('\\'); }
+                out.push('"');
+                slashes = 0;
+            }
+            c => {
+                for _ in 0..slashes { out.push('\\'); }
+                out.push(c);
+                slashes = 0;
+            }
+        }
+    }
+    for _ in 0..slashes * 2 { out.push('\\'); }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_arg;
+
+    #[test]
+    fn quotes_windows_arguments_with_spaces_quotes_and_trailing_backslashes() {
+        assert_eq!(quote_arg("-d"), "-d");
+        assert_eq!(quote_arg(""), "\"\"");
+        assert_eq!(quote_arg(r"C:\My Folder\"), r#""C:\My Folder\\""#);
+        assert_eq!(quote_arg(r#"a "b" c"#), r#""a \"b\" c""#);
+        assert_eq!(quote_arg(r#"a \"b"#), r#""a \\\"b""#);
+    }
 }

@@ -98,8 +98,8 @@ pub struct App {
     paused: bool,
     /// A game fills the screen, and has the mouse to itself.
     in_game: bool,
-    /// It should fill the screen and did not, when we last looked.
-    less: Option<Win>,
+    /// It should fill the screen and did not, and for how many consecutive ticks.
+    less: Option<(Win, u8)>,
     /// When each window came, and whether it has ever filled the screen by itself.
     came: HashMap<Win, (Instant, bool)>,
     retries: u8,

@@ -151,8 +151,8 @@ impl App {
             return self.pause();
         }
         let front = focus::front();
-        // to a game that has started, always; but not away from one
-        let follow = self.config.follow && !first && !self.model.playing() && self.model.space_of(front) != Some(SCRATCHPAD);
+        // to a game that has started, always; but not away from one (including topmost games)
+        let follow = self.config.follow && !first && !self.game_in_front() && self.model.space_of(front) != Some(SCRATCHPAD);
         let along = new.iter().any(|n| n.0 == front && (follow || n.1 == Sort::Whole));
         if self.model.visible(front) || along {
             self.model.focused(front);
@@ -238,7 +238,9 @@ impl App {
             return;
         }
         self.mind_games();
-        self.spaces_on_dock(); // it may have started, moved or come forward
+        if !self.game_in_front() {
+            self.spaces_on_dock(); // it may have started, moved or come forward
+        }
         let plan = self.model.plan();
         // Windows did not bring these back at the first try: again each time, and later on now and then, for as long as it takes
         let mut again = false;

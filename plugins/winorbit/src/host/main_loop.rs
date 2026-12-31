@@ -154,6 +154,11 @@ impl Host {
             || self.map.palette.open
             || matches!(self.mode, Mode::Leaving { .. });
         if self.hot_edge.update(p, mon, Instant::now(), delay, blocked) {
+            // Telemetry polls fullscreen every 3 s; re-check live so a fresh game is never interrupted.
+            if crate::sys::windows::full_screen_in_front() {
+                self.hot_edge.pause();
+                return;
+            }
             match self.mode {
                 Mode::Hidden | Mode::Docked => self.summon(None),
                 Mode::Shown if !self.map.at_home() => self.toggle(true),
@@ -271,7 +276,11 @@ impl Host {
         if self.thumbs.needs_sync(want) {
             self.g.finish()?;
         }
-        self.dirty |= !self.g.present(&self.main, 1)?;
+        if unsafe { IsWindowVisible(self.hwnd) }.as_bool() {
+            self.dirty |= !self.g.present(&self.main, 1)?;
+        } else {
+            self.g.present_now(&self.main)?;
+        }
         self.thumbs.sync(want);
         Ok(())
     }

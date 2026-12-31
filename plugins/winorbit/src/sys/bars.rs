@@ -15,16 +15,20 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::swap::explorer_running;
-use super::windows::{maximised, monitor_at, monitor_rects, outer_rect};
+use super::windows::{full_screen_in_front, maximised, monitor_at, monitor_rects, outer_rect};
 use super::{from_wide, taskbar, winrust};
 
 /// Starts watching. The thread lives as long as the program.
 pub fn watch() {
     std::thread::spawn(|| loop {
-        taskbar::tend();
-        // With its taskbar on the screen Explorer does this, and WinRust's bar does while it is.
-        if !explorer_running() || taskbar::hiding() || (winrust::running() && !winrust::bar_shown()) {
-            update();
+        // Stay completely hands-off while a fullscreen game or video owns the screen so we never
+        // knock DWM out of Independent Flip / MPO with SPI_SETWORKAREA or HWND_TOPMOST changes.
+        if !full_screen_in_front() {
+            taskbar::tend();
+            // With its taskbar on the screen Explorer does this, and WinRust's bar does while it is.
+            if !explorer_running() || taskbar::hiding() || (winrust::running() && !winrust::bar_shown()) {
+                update();
+            }
         }
         sleep(Duration::from_millis(800));
     });
@@ -103,6 +107,9 @@ fn on_top(h: HWND) -> bool {
 /// Puts the Dock back above other windows, unless something fills its whole screen: a game, a
 /// video or the map.
 fn raise_dock(all: &[HWND]) {
+    if full_screen_in_front() {
+        return;
+    }
     let Some(&dock) = all.iter().find(|h| is_dock(**h) && !on_top(**h) && bar_rect(**h).is_some()) else { return };
     let screen = monitor_rects(dock).0;
     let fills = |h: HWND| unsafe {

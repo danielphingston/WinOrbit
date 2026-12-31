@@ -116,22 +116,12 @@ unsafe fn text(dc: HDC, s: &str, x: i32, y: i32) {
 
 unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
     let at = V2 { x: (l.0 & 0xFFFF) as i16 as f64, y: (l.0 >> 16 & 0xFFFF) as i16 as f64 };
-    let with = |f: &mut dyn FnMut(&mut Snip)| {
-        SNIP.with_borrow_mut(|s| {
-            if let Some(s) = s {
-                f(s)
-            }
-        })
-    };
+    let with = |f: &mut dyn FnMut(&mut Snip)| SNIP.with_borrow_mut(|s| if let Some(s) = s { f(s); });
     match m {
         WM_ERASEBKGND => return LRESULT(1),
         WM_SETCURSOR => {
             let mut shape = IDC_CROSS;
-            with(&mut |s| {
-                if s.done.is_some() || s.saved.is_some() {
-                    shape = IDC_ARROW;
-                }
-            });
+            with(&mut |s| if s.done.is_some() || s.saved.is_some() { shape = IDC_ARROW; });
             SetCursor(LoadCursorW(None, shape).unwrap_or_default());
             return LRESULT(1);
         }
@@ -269,11 +259,7 @@ unsafe fn take(whole: bool) -> Result<()> {
     let (_, work) = monitor_at(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST));
     let (bw, bh) = (430, 100);
     let (bx, by) = (work.right() as i32 - bw - 20, work.bottom() as i32 - bh - 20);
-    SNIP.with_borrow_mut(|s| {
-        if let Some(s) = s {
-            (s.saved, s.done) = (Some((r, path.clone())), None);
-        }
-    });
+    SNIP.with_borrow_mut(|s| if let Some(s) = s { (s.saved, s.done) = (Some((r, path.clone())), None); });
     let _ = SetWindowPos(win, HWND_TOPMOST, bx, by, bw, bh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     let _ = InvalidateRect(win, None, false);
     SetTimer(win, 1, 3500, None);
@@ -331,19 +317,25 @@ unsafe fn copy(owner: HWND, p: &Pixels) -> Result<()> {
     let bytes = dib(p);
     let mem = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
     let to = GlobalLock(mem) as *mut u8;
+    if to.is_null() {
+        let _ = GlobalFree(mem);
+        return Err(Error::from_win32());
+    }
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
     let _ = GlobalUnlock(mem);
-    // Another program may be holding the clipboard for a moment.
     for _ in 0..10 {
         if OpenClipboard(owner).is_ok() {
             let _ = EmptyClipboard();
-            const CF_DIB: u32 = 8;
-            let r = SetClipboardData(CF_DIB, HANDLE(mem.0));
+            let r = SetClipboardData(8 /* CF_DIB */, HANDLE(mem.0));
             let _ = CloseClipboard();
+            if r.is_err() {
+                let _ = GlobalFree(mem);
+            }
             return r.map(|_| ());
         }
         std::thread::sleep(Duration::from_millis(30));
     }
+    let _ = GlobalFree(mem);
     Err(Error::from_win32())
 }
 

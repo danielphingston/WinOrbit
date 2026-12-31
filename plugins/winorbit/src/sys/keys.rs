@@ -83,7 +83,7 @@ pub fn set_up(on: bool) -> Result<String, String> {
 }
 
 fn folder() -> PathBuf {
-    env::var_os("ProgramFiles").map_or_else(|| r"C:\Program Files".into(), PathBuf::from).join("WinOrbit")
+    super::shell::program_files().join("WinOrbit")
 }
 
 fn listener() -> PathBuf {
@@ -138,22 +138,16 @@ pub fn remove() -> Result<(), String> {
     if let Ok(root) = task_root() {
         let name = BSTR::from(TASK);
         if let Err(e) = unsafe { root.DeleteTask(&name, 0) } {
-            if unsafe { root.GetTask(&name) }.is_ok() {
-                return Err(e.to_string());
-            }
+            if unsafe { root.GetTask(&name) }.is_ok() { return Err(e.to_string()); }
         }
     }
     let exe = listener();
     // It may need a moment to end and let go of its file.
     for _ in 0..10 {
-        if !exe.is_file() || fs::remove_file(&exe).is_ok() {
-            break;
-        }
+        if !exe.is_file() || fs::remove_file(&exe).is_ok() { break; }
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
-    if exe.is_file() {
-        return Err(format!("{} is still in use", exe.display()));
-    }
+    if exe.is_file() { return Err(format!("{} is still in use", exe.display())); }
     let _ = fs::remove_dir(folder()); // only if nothing else is in it
     Ok(())
 }
@@ -219,7 +213,7 @@ fn allowed(what: usize, is_map: bool, seen: bool, front: bool) -> bool {
 unsafe fn is_our_map(map: HWND) -> bool {
     let Ok(expected) = env::current_exe().map(|p| p.with_file_name("winorbit.exe")) else { return false };
     if !expected.is_file() {
-        return true; // it runs from another folder than the listener was installed to, and nobody knows which
+        return false; // fail closed: never trust an unverified caller across the elevation boundary
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(map, Some(&mut pid));
@@ -271,7 +265,10 @@ pub fn listen(class: PCWSTR) -> Result<(), String> {
             return Ok(());
         }
         let map = || FindWindowW(class, None).ok().filter(|h| !h.is_invalid());
-        let Some(first) = map() else { return Ok(()) };
+        let Some(first) = (0..10).find_map(|i| {
+            if i > 0 { std::thread::sleep(std::time::Duration::from_millis(500)); }
+            map()
+        }) else { return Ok(()) };
         let is = |h: HWND, name| GetPropW(h, name).0 as usize == 1;
         let wants = |h| Wanted { alt_tab: is(h, ALT_TAB), win: is(h, WIN), win_tab: is(h, WIN_TAB) };
         hook::install(first, wants(first));

@@ -58,10 +58,16 @@ pub fn themes() -> Vec<NamedTheme> {
     v
 }
 
+const MAX_LOG_BYTES: u64 = 1 << 20;
+
 pub fn log(line: &str) {
     let dir = app_data();
     let _ = fs::create_dir_all(&dir);
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(dir.join("winorbit.log")) {
+    let path = dir.join("winorbit.log");
+    if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+        let _ = fs::rename(&path, dir.join("winorbit.log.old"));
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "[{}] {line}", crate::sys::shell::unix(std::time::SystemTime::now()));
     }
 }
