@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
@@ -14,10 +15,11 @@ use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINI
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::{shell, winrust};
+use super::{from_wide, shell, winrust};
 
 static WANTED: AtomicBool = AtomicBool::new(false);
 static GUARD: Mutex<Option<Child>> = Mutex::new(None);
+static PEEK: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The setting. [`tend`] carries it out.
 pub fn hide(on: bool) {
@@ -29,6 +31,47 @@ pub fn hiding() -> bool {
     WANTED.load(Relaxed) && !winrust::running()
 }
 
+/// Temporarily shows Explorer's taskbar so the user can interact with the system tray overflow.
+pub fn peek() {
+    *PEEK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + Duration::from_secs(3));
+    for bar in all() {
+        unsafe {
+            let _ = ShowWindowAsync(bar, SW_SHOWNA);
+            let _ = SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+}
+
+fn peeking() -> bool {
+    let mut g = PEEK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(until) = *g else { return false };
+    if Instant::now() < until || tray_popup_active() {
+        return true;
+    }
+    *g = None;
+    false
+}
+
+fn tray_popup_active() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            return false;
+        }
+        let mut buf = [0u16; 128];
+        let n = GetClassNameW(fg, &mut buf);
+        matches!(
+            from_wide(&buf[..n.max(0) as usize]).as_str(),
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "NotifyIconOverflowWindow"
+                | "TopLevelWindowForOverflowXamlIsland"
+                | "XamlExplorerHostIslandWindow"
+                | "#32768"
+        )
+    }
+}
+
 /// Called every now and then: Explorer shows its taskbar again by itself.
 pub fn tend() {
     if winrust::running() || all().is_empty() {
@@ -38,7 +81,7 @@ pub fn tend() {
         if note().is_file() {
             give_back();
         }
-    } else if guarded() {
+    } else if !peeking() && guarded() {
         put_away();
     }
 }

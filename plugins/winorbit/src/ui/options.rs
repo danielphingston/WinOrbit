@@ -148,6 +148,9 @@ fn taskbar_rows(c: &Config) -> Vec<Entry<Action>> {
         rows.push(Entry::Item("Show WinRust's bar".into(), shown, Action::Run(Command::ShowBar { on: !shown })));
         rows.push(open("Bar settings", Panel::BarSettings));
     } else {
+        if crate::sys::swap::explorer_running() {
+            rows.insert(2, open("Tray icons", Panel::Tray));
+        }
         let hidden = c.hide_taskbar;
         rows.push(Entry::Item("Hide the Windows taskbar".into(), hidden, Action::Run(Command::HideTaskbar { on: !hidden })));
         rows.push(open("Taskbar settings", Panel::BarSettings));

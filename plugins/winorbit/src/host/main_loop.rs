@@ -185,8 +185,9 @@ impl Host {
     pub(super) fn refresh_windows(&mut self) {
         self.last_poll = Instant::now();
         let bar = winrust::running();
-        self.map.tray = bar && !winrust::bar_shown();
-        self.map.barless = if bar { self.map.tray } else { taskbar::hiding() };
+        let hidden_bar = bar && !winrust::bar_shown();
+        self.map.tray = hidden_bar || (taskbar::hiding() && crate::sys::swap::explorer_running());
+        self.map.barless = if bar { hidden_bar } else { taskbar::hiding() };
         let l = self.list.list();
         self.dirty |= self.map.set_windows(l);
     }

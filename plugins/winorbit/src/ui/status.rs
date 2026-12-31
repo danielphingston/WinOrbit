@@ -90,7 +90,8 @@ impl Map {
             let silent = self.sound.is_none_or(|s| s.muted).then_some(t.muted);
             out.push(pill("Sound", sound_glyph(self.sound), silent, sound_panel()));
             let offline = (self.tele.link == Link::None).then_some(t.muted);
-            out.push(pill("Quick settings", link_glyph(self.tele.link), offline, panel(Panel::QuickSettings)));
+            out.push(pill("Network", link_glyph(self.tele.link), offline, page("network-status")));
+            out.push(pill("Quick settings", '\u{E9E9}', None, panel(Panel::QuickSettings)));
         }
         if self.tray {
             out.push(pill("Tray icons", '\u{E70E}', None, Action::Run(Command::Panel { panel: Panel::Tray })));
