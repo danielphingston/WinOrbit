@@ -1,7 +1,7 @@
 //! Carrying out commands from the palette, the keyboard, menus and the AI.
 use orbit_core::config::{Dock, Pin};
 use orbit_core::command::Panel;
-use orbit_core::Command;
+use orbit_core::{Command, Side};
 
 use super::config::tuned;
 use super::{Host, Mode};
@@ -126,8 +126,8 @@ impl Host {
                 };
                 self.map.widget_focus = Some(id.into());
                 self.map.widget_draft.clear();
-                self.map.cam.fly_home();
-                self.say(format!("Added {title} on the {} side", side.label()));
+                self.map.cam.fly(self.map.cam.wing(side == Side::Left));
+                self.say(format!("Added {title} to the {} wing — pan or swipe to switch", side.label()));
             }
             Command::RemoveWidget { id } => {
                 if self.map.widget_focus.as_deref() == Some(id.as_str()) {
@@ -143,7 +143,8 @@ impl Host {
                 self.change(|cfg| {
                     cfg.move_widget_side(&id, side);
                 });
-                self.say(format!("Moved widget to the {} side", side.label()));
+                self.map.cam.fly(self.map.cam.wing(side == Side::Left));
+                self.say(format!("Moved widget to the {} wing", side.label()));
             }
             Command::Tiling { on } => {
                 self.change(|cfg| cfg.tiling = on);

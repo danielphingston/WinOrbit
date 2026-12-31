@@ -27,6 +27,7 @@ pub struct Camera {
     flight: Option<Flight>,
     home: (V2, f64),
     bounds: R,
+    wings: (bool, bool),
     pub max_lz: f64,
     pub feel: Feel,
 }
@@ -43,20 +44,11 @@ struct Flight {
 impl Camera {
     pub fn new(vp: V2) -> Self {
         Self {
-            c: v2(0.0, 0.0),
-            lz: 0.0,
-            vp,
-            vz: 0.0,
-            target_lz: 0.0,
-            anchor: v2(vp.x / 2.0, vp.y / 2.0),
-            glide: v2(0.0, 0.0),
-            dragging: false,
-            homing: false,
-            flight: None,
-            home: (v2(0.0, 0.0), 0.0),
-            bounds: R::default(),
-            max_lz: 30.0,
-            feel: Motion::default().feel(1.0),
+            c: v2(0.0, 0.0), lz: 0.0, vp, vz: 0.0, target_lz: 0.0,
+            anchor: v2(vp.x / 2.0, vp.y / 2.0), glide: v2(0.0, 0.0),
+            dragging: false, homing: false, flight: None,
+            home: (v2(0.0, 0.0), 0.0), bounds: R::default(), wings: (false, false),
+            max_lz: 30.0, feel: Motion::default().feel(1.0),
         }
     }
 
@@ -89,6 +81,14 @@ impl Camera {
     pub fn set_world(&mut self, world: R) {
         self.bounds = world;
         self.home = self.framing(world, 1.0);
+    }
+
+    /// Panning into empty sides reverts to center; populated wings stay where you panned.
+    pub fn set_wings(&mut self, left: bool, right: bool) { self.wings = (left, right); }
+
+    /// Home-zoom camera centered on the left or right off-screen wing page.
+    pub fn wing(&self, left: bool) -> (V2, f64) {
+        (v2(self.home.0.x + if left { -self.bounds.w } else { self.bounds.w }, self.home.0.y), self.home.1)
     }
 
     pub fn home(&self) -> (V2, f64) {
@@ -265,13 +265,15 @@ impl Camera {
                 self.glide = v2(self.glide.x * k, self.glide.y * k);
                 moving = true;
             }
-            // Zooming out is pulled to the home framing on the way, so it always lands centred.
-            // Otherwise the centre is only kept inside the world.
+            // Panning into an empty side snaps back to center; populated wings stay where you panned.
             let reach = if self.homing { 0.8 } else { 0.12 };
             let pull = 1.0 - smooth(self.home.1, self.home.1 + reach, self.lz);
-            let b = self.bounds;
+            let pw = self.bounds.w;
+            let (l, r) = (self.wings.0 as u8 as f64 * pw, self.wings.1 as u8 as f64 * pw);
+            let b = R::new(self.bounds.x - l, self.bounds.y, self.bounds.w + l + r, self.bounds.h);
             let inside = v2(self.c.x.clamp(b.x, b.right()), self.c.y.clamp(b.y, b.bottom()));
-            let goal = v2(lerp(inside.x, self.home.0.x, pull), lerp(inside.y, self.home.0.y, pull));
+            let rest_x = self.c.x.clamp(self.home.0.x - l, self.home.0.x + r);
+            let goal = v2(lerp(inside.x, rest_x, pull), lerp(inside.y, self.home.0.y, pull));
             if goal.dist(self.c) * z > 0.25 {
                 let k = 1.0 - (-7.0 * dt).exp();
                 self.c.x += (goal.x - self.c.x) * k;
@@ -407,5 +409,22 @@ mod tests {
         assert!(after.dist(before) * c.zoom() < 1e-6);
         c.pinch(-10.0, 0.0, 0.0, anchor);
         assert!(c.lz >= c.home.1 - 0.26);
+    }
+
+    #[test]
+    fn populated_wing_stays_when_panned_and_empty_wing_reverts_to_center() {
+        let mut c = cam();
+        c.set_wings(true, false);
+        // Panning left into the populated Left wing stays there.
+        c.drag(1200.0, 0.0, 0.1);
+        c.end_drag(0.1);
+        for _ in 0..500 { c.step(0.01); }
+        assert!(c.c.x < -1000.0, "left wing should stay panned, got {}", c.c.x);
+        // Panning right into the empty Right wing reverts back to Home center.
+        c.jump(c.home);
+        c.drag(-900.0, 0.0, 0.1);
+        c.end_drag(0.1);
+        for _ in 0..800 { c.step(0.01); }
+        assert!(c.c.x.abs() < 2.0, "empty right side should revert to center, got {}", c.c.x);
     }
 }

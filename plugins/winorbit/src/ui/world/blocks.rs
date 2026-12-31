@@ -130,10 +130,10 @@ fn dock(d: &Data, x: &Dock) -> Block {
     Block::new(id, &x.title, Seat::Dock(x.side), vec![dock_spec(x, d.src)]).weight(1.0).fill(Fill::Single)
 }
 
-/// An extensible special widget (sticky note, to-do list, etc.) on the left or right of Home.
+/// An extensible special widget (sticky note, to-do list, etc.) in the off-screen Left or Right wing outside Home.
 fn widget(w: &Widget) -> Block {
     let impl_ = crate::ui::widgets::get(&w.kind);
-    Block::new(format!("widget:{}", w.id), &w.title, Seat::Dock(w.side), vec![])
+    Block::new(format!("widget:{}", w.id), &w.title, Seat::Wing(w.side), vec![])
         .note(impl_.note(w))
         .weight(impl_.weight())
         .fill(Fill::Widget)

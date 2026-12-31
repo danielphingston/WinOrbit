@@ -83,6 +83,7 @@ impl Map {
                 | Action::Terminal(_)
                 | Action::ViewPhoto(_)
                 | Action::OpenExternal(_)
+                | Action::Wing(_)
                 | Action::Photo(PhotoAct::Prev | PhotoAct::Next | PhotoAct::Close | PhotoAct::OpenExternal)
         ) || (h.thing.is_none() && matches!(h.act, Action::Open(_) | Action::Run(_) | Action::Fly(_)))
     }
@@ -128,13 +129,18 @@ impl Map {
         let f = h.from;
         let others: Vec<R> = self.world.blocks().filter(|b| b.0 != &*h.id).map(|b| b.1).collect();
         let reach = snap.then_some(12.0 * self.s / z);
+        let b = self.world.bounds;
+        let bounds = match crate::ui::widgets::widget_id_of(&h.id).and_then(|id| self.cfg.widget(id)) {
+            Some(w) => R::new(if w.side == orbit_core::Side::Left { b.x - b.w } else { b.right() }, b.y, b.w, b.h),
+            None => b,
+        };
         let (to, lines) = match h.grip {
             Grip::Edge(..) if &*h.id == HUB => {
                 let d = 2.0 * f.center().dist(V2 { x: h.at.x + dx, y: h.at.y + dy });
-                let d = d.clamp(150.0, self.world.bounds.h * 0.8);
-                (place(R::centered(f.center(), d, d), Grip::Move, &[], self.world.bounds, None).0, [None; 2])
+                let d = d.clamp(150.0, b.h * 0.8);
+                (place(R::centered(f.center(), d, d), Grip::Move, &[], b, None).0, [None; 2])
             }
-            Grip::Move => place(R::new(f.x + dx, f.y + dy, f.w, f.h), h.grip, &others, self.world.bounds, reach),
+            Grip::Move => place(R::new(f.x + dx, f.y + dy, f.w, f.h), h.grip, &others, bounds, reach),
             Grip::Edge(ex, ey) => {
                 let pull = |e: i8, at: f64, len: f64, d: f64| match e {
                     0 => (at, len),
@@ -142,7 +148,7 @@ impl Map {
                     _ => (at + d, len - d),
                 };
                 let (x, y) = (pull(ex, f.x, f.w, dx), pull(ey, f.y, f.h, dy));
-                place(R::new(x.0, y.0, x.1, y.1), h.grip, &others, self.world.bounds, reach)
+                place(R::new(x.0, y.0, x.1, y.1), h.grip, &others, bounds, reach)
             }
         };
         h.lines = lines;

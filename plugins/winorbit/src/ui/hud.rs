@@ -64,6 +64,8 @@ pub enum Action {
     ViewPhoto(Arc<str>),
     /// Open this file directly in Windows' default external app.
     OpenExternal(Arc<str>),
+    /// Fly to the off-screen Left or Right widget wing outside Home.
+    Wing(orbit_core::Side),
 }
 
 impl Map {
@@ -165,11 +167,48 @@ impl Map {
         }
         if self.photo.visible() {
             self.draw_photo_viewer(g);
+        } else {
+            self.draw_wing_tabs(g);
         }
         if let Some(f) = self.stats {
             let text = format!("cpu {:.2} ms avg  {:.2} max  {:.0} fps", f.0, f.1, f.2);
             g.fill(&R::new(10.0 * s, 10.0 * s, 330.0 * s, 26.0 * s), 6.0 * s, a(t.bg, 0.85));
             g.text(&text, Font::Mono, px * 0.9, 20.0 * s, 15.0 * s, 400.0 * s, Align::Left, t.ok);
+        }
+    }
+
+    /// Subtle edge chevrons for jumping between Home and populated Left/Right off-screen widget wings.
+    fn draw_wing_tabs(&mut self, g: &mut Gfx) {
+        if self.palette.open || self.menu.open {
+            return;
+        }
+        let has_l = self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Left);
+        let has_r = self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Right);
+        if !has_l && !has_r {
+            return;
+        }
+        let (s, t, vp, pw) = (self.s, self.theme_now(), self.vp, self.world.bounds.w.max(1.0));
+        let dx = self.cam.c.x - self.cam.home().0.x;
+        let on_left = dx < -pw * 0.45;
+        let on_right = dx > pw * 0.45;
+        let (w, h) = (26.0 * s, 56.0 * s);
+        let cy = vp.center().y - h * 0.5;
+        let tab = |g: &mut Gfx, hits: &mut Vec<Hit>, r: R, ch: &str, act: Action, ptr: orbit_core::V2| {
+            let hi = r.contains(ptr);
+            g.fill(&r, 10.0 * s, a(t.card, if hi { 0.92 } else { 0.55 }));
+            g.stroke(&r, 10.0 * s, s, a(if hi { t.accent } else { t.border }, if hi { 0.85 } else { 0.45 }));
+            g.text(ch, Font::Bold, 20.0 * s, r.center().x, r.center().y - 14.5 * s, r.w, Align::Center, if hi { t.accent } else { t.text2 });
+            hits.push(Hit { rect: r, act, thing: None });
+        };
+        if on_right {
+            tab(g, &mut self.hud_hits, R::new(8.0 * s, cy, w, h), "‹", Action::Home, self.pointer);
+        } else if has_l && !on_left {
+            tab(g, &mut self.hud_hits, R::new(8.0 * s, cy, w, h), "‹", Action::Wing(orbit_core::Side::Left), self.pointer);
+        }
+        if on_left {
+            tab(g, &mut self.hud_hits, R::new(vp.w - w - 8.0 * s, cy, w, h), "›", Action::Home, self.pointer);
+        } else if has_r && !on_right {
+            tab(g, &mut self.hud_hits, R::new(vp.w - w - 8.0 * s, cy, w, h), "›", Action::Wing(orbit_core::Side::Right), self.pointer);
         }
     }
 

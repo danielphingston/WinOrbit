@@ -30,8 +30,10 @@ pub enum Seat {
     LeftTop,
     Left,
     Right,
-    /// At the outer edge.
+    /// At the outer edge of home.
     Dock(Side),
+    /// Off-screen wing space outside home (left or right of home's bounds).
+    Wing(Side),
 }
 
 /// What a block asks for.
@@ -49,12 +51,29 @@ pub fn arrange(view: View, aspect: f64, asks: &[Ask]) -> Arrangement {
     let view = if aspect < 1.2 && view == View::Stellar { View::Matrix } else { view };
     let world = R::centered(v2(0.0, 0.0), WORLD_H * aspect, WORLD_H);
     let area = usable(world);
-    let (hub, clusters) = match view {
+    let (hub, mut clusters) = match view {
         View::Stellar => stellar(area, asks),
         View::Matrix => matrix(area, asks),
         View::Spectra => spectra(area, asks),
     };
+    place_wings(world, asks, &mut clusters);
     Arrangement { hub, clusters, world }
+}
+
+/// Arranges `Seat::Wing(Side)` blocks in the off-screen Left/Right spaces outside `world`.
+fn place_wings(world: R, asks: &[Ask], out: &mut [R]) {
+    for side in [Side::Left, Side::Right] {
+        let items: Vec<usize> = asks.iter().enumerate().filter_map(|(i, a)| (a.seat == Seat::Wing(side)).then_some(i)).collect();
+        if items.is_empty() { continue; }
+        let ox = if side == Side::Left { world.x - world.w } else { world.right() };
+        let wing = usable(R::new(ox, world.y, world.w, world.h));
+        let (cols, rows) = (if items.len() == 1 { 1 } else { 2 }, items.len().div_ceil(if items.len() == 1 { 1 } else { 2 }));
+        let box_r = R::centered(wing.center(), if items.len() == 1 { (wing.w * 0.56).min(640.0) } else { wing.w }.min(wing.w), wing.h);
+        let (cw, ch) = ((box_r.w - GAP * (cols - 1) as f64) / cols as f64, (box_r.h - GAP * (rows - 1) as f64) / rows as f64);
+        for (k, &i) in items.iter().enumerate() {
+            out[i] = R::new(box_r.x + (k % cols) as f64 * (cw + GAP), box_r.y + (k / cols) as f64 * (ch + GAP), cw, ch);
+        }
+    }
 }
 
 const GAP: f64 = 20.0;
@@ -127,6 +146,7 @@ fn stellar(a: R, asks: &[Ask]) -> (R, Vec<R>) {
             Seat::RightCorner => out[i] = R::new(centre.right() - wing, a.y, wing, a.h * 0.165),
             Seat::Right | Seat::Dock(Side::Right) => r.push((i, weight)),
             Seat::LeftTop | Seat::Left | Seat::Dock(Side::Left) => l.push((i, weight)),
+            Seat::Wing(_) => {}
         }
     }
     let rank = |&(i, _): &(usize, f64)| match asks[i].seat {
@@ -142,7 +162,8 @@ fn stellar(a: R, asks: &[Ask]) -> (R, Vec<R>) {
 }
 
 fn matrix(a: R, asks: &[Ask]) -> (R, Vec<R>) {
-    let cells = grid(asks.len() + 1, a, a.w / a.h, GAP, f64::MAX);
+    let on_home = asks.iter().filter(|a| !matches!(a.seat, Seat::Wing(_))).count();
+    let cells = grid(on_home + 1, a, a.w / a.h, GAP, f64::MAX);
     // `grid` keeps an aspect; stretch the cells so the whole area is used.
     let cols = cells.iter().filter(|c| c.y == cells[0].y).count().max(1);
     let rows = cells.len().div_ceil(cols);
@@ -169,8 +190,10 @@ fn matrix(a: R, asks: &[Ask]) -> (R, Vec<R>) {
         }
     }
     let hub = nearest(v2(c.x, a.y)).fit(1.0);
-    for r in out.iter_mut().filter(|r| r.w == 0.0) {
-        *r = free.remove(0);
+    for (i, r) in out.iter_mut().enumerate() {
+        if r.w == 0.0 && !matches!(asks[i].seat, Seat::Wing(_)) {
+            *r = free.remove(0);
+        }
     }
     (hub, out)
 }
@@ -191,6 +214,7 @@ fn spectra(a: R, asks: &[Ask]) -> (R, Vec<R>) {
             Seat::RightCorner => out[i] = R::new(x1 - wing, a.y, wing, top),
             Seat::Dock(Side::Left) => l.push((i, weight)),
             Seat::Dock(Side::Right) => r.push((i, weight)),
+            Seat::Wing(_) => {}
             _ => bands.push(i),
         }
     }

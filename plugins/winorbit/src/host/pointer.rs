@@ -20,6 +20,7 @@ pub(super) struct Press {
     when: Instant,
     dragging: bool,
     on_hud: bool,
+    just_unfocused: bool,
 }
 
 impl Host {
@@ -116,9 +117,9 @@ impl Host {
     pub(super) fn mouse_down(&mut self, at: V2) {
         self.pad.driving = false;
         self.map.pointer = at;
-        if self.map.widget_focus.is_some()
-            && !matches!(self.map.hit(at).map(|h| &h.act), Some(Action::Widget(WidgetAct::Focus(_))))
-        {
+        let just_unfocused = self.map.widget_focus.is_some()
+            && !matches!(self.map.hit(at).map(|h| &h.act), Some(Action::Widget(WidgetAct::Focus(_))));
+        if just_unfocused {
             self.map.widget_focus = None;
             self.map.widget_draft.clear();
             self.dirty = true;
@@ -140,7 +141,7 @@ impl Host {
             return;
         }
         let on_hud = self.map.over_hud(at);
-        self.press = Some(Press { at, last: at, when: Instant::now(), dragging: false, on_hud });
+        self.press = Some(Press { at, last: at, when: Instant::now(), dragging: false, on_hud, just_unfocused });
     }
 
     pub(super) fn mouse_up(&mut self, p: V2) {
@@ -170,6 +171,9 @@ impl Host {
         if pr.dragging {
             self.map.cam.end_drag(pr.when.elapsed().as_secs_f64());
             self.moving = true;
+            return;
+        }
+        if pr.just_unfocused && self.map.hit(p).is_none() {
             return;
         }
         self.click_at(p);

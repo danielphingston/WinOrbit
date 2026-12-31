@@ -122,6 +122,7 @@ impl Host {
                 self.moving = true;
             }
             Action::OpenExternal(path) => self.open_external(&path),
+            Action::Wing(side) => self.map.cam.fly(self.map.cam.wing(side == orbit_core::Side::Left)),
         }
     }
 
