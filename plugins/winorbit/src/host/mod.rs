@@ -231,6 +231,7 @@ impl Host {
             settings::hide_minimized_stubs();
         }
         taskbar::hide(map.cfg.hide_taskbar && !shell_mode);
+        crate::sys::tray_host::sync(map.cfg.hide_taskbar && !shell_mode && !crate::sys::winrust::running());
         bars::watch();
         crate::sys::pad::enable(map.cfg.controller);
         crate::sys::pad::watch(hwnd, visible.clone());

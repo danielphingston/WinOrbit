@@ -22,6 +22,7 @@ use super::menu::Menu;
 use super::palette::Palette;
 use super::photo_viewer::PhotoViewer;
 use super::pulse::Pulse;
+use super::tray_popup::TrayPopup;
 use super::world::{Sources, Thing, World};
 use crate::data::loader::{ImgSrc, Job, Loader};
 use crate::data::telemetry::Telemetry;
@@ -69,6 +70,8 @@ pub struct Map {
     /// In-home photo viewer overlay state.
     pub photo: PhotoViewer,
     pub photo_dragging: bool,
+    /// Native system-tray icons popup above the bottom-right chevron.
+    pub tray_popup: TrayPopup,
     /// Currently focused Home widget id (receives keyboard input) and its transient input draft.
     pub widget_focus: Option<Arc<str>>,
     pub widget_draft: String,
@@ -134,6 +137,7 @@ impl Map {
             pointer: V2::default(),
             photo: PhotoViewer::default(),
             photo_dragging: false,
+            tray_popup: TrayPopup::default(),
             widget_focus: None,
             widget_draft: String::new(),
             crumbs: vec![],

@@ -181,6 +181,7 @@ impl Host {
                 self.map.drop_block(false);
                 self.press = None;
             }
+            VK_ESCAPE if self.map.tray_popup.open => self.map.tray_popup.close(),
             VK_ESCAPE if self.map.dragging_card() => {
                 self.map.cancel_card_drag();
                 self.press = None;

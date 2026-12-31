@@ -81,6 +81,7 @@ impl Map {
             || self.card_drag.is_some()
             || self.touch_ring.is_some()
             || self.photo.visible()
+            || self.tray_popup.visible()
         {
             return None;
         }
@@ -196,6 +197,7 @@ impl Map {
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);
         moving |= self.unfold.settle(self.cfg.buttons_open as u8 as f64, 22.0, dt, 0.004);
         moving |= self.step_menu(dt);
+        moving |= self.tray_popup.tick(dt);
         moving |= self.photo.tick(dt, self.photo_dragging);
         moving |= self.assets.reader.step(dt);
         if self.theme_t < 1.0 {

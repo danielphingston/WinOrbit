@@ -117,6 +117,9 @@ impl Host {
         }
         if self.map.menu.open && !self.map.over_menu(pos) {
             (self.map.menu.open, self.touch.mode, self.moving) = (false, Gesture::LongPressed, true);
+        } else if self.map.tray_popup.open && !self.map.over_tray_popup(pos) {
+            self.map.tray_popup.close();
+            (self.touch.mode, self.moving) = (Gesture::LongPressed, true);
         } else if self.map.grab_level(pos) {
             self.slide(pos);
             self.touch.mode = Gesture::Slider;
@@ -255,7 +258,15 @@ impl Host {
         let ms = c.down_at.elapsed().as_millis() as u64;
         if ms >= LONG_FIRE_MS {
             (self.map.touch_ring, self.touch.mode, self.mouse, self.moving) = (None, Gesture::LongPressed, c.pos, true);
-            self.item_menu(c.pos);
+            if self.map.tray_popup.open {
+                if let Some(crate::ui::hud::Action::Tray(crate::ui::tray_popup::TrayAct::Click(h, u))) = self.map.hit(c.pos).map(|x| x.act.clone()) {
+                    let pos = self.on_screen(Some(c.pos)).unwrap_or((0, 0));
+                    self.map.tray_popup.close();
+                    crate::sys::tray_host::click(h, u, false, pos);
+                }
+            } else {
+                self.item_menu(c.pos);
+            }
         } else if let Some(prog) = ring_progress(ms) {
             (self.map.touch_ring, self.dirty) = (Some((c.pos, prog)), true);
         }

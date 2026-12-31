@@ -9,6 +9,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{DrawIconEx, DI_MASK, DI_NORMAL, HICON};
 
 use crate::sys::gfx::Pixels;
 use crate::sys::wide;
@@ -159,5 +160,40 @@ pub fn save_png(p: &Pixels, path: &Path) -> Result<()> {
         frame.WritePixels(p.h, p.w * 4, &p.data)?;
         frame.Commit()?;
         enc.Commit()
+    }
+}
+
+/// Renders an `HICON` into a `sz x sz` premultiplied 32bpp BGRA bitmap (handling both alpha and masked icons).
+pub fn icon_to_pixels(icon: HICON, sz: i32) -> Option<Pixels> {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        if dc.is_invalid() { return None; }
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sz, biHeight: -sz, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let Ok(bmp) = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            let _ = DeleteDC(dc);
+            return None;
+        };
+        let old = SelectObject(dc, bmp);
+        let slice = std::slice::from_raw_parts_mut(bits as *mut u8, (sz * sz * 4) as usize);
+        slice.fill(0);
+        let _ = DrawIconEx(dc, 0, 0, icon, sz, sz, 0, None, DI_NORMAL);
+        let mut data = slice.to_vec();
+        if data.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+            slice.fill(0xFF);
+            let _ = DrawIconEx(dc, 0, 0, icon, sz, sz, 0, None, DI_MASK);
+            for (px, m) in data.as_chunks_mut::<4>().0.iter_mut().zip(slice.as_chunks::<4>().0) { px[3] = 255 - m[0]; }
+        }
+        for px in data.as_chunks_mut::<4>().0 {
+            let a = px[3] as u16;
+            (px[0], px[1], px[2]) = (((px[0] as u16 * a) / 255) as u8, ((px[1] as u16 * a) / 255) as u8, ((px[2] as u16 * a) / 255) as u8);
+        }
+        SelectObject(dc, old);
+        let _ = DeleteObject(bmp);
+        let _ = DeleteDC(dc);
+        Some(Pixels { w: sz as u32, h: sz as u32, data })
     }
 }

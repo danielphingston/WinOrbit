@@ -130,6 +130,11 @@ impl Host {
             self.moving = true;
             return;
         }
+        if self.map.tray_popup.open && !self.map.over_tray_popup(at) {
+            self.map.tray_popup.close();
+            self.moving = true;
+            return;
+        }
         unsafe { SetCapture(self.hwnd) };
         self.settle = None;
         if self.map.grab_level(at) {
@@ -245,6 +250,16 @@ impl Host {
         self.moving = true;
         if self.map.photo.open {
             self.map.photo.close();
+            return;
+        }
+        if self.map.tray_popup.open {
+            if let Some(Action::Tray(crate::ui::tray_popup::TrayAct::Click(hwnd, uid))) = self.map.hit(p).map(|h| h.act.clone()) {
+                let pos = self.on_screen(Some(p)).unwrap_or((0, 0));
+                self.map.tray_popup.close();
+                crate::sys::tray_host::click(hwnd, uid, false, pos);
+            } else {
+                self.map.tray_popup.close();
+            }
             return;
         }
         if std::mem::take(&mut self.map.menu.open) && self.map.over_hud(p) {

@@ -165,6 +165,17 @@ impl Host {
             }
             Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
             Command::Panel { panel: Panel::Sound } => self.sound(Ask::Menu),
+            Command::Panel { panel: Panel::Tray } if !winrust::running() => {
+                if self.map.tray_popup.open {
+                    self.map.tray_popup.close();
+                } else {
+                    let anchor = self.map.tray_button().unwrap_or(orbit_core::V2 { x: self.map.vp.w - 140.0 * self.map.s, y: self.map.vp.h - 42.0 * self.map.s });
+                    let items = crate::sys::tray_host::snapshot(self.on_screen(Some(anchor)));
+                    self.map.menu.open = false;
+                    self.map.tray_popup.open_at(anchor, items);
+                }
+                self.moving = true;
+            }
             Command::Panel { panel } => {
                 if let Err(e) = panels::open(panel, self.on_screen(self.map.tray_button())) {
                     self.say(e);

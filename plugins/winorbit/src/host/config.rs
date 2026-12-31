@@ -63,6 +63,7 @@ impl Host {
         keys::publish(self.hwnd, wanted);
         crate::sys::pad::enable(self.map.cfg.controller);
         taskbar::hide(self.map.cfg.hide_taskbar && !self.shell);
+        crate::sys::tray_host::sync(self.map.cfg.hide_taskbar && !self.shell && !crate::sys::winrust::running());
         // Said later: the caller has its own message, which would replace this one.
         self.save_error = store::save(&self.map.cfg).err();
         self.moving = true;

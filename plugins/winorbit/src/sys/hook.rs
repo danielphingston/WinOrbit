@@ -275,11 +275,6 @@ pub fn win_plus(letter: u8, shift: bool) -> bool {
     send(&keys)
 }
 
-/// Taps Space (e.g. to open the focused Windows system-tray overflow button after Win+B).
-pub fn tap_space() -> bool {
-    send(&[(VK_SPACE, KEYBD_EVENT_FLAGS(0)), (VK_SPACE, KEYEVENTF_KEYUP)])
-}
-
 /// Win+Alt+Space, the PowerToys Command Palette shortcut.
 pub fn send_powertoys_hotkey() -> bool {
     let (down, up) = (KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP);

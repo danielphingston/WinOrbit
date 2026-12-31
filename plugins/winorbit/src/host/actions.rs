@@ -123,6 +123,12 @@ impl Host {
             }
             Action::OpenExternal(path) => self.open_external(&path),
             Action::Wing(side) => self.map.cam.fly(self.map.cam.wing(side == orbit_core::Side::Left)),
+            Action::Tray(crate::ui::tray_popup::TrayAct::Click(hwnd, uid)) => {
+                let pos = self.on_screen(Some(self.mouse)).unwrap_or((0, 0));
+                self.map.tray_popup.close();
+                crate::sys::tray_host::click(hwnd, uid, true, pos);
+            }
+            Action::Tray(crate::ui::tray_popup::TrayAct::Panel) => {}
         }
     }
 

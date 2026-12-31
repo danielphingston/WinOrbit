@@ -57,10 +57,8 @@ impl Host {
                 TURNS.fetch_add(1, Relaxed);
             }
         }
-        unsafe {
-            let _ = ShowWindow(self.hud, SW_HIDE);
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
-        }
+        crate::sys::tray_host::stop();
+        unsafe { let _ = ShowWindow(self.hud, SW_HIDE); let _ = ShowWindow(self.hwnd, SW_HIDE); }
     }
 
     fn idle_ms(&self) -> u32 {
@@ -290,6 +288,7 @@ impl Host {
     pub(super) fn rebuild_gpu(&mut self) -> windows::core::Result<()> {
         let (w, h) = self.main.size;
         self.map.assets.reset_gpu();
+        self.map.tray_popup.reset_gpu();
         self.g = Gfx::new()?;
         self.main = self.g.surface(self.hwnd, w, h)?;
         self.over = self.g.surface(self.hud, w, h)?;

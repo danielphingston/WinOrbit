@@ -66,6 +66,8 @@ pub enum Action {
     OpenExternal(Arc<str>),
     /// Fly to the off-screen Left or Right widget wing outside Home.
     Wing(orbit_core::Side),
+    /// Native system-tray icon popup action.
+    Tray(super::tray_popup::TrayAct),
 }
 
 impl Map {
@@ -159,6 +161,9 @@ impl Map {
         }
         if self.menu.visible() {
             self.draw_menu(g);
+        }
+        if self.tray_popup.visible() {
+            self.draw_tray_popup(g);
         }
         self.draw_card_drag_hud(g);
         if let Some((at, prog)) = self.touch_ring {
