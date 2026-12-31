@@ -158,8 +158,8 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Windows key opens home: off", WinKey { on: false }, false);
     add("Scrolling into something opens it: on", ScrollOpens { on: true }, false);
     add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
-    add("View photos and PDFs in home: on", InlinePhotoViewer { on: true }, false);
-    add("View photos and PDFs in home: off", InlinePhotoViewer { on: false }, false);
+    add("View photos, videos and PDFs in home: on", InlinePhotoViewer { on: true }, false);
+    add("View photos, videos and PDFs in home: off", InlinePhotoViewer { on: false }, false);
     add("Add sticky note on left", AddWidget { kind: "note".into(), side: Side::Left, title: "Sticky Note".into() }, false);
     add("Add sticky note on right", AddWidget { kind: "note".into(), side: Side::Right, title: "Sticky Note".into() }, false);
     add("Add to-do list on left", AddWidget { kind: "todo".into(), side: Side::Left, title: "To-Do".into() }, false);

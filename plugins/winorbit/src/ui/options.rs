@@ -66,7 +66,7 @@ impl Map {
             run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
             Entry::Sub("Bottom edge opens home".into(), bottom),
             run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
-            run("View photos and PDFs in home", c.inline_photo_viewer, Command::InlinePhotoViewer { on: !c.inline_photo_viewer }),
+            run("View photos, videos and PDFs in home", c.inline_photo_viewer, Command::InlinePhotoViewer { on: !c.inline_photo_viewer }),
             run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
             run("Game controller", c.controller, Command::Controller { on: !c.controller }),
             Entry::Line,

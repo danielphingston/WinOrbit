@@ -102,9 +102,10 @@ impl Map {
                 }
                 let fade = self.photo.under.as_ref().map_or(1.0, |u| smooth(0.0, CROSS, self.now - u.1));
                 let r = place(shift(r).scaled(away));
-                if !self.poster_at(g, &m, r, alpha * fade) {
+                if !self.poster_at(g, &m, r, alpha * fade) && !self.is_video() {
                     self.stand_in(g, &m, &shift(area), k * (1.0 - gk));
                 }
+                self.draw_film(g, &m.path, &r, alpha);
             }
         }
         if self.photo.open && gk < 0.5 {
@@ -159,6 +160,12 @@ impl Map {
     fn aspect(&mut self, m: &Media) -> Option<f64> {
         if let Some((w, h)) = self.photo.facts.get(&m.path).and_then(|f| f.size) {
             return Some(w as f64 / h.max(1) as f64);
+        }
+        if let Some((w, h)) = self.photo.film.as_ref().filter(|_| self.photo.current().is_some_and(|c| c.path == m.path)).and_then(|f| f.size()) {
+            return Some(w as f64 / h as f64);
+        }
+        if m.kind == Kind::Video && self.assets.missing(&picture(m)) {
+            return Some(16.0 / 9.0);
         }
         let thumb = ImgSrc::Thumb(m.path.clone());
         let src = if self.assets.missing(&thumb) { picture(m) } else { thumb };

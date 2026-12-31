@@ -15,7 +15,7 @@ use crate::ui::world::Thing;
 impl Host {
     /// Opens a file here rather than in its own program, if it is of a kind that can be read here and that is wanted.
     pub(super) fn view_instead(&mut self, path: &str) -> bool {
-        let here = self.map.cfg.inline_photo_viewer && matches!(album::kind(path), Some(Kind::Photo | Kind::Pdf));
+        let here = self.map.cfg.inline_photo_viewer && matches!(album::kind(path), Some(Kind::Photo | Kind::Pdf | Kind::Video));
         if here {
             self.map.view(path);
             self.moving = true;
@@ -33,7 +33,6 @@ impl Host {
             PhotoAct::Next => _ = v.step(1, width),
             PhotoAct::Close => v.close(),
             PhotoAct::Backdrop => self.map.back_from_photo(),
-            PhotoAct::Body => {}
             PhotoAct::Show(i) => {
                 v.jump(i);
                 if v.grid {
@@ -54,6 +53,11 @@ impl Host {
             }
             PhotoAct::Slideshow => v.play(),
             PhotoAct::Info => v.info = !v.info,
+            PhotoAct::Play => self.map.toggle_film(),
+            PhotoAct::Mute => self.map.mute_film(),
+            PhotoAct::Seek => self.map.hold_film(self.mouse.x, true),
+            PhotoAct::Body if v.current().is_some_and(|m| m.kind == Kind::Video) => self.map.toggle_film(),
+            PhotoAct::Body => {}
             PhotoAct::OpenExternal => {
                 if let Some(p) = v.current().map(|m| m.path.clone()) {
                     v.close();
@@ -90,7 +94,12 @@ impl Host {
                 _ => {}
             }
         }
+        let film = self.map.photo.current().is_some_and(|m| m.kind == Kind::Video);
         match k {
+            VK_SPACE if film => self.map.toggle_film(),
+            VK_LEFT if film && shift => self.map.skip_film(-10.0),
+            VK_RIGHT if film && shift => self.map.skip_film(10.0),
+            VK_M => self.map.mute_film(),
             VK_ESCAPE | VK_BACK => self.map.back_from_photo(),
             VK_LEFT => _ = self.map.photo.step(-1, w),
             VK_RIGHT => _ = self.map.photo.step(1, w),
@@ -168,6 +177,13 @@ impl Host {
             Some(Action::Photo(PhotoAct::Body)) if !self.map.photo.grid => {
                 if finger {
                     self.map.photo.toggle_controls(); // back to what the first tap found
+                }
+                if self.map.photo.current().is_some_and(|m| m.kind == Kind::Video) {
+                    // The first click changed whether it plays.
+                    if !finger {
+                        self.map.toggle_film();
+                    }
+                    self.map.photo.toggle_controls();
                 }
                 self.map.toggle_photo_zoom(p);
             }

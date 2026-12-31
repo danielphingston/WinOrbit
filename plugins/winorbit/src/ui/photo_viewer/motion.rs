@@ -17,6 +17,8 @@ pub(super) enum Hold {
     /// Down and away, or up for the facts.
     Pull,
     Strip,
+    /// The place in a video.
+    Film,
     Grid,
     Rail,
     Text,
@@ -25,6 +27,10 @@ pub(super) enum Hold {
 impl PhotoViewer {
     pub(super) fn on_strip(&self) -> bool {
         self.hold == Some(Hold::Strip)
+    }
+
+    pub(super) fn on_film(&self) -> bool {
+        self.hold == Some(Hold::Film)
     }
 
     pub(super) fn on_rail(&self) -> bool {
@@ -39,6 +45,8 @@ impl Map {
         self.photo.pause();
         let hold = if self.photo.grid {
             if self.rail().is_some_and(|r| r.0.contains(p)) { Hold::Rail } else { Hold::Grid }
+        } else if self.over_film_bar(p) {
+            Hold::Film
         } else if self.over_strip(p) && self.photo.items.len() > 1 {
             Hold::Strip
         } else {
@@ -90,6 +98,10 @@ impl Map {
                 let to = v.strip.x.round().max(0.0) as usize;
                 v.jump(to);
             }
+            Hold::Film => {
+                self.pointer = p; // fingers do not move it otherwise
+                self.hold_film(p.x, false);
+            }
             Hold::Grid => self.photo.scroll.drag(-by.y, dt),
             Hold::Rail => {
                 if let Some((track, h)) = self.rail() {
@@ -115,6 +127,9 @@ impl Map {
     /// The drag ends after it was still for `rest` seconds.
     pub fn drop_photo(&mut self, rest: f64) {
         let Some(hold) = self.photo.hold.take() else { return };
+        if hold == Hold::Film {
+            return self.hold_film(self.pointer.x, true);
+        }
         let (w, h, s) = (self.vp.w, self.vp.h, self.s);
         let speed = if rest > 0.08 { V2::default() } else { self.photo.pace };
         let v = &mut self.photo;

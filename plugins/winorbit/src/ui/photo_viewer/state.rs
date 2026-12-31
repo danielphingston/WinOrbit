@@ -1,6 +1,7 @@
 //! What happens in the viewer by itself: motion, loading, and the slideshow.
 use orbit_core::{Spring, R, V2};
 
+use super::film::ROOM;
 use super::{PhotoViewer, AWAKE, SLIDE};
 use crate::data::album::{self, Kind, Media};
 use crate::data::loader::{ImgSrc, Msg};
@@ -12,6 +13,11 @@ use crate::ui::world::Thing;
 pub(super) const CROSS: f64 = 1.1;
 
 impl PhotoViewer {
+    /// Whoever takes over from the slideshow wants to stay.
+    pub fn pause(&mut self) {
+        (self.next_slide, self.under) = (None, None);
+    }
+
     /// Advances everything. Returns true while something moves.
     pub(super) fn tick(&mut self, dt: f64, now: f64, still: bool) -> bool {
         self.now = now;
@@ -83,6 +89,8 @@ impl Map {
         if let Some(dir) = self.photo.open_path(path, from, self.now) {
             self.assets.loader.task(move || Msg::Album(album::read(dir)));
         }
+        // Who opens a video wants to see it. On the way through a folder they wait to be asked.
+        self.toggle_film();
     }
 
     /// Opens a folder as a grid of what is in it.
@@ -102,7 +110,7 @@ impl Map {
 
     pub(in crate::ui) fn tick_photo(&mut self, dt: f64) -> bool {
         let was = self.photo.open;
-        let moving = self.photo.tick(dt, self.now, self.still);
+        let moving = self.photo.tick(dt, self.now, self.still) | self.tick_film();
         if was {
             self.ask_about_current();
             if let (false, Some(m)) = (self.photo.grid, self.photo.current()) {
@@ -141,7 +149,7 @@ impl Map {
     /// Where a picture can be. It gets the whole screen once the controls are sent away.
     pub(super) fn photo_area(&self) -> R {
         let (s, b) = (self.s, self.photo.bare_k.x.clamp(0.0, 1.0));
-        let (top, bottom) = (66.0 * s * (1.0 - b), 104.0 * s * (1.0 - b));
+        let (top, bottom) = (66.0 * s * (1.0 - b), (104.0 + if self.is_video() { ROOM } else { 0.0 }) * s * (1.0 - b));
         let side = 340.0 * s * self.photo.info_k.x.clamp(0.0, 1.0) * (self.vp.w > 900.0 * s) as u8 as f64;
         R::new(0.0, top, self.vp.w - side, self.vp.h - top - bottom)
     }

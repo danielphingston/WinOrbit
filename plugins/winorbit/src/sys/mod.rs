@@ -24,6 +24,7 @@ pub mod tiling;
 pub mod touch;
 pub mod tray;
 pub mod tray_host;
+pub mod video;
 pub mod windows;
 pub mod winrust;
 

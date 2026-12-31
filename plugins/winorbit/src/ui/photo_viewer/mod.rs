@@ -2,6 +2,7 @@
 //!
 //! It never changes a file. What the user says about one, a star or a quarter turn, is kept in [`Marks`].
 mod chrome;
+mod film;
 mod library;
 mod motion;
 mod stage;
@@ -14,6 +15,7 @@ use orbit_core::gallery::{groups, Group};
 use orbit_core::{Marks, Spring, Stage, R, V2};
 
 use crate::data::album::{self, Album, Facts, Filter, Kind, Media};
+use film::Film;
 use library::Scroll;
 use motion::Hold;
 
@@ -39,6 +41,11 @@ pub enum PhotoAct {
     Turn,
     Slideshow,
     Info,
+    /// Plays the video or lets it rest.
+    Play,
+    Mute,
+    /// To the place in the video under the pointer.
+    Seek,
 }
 
 #[derive(Default)]
@@ -92,6 +99,8 @@ pub struct PhotoViewer {
     pub via_grid: bool,
     /// The button in the middle, for files that can only be opened elsewhere.
     open_button: Option<R>,
+    film: Option<Film>,
+    pub muted: bool,
     hold: Option<Hold>,
     /// How fast the finger moves, in pixels per second.
     pace: V2,
@@ -121,7 +130,7 @@ impl PhotoViewer {
     }
 
     pub fn close(&mut self) {
-        (self.open, self.hold, self.next_slide, self.under) = (false, None, None, None);
+        (self.open, self.hold, self.next_slide, self.under, self.film) = (false, None, None, None, None);
     }
 
     pub fn visible(&self) -> bool {
@@ -221,11 +230,6 @@ impl PhotoViewer {
             self.look();
             self.pause();
         }
-    }
-
-    /// Whoever takes over from the slideshow wants to stay.
-    pub fn pause(&mut self) {
-        (self.next_slide, self.under) = (None, None);
     }
 
     /// Starts or ends the slideshow.

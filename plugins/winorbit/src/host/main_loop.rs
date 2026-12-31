@@ -289,6 +289,7 @@ impl Host {
         let (w, h) = self.main.size;
         self.map.assets.reset_gpu();
         self.map.tray_popup.reset_gpu();
+        self.map.photo.reset_gpu();
         self.g = Gfx::new()?;
         self.main = self.g.surface(self.hwnd, w, h)?;
         self.over = self.g.surface(self.hud, w, h)?;

@@ -242,6 +242,8 @@ impl Host {
             Gesture::Waiting if !had_pinch => self.touch_tap(pos),
             _ => {}
         }
+        // Nothing stays pointed at.
+        self.map.pointer = V2 { x: -1e5, y: -1e5 };
     }
 
     fn touch_tap(&mut self, pos: V2) {

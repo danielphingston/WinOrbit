@@ -43,6 +43,9 @@ impl Map {
             self.draw_sides(g, c);
             self.draw_strip(g, c);
             self.draw_page_number(g, c);
+            if self.is_video() {
+                self.draw_film_bar(g, c);
+            }
         }
         let info = self.photo.info_k.x.clamp(0.0, 1.0) * k;
         if info > 0.01 {
@@ -77,7 +80,7 @@ impl Map {
         x
     }
 
-    fn photo_hit(&mut self, rect: R, act: PhotoAct, alpha: f64) {
+    pub(super) fn photo_hit(&mut self, rect: R, act: PhotoAct, alpha: f64) {
         if self.photo.open && alpha > 0.4 {
             self.hud_hits.push(Hit { rect, act: Action::Photo(act), thing: None });
         }
