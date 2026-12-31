@@ -126,7 +126,7 @@ impl Host {
         } else if self.map.grab_bar(pos) {
             (self.touch.mode, self.dirty) = (Gesture::Bar, true);
         } else {
-            (self.touch.on_hud, self.touch.mode) = (self.map.over_hud(pos), Gesture::Waiting);
+            (self.touch.on_hud, self.touch.mode) = (self.map.over_hud(pos) && !self.map.photo.open, Gesture::Waiting);
             if self.map.menu.open {
                 self.moving |= self.map.point_menu(pos);
             }
@@ -143,7 +143,7 @@ impl Host {
             let (dx, dy) = (mid.x - self.touch.pinch_mid.x, mid.y - self.touch.pinch_mid.y);
             if let Some(dlz) = pinch_dlz(self.touch.pinch_dist, dist) {
                 if self.map.photo.open {
-                    self.map.photo.pinch(dlz.exp(), dx, dy);
+                    self.map.pinch_photo(dlz.exp(), mid, V2 { x: dx, y: dy });
                 } else {
                     self.map.limit_zoom(mid);
                     self.map.cam.pinch(dlz, dx, dy, mid);
@@ -160,9 +160,10 @@ impl Host {
         match self.touch.mode {
             Gesture::Slider => { self.slide(pos); }
             Gesture::Bar => { self.map.drag_bar(pos); self.dirty = true; }
-            Gesture::Waiting if self.map.photo.open && pos.dist(start) > 10.0 * s => {
+            Gesture::Waiting if self.map.photo.open && !self.map.menu.open && pos.dist(start) > 10.0 * s => {
                 (self.map.touch_ring, self.map.photo_dragging, self.touch.mode, self.moving) = (None, true, Gesture::Pan, true);
-                self.map.photo.drag(pos.x - last.x, pos.y - last.y);
+                self.map.grab_photo(start);
+                self.map.drag_photo(pos, V2 { x: pos.x - last.x, y: pos.y - last.y }, 0.008);
             }
             Gesture::Waiting if !self.touch.on_hud && !self.map.menu.open && pos.dist(start) > 10.0 * s => {
                 self.map.touch_ring = None;
@@ -178,7 +179,7 @@ impl Host {
             Gesture::Card => { self.map.move_card_drag(pos); self.moving = true; }
             Gesture::Text => { self.map.scroll_text(pos, -(pos.y - last.y) / (22.0 * s)); self.moving = true; }
             Gesture::Pan => {
-                if self.map.photo.open { self.map.photo.drag(pos.x - last.x, pos.y - last.y); }
+                if self.map.photo.open { self.map.drag_photo(pos, V2 { x: pos.x - last.x, y: pos.y - last.y }, self.touch.last_move.elapsed().as_secs_f64()); }
                 else { self.map.cam.drag(pos.x - last.x, pos.y - last.y, self.touch.last_move.elapsed().as_secs_f64()); }
                 self.moving = true;
             }
@@ -194,7 +195,14 @@ impl Host {
         if self.touch.contacts.len() == 1 && self.touch.mode == Gesture::Pinch {
             let rem = &mut self.touch.contacts[0];
             (rem.start, rem.last) = (rem.pos, rem.pos);
+            let at = rem.pos;
             (self.touch.mode, self.touch.last_move) = (Gesture::Pan, Instant::now());
+            if self.map.photo.open {
+                self.map.end_pinch_photo();
+                self.map.grab_photo(at);
+                // It may have been closed by that. The rest of the gesture is not meant for the map.
+                (self.map.photo_dragging, self.touch.mode) = (true, if self.map.photo.open { Gesture::Pan } else { Gesture::LongPressed });
+            }
             return;
         }
         if !self.touch.contacts.is_empty() {
@@ -219,7 +227,7 @@ impl Host {
             }
             Gesture::Pan => {
                 if std::mem::take(&mut self.map.photo_dragging) {
-                    self.map.photo.end_drag(self.map.vp.w);
+                    self.map.drop_photo(self.touch.last_move.elapsed().as_secs_f64());
                 } else {
                     self.map.cam.end_drag(self.touch.last_move.elapsed().as_secs_f64());
                 }
@@ -241,16 +249,16 @@ impl Host {
         let dbl = self.touch.last_tap.is_some_and(|(p, t)| t.elapsed().as_millis() < DOUBLE_TAP_MS && p.dist(pos) < 32.0 * self.map.s);
         if dbl && (self.last_click.is_some() || self.map.photo.open) {
             self.touch.last_tap = None;
-            self.double_click();
+            if self.map.photo.open { self.photo_double(pos, true) } else { self.double_click() }
         } else {
             self.touch.last_tap = Some((pos, Instant::now()));
-            self.click_at(pos);
+            if self.map.photo.open { self.photo_tap(pos) } else { self.click_at(pos) }
         }
     }
 
     /// Drives the touch long-press feedback ring and opens the context menu after `LONG_FIRE_MS`.
     pub(super) fn touch_tick(&mut self) {
-        if !self.touch.needs_tick() || self.map.menu.open || self.map.palette.open || self.map.photo.open {
+        if !self.touch.needs_tick() || self.map.menu.open || self.map.palette.open {
             self.dirty |= self.map.touch_ring.take().is_some();
             return;
         }
@@ -258,7 +266,9 @@ impl Host {
         let ms = c.down_at.elapsed().as_millis() as u64;
         if ms >= LONG_FIRE_MS {
             (self.map.touch_ring, self.touch.mode, self.mouse, self.moving) = (None, Gesture::LongPressed, c.pos, true);
-            if self.map.tray_popup.open {
+            if self.map.photo.open {
+                self.photo_menu(c.pos);
+            } else if self.map.tray_popup.open {
                 if let Some(crate::ui::hud::Action::Tray(crate::ui::tray_popup::TrayAct::Click(h, u))) = self.map.hit(c.pos).map(|x| x.act.clone()) {
                     let pos = self.on_screen(Some(c.pos)).unwrap_or((0, 0));
                     self.map.tray_popup.close();

@@ -8,7 +8,7 @@ use crate::sys::gfx::{Gfx, Image, Pixels};
 use crate::ui::assets_budget::{drop_now, over, Copy};
 use crate::ui::reader::{Page, Reader};
 
-const SIZES: [u16; 6] = [48, 96, 256, 512, 1024, 2560];
+const SIZES: [u16; 7] = [48, 96, 256, 512, 1024, 2560, 5120];
 const FADE: f64 = 0.18;
 /// Seconds between looks at what can go.
 const SWEEP: f64 = 3.0;

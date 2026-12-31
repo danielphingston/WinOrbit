@@ -9,6 +9,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use super::ai::Plan;
+use super::album::{Album, Facts};
 use super::files::{self, Listing, Recent};
 use super::glow;
 use super::spectrum::Spectrum;
@@ -18,6 +19,7 @@ use super::text::{self, Chunk};
 use crate::host::Paper;
 use crate::sys::audio::{Output, Sound};
 use crate::sys::gfx::Pixels;
+use crate::sys::pdf;
 use crate::sys::shell;
 
 pub const WM_DATA: u32 = WM_APP + 10;
@@ -34,6 +36,8 @@ pub enum ImgSrc {
     Glyph(char),
     /// An image file decoded directly.
     File(Arc<str>),
+    /// A page of a PDF file, from 0.
+    Page(Arc<str>, u32),
     /// What of an image file can glow, see [`glow::glow`].
     Glow(Arc<str>, u8),
 }
@@ -73,6 +77,11 @@ pub enum Msg {
     Picture(Option<String>),
     /// A folder or file was picked to pin into an optional group (`is_dir` = folder).
     PickedPin(Option<String>, Option<String>, bool),
+    /// What a folder holds for the viewer.
+    Album(Album),
+    Facts(Facts),
+    /// The sizes of the pages of a PDF file. None if it cannot be read.
+    Pages(Arc<str>, Vec<(f32, f32)>),
     /// What the computer plays.
     Heard(Box<Spectrum>),
     /// The colours of an image file, or of the album cover.
@@ -202,6 +211,7 @@ fn run(job: Job) -> Msg {
                 ImgSrc::Thumb(n) => shell::shell_image(n, px as i32, false),
                 ImgSrc::Glyph(_) => None,
                 ImgSrc::File(n) => shell::load_image(n, px as u32),
+                ImgSrc::Page(n, page) => pdf::page(n, *page, px as u32),
                 ImgSrc::Glow(n, part) => shell::load_image(n, px as u32).map(|p| glow::glow(&p, *part)),
             };
             Msg::Image(src, px, img)

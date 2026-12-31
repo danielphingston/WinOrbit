@@ -18,7 +18,7 @@ impl Host {
     pub(super) fn key(&mut self, k: VIRTUAL_KEY) {
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         self.dirty = true;
-        if self.map.photo.open {
+        if self.map.photo.open && !self.map.menu.open {
             return self.photo_key(k);
         }
         if ctrl {
@@ -31,22 +31,6 @@ impl Host {
             self.widget_key(k);
         } else {
             self.map_key(k);
-        }
-    }
-
-    fn photo_key(&mut self, k: VIRTUAL_KEY) {
-        self.moving = true;
-        match k {
-            VK_ESCAPE | VK_BACK => self.map.photo.close(),
-            VK_LEFT | VK_PRIOR => { self.map.photo.step(-1, self.map.vp.w); }
-            VK_RIGHT | VK_NEXT => { self.map.photo.step(1, self.map.vp.w); }
-            VK_HOME => self.map.photo.jump(true),
-            VK_END => self.map.photo.jump(false),
-            VK_RETURN => if let Some(p) = self.map.photo.current().cloned() {
-                self.map.photo.close();
-                self.open_external(&p);
-            },
-            _ => {}
         }
     }
 

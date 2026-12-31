@@ -7,6 +7,7 @@ mod contents;
 mod game;
 mod parts;
 mod plain;
+mod text;
 mod tile;
 mod window;
 
@@ -15,6 +16,7 @@ use std::collections::HashMap;
 use orbit_core::{Camera, Col, Theme, R};
 
 pub use contents::entry_spec;
+pub use text::draw_text;
 use super::a;
 use super::assets::Assets;
 use super::hud::Action;

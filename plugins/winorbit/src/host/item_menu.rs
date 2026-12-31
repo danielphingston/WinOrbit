@@ -2,7 +2,7 @@
 use orbit_core::{Command, Side, V2};
 
 use super::Host;
-use crate::data::files;
+use crate::data::{album, files};
 use crate::sys::menu::{item, Entry};
 use crate::ui::hud::Action;
 use crate::ui::{palette, pin_menu};
@@ -50,6 +50,7 @@ impl Host {
             m[0] = item("Open", Action::Open(t.clone()));
         }
         if let Thing::Folder(p) = t {
+            m.push(item("Browse photos and files", Action::ViewFolder(p.clone())));
             m.push(item("Open terminal here", Action::Terminal(p.clone())));
         }
         m.push(Entry::Line);
@@ -63,7 +64,7 @@ impl Host {
             }
         }
         if let Thing::File(p) = t {
-            if files::is_viewable_photo(p) {
+            if album::kind(p).is_some() {
                 m[0] = item("View in home", Action::ViewPhoto(p.clone()));
                 m.insert(1, item("Open in default app", Action::OpenExternal(p.clone())));
             }

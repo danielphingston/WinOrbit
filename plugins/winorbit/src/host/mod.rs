@@ -18,6 +18,7 @@ mod sound;
 mod split;
 mod switching;
 mod touch;
+mod viewer;
 mod visual;
 mod wheel;
 mod window;

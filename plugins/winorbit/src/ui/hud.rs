@@ -64,6 +64,8 @@ pub enum Action {
     Photo(super::photo_viewer::PhotoAct),
     /// Open this photo in the in-home photo viewer regardless of the default toggle.
     ViewPhoto(Arc<str>),
+    /// Shows what is in a folder as a grid.
+    ViewFolder(Arc<str>),
     /// Open this file directly in Windows' default external app.
     OpenExternal(Arc<str>),
     /// Fly to the off-screen Left or Right widget wing outside Home.
@@ -148,6 +150,12 @@ impl Map {
             }
         }
 
+        // Above the map and its buttons, below menus and messages.
+        if self.photo.visible() {
+            self.draw_photo_viewer(g);
+        } else {
+            self.draw_wing_tabs(g);
+        }
         if let Some((text, fade)) = self.toast_now() {
             let w = g.text_width(&text, Font::Body, px).min(vp.w * 0.5) + 30.0 * s;
             let r = R::new((vp.w - w) / 2.0, y - strip_h - 10.0 * s * fade, w, strip_h);
@@ -171,11 +179,6 @@ impl Map {
         if let Some((at, prog)) = self.touch_ring {
             let r = (18.0 + 14.0 * prog) * s;
             g.arc(at, r, 0.0, std::f64::consts::TAU * prog, 3.0 * s, a(t.accent, 0.9));
-        }
-        if self.photo.visible() {
-            self.draw_photo_viewer(g);
-        } else {
-            self.draw_wing_tabs(g);
         }
         if let Some(f) = self.stats {
             let text = format!("cpu {:.2} ms avg  {:.2} max  {:.0} fps", f.0, f.1, f.2);

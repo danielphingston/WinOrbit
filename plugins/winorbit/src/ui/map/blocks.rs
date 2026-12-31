@@ -85,8 +85,7 @@ impl Map {
                 | Action::OpenExternal(_)
                 | Action::Wing(_)
                 | Action::Tray(crate::ui::tray_popup::TrayAct::Click(..))
-                | Action::Photo(PhotoAct::Prev | PhotoAct::Next | PhotoAct::Close | PhotoAct::OpenExternal)
-        ) || (h.thing.is_none() && matches!(h.act, Action::Open(_) | Action::Run(_) | Action::Fly(_)))
+        ) || matches!(&h.act, Action::Photo(act) if !matches!(act, PhotoAct::Body | PhotoAct::Backdrop)) || (h.thing.is_none() && matches!(h.act, Action::Open(_) | Action::Run(_) | Action::Fly(_)))
     }
 
     /// What dragging at this point would do, for the mouse pointer.

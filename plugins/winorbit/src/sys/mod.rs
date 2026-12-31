@@ -11,6 +11,7 @@ pub mod menu;
 pub mod pad;
 pub mod priority;
 pub mod panels;
+pub mod pdf;
 pub mod player;
 pub mod settings;
 pub mod shell;

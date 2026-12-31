@@ -192,6 +192,12 @@ impl Reader {
         true
     }
 
+    /// Scrolls by pixels, against the direction of the finger.
+    pub fn drag(&mut self, path: &Arc<str>, dy: f64) {
+        let rows = self.pages.get(path).filter(|p| p.area.h > 0.0).map_or(0.0, |p| -dy * p.fit / p.area.h);
+        self.scroll(path, rows);
+    }
+
     pub fn scroll_pages(&mut self, path: &Arc<str>, pages: f64) {
         let fit = self.pages.get(path).map_or(0.0, |p| p.fit);
         self.scroll(path, pages * (fit - 2.0).max(1.0));

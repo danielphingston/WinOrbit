@@ -44,6 +44,19 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 
 **Upright:** a computer with a touch screen that is held upright gets a layout of its own. Blocks that are moved there stay where they are when it is turned back.
 
+**Photos and files:** opening a photo or a PDF shows it in home, together with everything else in its folder: photos, videos, PDF, text and other documents. Right-click a folder > Browse photos and files shows it as a grid by month, with filters and favourites. Options > Behaviour > View photos and PDFs in home turns this off. Nothing here changes a file: favourites and quarter turns are kept in `photos.toml` beside the settings.
+
+| In the viewer | Does |
+|---|---|
+| Wheel, pinch, double-click | Zoom where the pointer is; further out leads back |
+| Wheel over the film strip, swipe, ← → | Other files |
+| Pull down, Esc | Close |
+| Tap | Hide or show the controls |
+| G, F, I | Grid, favourite, about the file |
+| R, Shift+R | Turn by a quarter |
+| Space | Slideshow |
+| Enter | Open in its own program |
+
 **Bottom edge:** without a taskbar, holding the pointer at the bottom centre of the screen for 0.4 seconds opens home. Options > Behaviour > Bottom edge opens home sets another time, turns it off, or turns it on with a taskbar as well. `bottom 300` in the search sets any time in milliseconds.
 
 **Game controller** (Xbox and compatible, Options > Behaviour > Game controller):
