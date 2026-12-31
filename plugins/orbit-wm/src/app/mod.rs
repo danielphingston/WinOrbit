@@ -58,6 +58,8 @@ pub struct App {
     kept: restore::Kept,
     /// The windows of other workspaces that we have hidden.
     hidden: HashSet<Win>,
+    /// Subset of `hidden` temporarily uncloaked at `HWND_BOTTOM` while a screen-sharing app is in front.
+    exposed: HashSet<Win>,
     /// Where each window was last sent. It is sent again only when that changes, so that one that refuses is not fought.
     sent: HashMap<Win, Rect>,
     /// All that are open, also those that are minimised.
@@ -207,6 +209,7 @@ pub fn run() -> Result<(), String> {
         mode: MAIN_MODE.into(),
         kept: HashMap::new(),
         hidden: HashSet::new(),
+        exposed: HashSet::new(),
         sent: HashMap::new(),
         met: HashSet::new(),
         noted: std::fs::read_to_string(crate::folder().join(LAST)).unwrap_or_default(),

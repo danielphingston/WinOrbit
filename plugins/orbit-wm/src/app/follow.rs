@@ -212,6 +212,7 @@ impl App {
         }
         // one that went to the tray while it was hidden must be seen when it comes back
         let hidden = self.hidden.remove(&w);
+        self.exposed.remove(&w);
         if windows::exists(w) {
             if hidden {
                 self.cloak.show_now(vec![w]);
@@ -251,6 +252,9 @@ impl App {
         }
         if again {
             return self.apply(self.model.knows(focus::front()) || focus::nobody());
+        }
+        if !plan.hide.is_empty() && self.sharing_in_front() != !self.exposed.is_empty() {
+            self.hide(&plan);
         }
         self.drifted_with(&plan);
         if self.strips.any() {

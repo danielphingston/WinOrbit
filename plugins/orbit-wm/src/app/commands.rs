@@ -118,6 +118,7 @@ impl App {
         self.undress();
         restore::give_back(&self.kept, &mut self.cloak);
         self.hidden.clear();
+        self.exposed.clear();
         self.sent.clear();
         self.seen.clear();
         self.odd.clear();

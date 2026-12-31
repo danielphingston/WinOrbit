@@ -31,6 +31,7 @@ impl App {
                     continue; // `tick` tries again
                 }
                 self.hidden.remove(&p.win);
+                self.exposed.remove(&p.win);
                 self.uncloak_tries.remove(&p.win);
             }
             if p.whole {
@@ -172,8 +173,22 @@ impl App {
         self.labels = now;
     }
 
-    fn hide(&mut self, plan: &Plan) {
-        let new: Vec<Win> = plan.hide.iter().copied().filter(|w| !self.hidden.contains(w)).collect();
+    pub(super) fn hide(&mut self, plan: &Plan) {
+        if self.sharing_in_front() {
+            // Uncloak other-workspace windows at HWND_BOTTOM so Discord / OBS list them for screen sharing.
+            for &w in &plan.hide {
+                if !self.exposed.contains(&w) {
+                    windows::stack(w, HWND_BOTTOM as Win);
+                    if self.cloak.show(w) {
+                        windows::stack(w, HWND_BOTTOM as Win);
+                        self.exposed.insert(w);
+                    }
+                }
+                self.hidden.insert(w);
+            }
+            return;
+        }
+        let new: Vec<Win> = plan.hide.iter().copied().filter(|w| !self.hidden.contains(w) || self.exposed.contains(w)).collect();
         if new.is_empty() {
             return;
         }
@@ -181,6 +196,7 @@ impl App {
             return crate::log("nothing is hidden, as the guard could not start");
         }
         for w in new {
+            self.exposed.remove(&w);
             self.cloak.hide(w);
             self.hidden.insert(w);
         }

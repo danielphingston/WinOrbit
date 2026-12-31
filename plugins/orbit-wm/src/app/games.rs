@@ -23,6 +23,29 @@ fn owns_screen(quns: Option<i32>, kernel: bool) -> bool {
     kernel || quns == Some(3) // QUNS_RUNNING_D3D_FULL_SCREEN
 }
 
+/// True when `exe` / `title` belongs to an app that enumerates windows for screen sharing or capture.
+/// Discord/WebRTC and OBS skip cloaked windows (`DWMWA_CLOAKED != 0`), so hidden workspace windows
+/// are temporarily uncloaked at `HWND_BOTTOM` while one of these apps is in front.
+pub(super) fn is_capture_app(exe: &str, title: &str) -> bool {
+    let base = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    let stem = base.strip_suffix(".exe").or_else(|| base.strip_suffix(".EXE")).unwrap_or(base).to_ascii_lowercase();
+    const APPS: &[&str] = &[
+        "discord", "discordptb", "discordcanary", "vesktop", "armcord", "vencord",
+        "obs64", "obs32", "obs", "streamlabs desktop", "streamlabs obs",
+        "teams", "ms-teams", "zoom", "slack", "guilded", "medal", "parsec",
+        "webex", "webexhost", "skype", "telegram", "whatsapp", "element", "signal",
+    ];
+    if APPS.contains(&stem.as_str()) {
+        return true;
+    }
+    const BROWSERS: &[&str] = &["zen", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+    if BROWSERS.contains(&stem.as_str()) {
+        let t = title.to_ascii_lowercase();
+        return ["discord", "google meet", "microsoft teams", "zoom", "twitch", "streamyard"].iter().any(|k| t.contains(k));
+    }
+    false
+}
+
 /// True when a Direct3D game owns a display exclusively.
 pub(super) fn exclusive_fullscreen() -> bool {
     let mut q = 0;
@@ -90,11 +113,22 @@ impl App {
     pub(super) fn for_the_game(&self, b: &Bind) -> bool {
         self.in_game && keys::mouse(b.vk) && b.run.contains(&Command::Menu)
     }
+
+    /// True while a screen-sharing / capture app (Discord, OBS, Teams, Discord Web, etc.) is focused.
+    pub(super) fn sharing_in_front(&self) -> bool {
+        let check = |w: Win| {
+            if w == 0 { return false; }
+            let a = crate::sys::windows::about(w);
+            is_capture_app(&a.exe, &a.title)
+        };
+        let front = focus::front();
+        check(front) || check(crate::sys::windows::first_owner(front))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::owns_screen;
+    use super::{is_capture_app, owns_screen};
 
     #[test]
     fn exclusive_fullscreen_detects_d3d_and_kernel_ownership() {
@@ -103,5 +137,16 @@ mod tests {
         assert!(owns_screen(None, true));
         assert!(!owns_screen(Some(2), false));
         assert!(!owns_screen(Some(5), false));
+    }
+
+    #[test]
+    fn detects_discord_capture_apps_and_browser_discord_tabs() {
+        assert!(is_capture_app("Discord.exe", "Discord"));
+        assert!(is_capture_app("DiscordPTB.exe", "General"));
+        assert!(is_capture_app("obs64.exe", "OBS 30.2"));
+        assert!(is_capture_app("zen.exe", "Discord | #gaming - Zen Browser"));
+        assert!(is_capture_app("chrome.exe", "Google Meet - Standup"));
+        assert!(!is_capture_app("zen.exe", "GitHub - WinOrbit"));
+        assert!(!is_capture_app("code.exe", "apply.rs"));
     }
 }
