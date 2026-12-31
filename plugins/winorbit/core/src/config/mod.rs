@@ -1,6 +1,7 @@
 //! The config file: pins, docks and settings.
 
 mod choices;
+mod places;
 mod v1;
 mod visual;
 mod widget;
@@ -8,8 +9,6 @@ mod widget;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-
-use crate::geom::R;
 
 pub use choices::{AltTabStyle, Feel, Motion, View, WheelMode, MAX_TUNE, MIN_TUNE};
 pub use visual::{Colours, Effect, Frames, Strength, Visual};
@@ -211,22 +210,6 @@ impl Config {
         set(&mut self.games_hidden, title, !on);
     }
 
-    /// Where the user put a block in the current layout.
-    pub fn place_of(&self, id: &str) -> Option<R> {
-        let [x, y, w, h] = *self.placed.get(self.view.label())?.get(id)?;
-        ([x, y, w, h].iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0).then(|| R::new(x, y, w, h))
-    }
-
-    /// Forgets where the user put a block. False if it was never moved.
-    pub fn unplace(&mut self, id: &str) -> bool {
-        self.placed.get_mut(self.view.label()).is_some_and(|m| m.remove(id).is_some())
-    }
-
-    pub fn place(&mut self, id: &str, r: R) {
-        let at = [r.x, r.y, r.w, r.h].map(|v| (v * 10.0).round() / 10.0);
-        self.placed.entry(self.view.label().into()).or_default().insert(id.into(), at);
-    }
-
     pub fn with_default_pins(home: &str) -> Self {
         let folder = |n: &str| Pin {
             title: n.into(),
@@ -295,6 +278,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::R;
 
     #[test]
     fn blocks_and_games_can_be_put_away_and_brought_back() {
@@ -362,11 +346,15 @@ args = ["-d", "."]
     #[test]
     fn blocks_keep_their_place_per_layout() {
         let mut c = Config::default();
-        c.place("dock:left:zen.exe --new", R::new(1.0, -2.0, 300.04, 200.0));
+        c.place("dock:left:zen.exe --new", R::new(1.0, -2.0, 300.04, 200.0), false);
         let mut c: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
-        assert_eq!(c.place_of("dock:left:zen.exe --new"), Some(R::new(1.0, -2.0, 300.0, 200.0)));
+        assert_eq!(c.place_of("dock:left:zen.exe --new", false), Some(R::new(1.0, -2.0, 300.0, 200.0)));
+        // Upright it has not been moved, and moving it there leaves the other place alone.
+        assert_eq!(c.place_of("dock:left:zen.exe --new", true), None);
+        c.place("dock:left:zen.exe --new", R::new(5.0, 5.0, 90.0, 90.0), true);
+        assert!(c.unplace("dock:left:zen.exe --new", true) && c.place_of("dock:left:zen.exe --new", false).is_some());
         c.view = View::Matrix;
-        assert_eq!(c.place_of("dock:left:zen.exe --new"), None);
+        assert_eq!(c.place_of("dock:left:zen.exe --new", false), None);
     }
 
     #[test]

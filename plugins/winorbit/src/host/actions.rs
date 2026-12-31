@@ -41,6 +41,7 @@ impl Host {
                 }
                 self.last_poll = Instant::now() - std::time::Duration::from_millis(350);
             }
+            Action::Split(h, side) => self.split(h, side),
             Action::Terminal(dir) => {
                 self.map.assets.loader.task(move || Msg::Done(shell::terminal(&dir).map(|_| "Opening terminal".into())))
             }
@@ -63,7 +64,7 @@ impl Host {
             }
             Action::ResetBlock(id) => {
                 let mut cfg = self.map.cfg.clone();
-                if cfg.unplace(&id) {
+                if cfg.unplace(&id, self.map.world.upright) {
                     self.edit(cfg);
                 }
             }

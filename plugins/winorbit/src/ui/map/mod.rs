@@ -28,6 +28,7 @@ use crate::data::loader::{ImgSrc, Job, Loader};
 use crate::data::telemetry::Telemetry;
 use crate::sys::audio::Sound;
 use crate::sys::settings::animations_on;
+use crate::sys::touch::has_screen;
 
 pub struct Map {
     pub cfg: Config,
@@ -173,7 +174,8 @@ impl Map {
         self.vp = R::new(0.0, 0.0, w as f64, h as f64);
         self.s = s;
         self.cam.vp = V2 { x: self.vp.w, y: self.vp.h };
-        self.world.set_aspect(self.vp.w / self.vp.h);
+        // A monitor on a desk can stand upright too, and keeps the layout it always had.
+        self.world.set_shape(self.vp.w / self.vp.h, h > w && has_screen());
         self.resync();
     }
 

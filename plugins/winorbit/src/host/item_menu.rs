@@ -77,6 +77,8 @@ impl Host {
         }
         if let Some(h) = self.window_of(t) {
             m.push(Entry::Line);
+            let halves = [("Left half", Side::Left), ("Right half", Side::Right)];
+            m.push(Entry::Sub("Split screen".into(), halves.map(|(l, side)| item(l, Action::Split(h, side))).into()));
             m.push(item("Close window", Action::Close(h)));
         }
         m

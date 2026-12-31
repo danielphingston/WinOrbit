@@ -15,6 +15,7 @@ mod pictures;
 mod pointer;
 mod shell_keys;
 mod sound;
+mod split;
 mod switching;
 mod touch;
 mod visual;

@@ -28,6 +28,8 @@ pub struct World {
     away: Vec<Spec>,
     pub bounds: R,
     aspect: f64,
+    /// A tablet that is held upright. It has a layout of its own.
+    pub upright: bool,
     pub home: String,
     /// A block being moved or resized by the user, and where it is now.
     pub held: Option<(Arc<str>, R)>,
@@ -59,11 +61,11 @@ pub fn in_place(thing: &Thing, win: &Win) -> bool {
 
 impl World {
     pub fn new(aspect: f64) -> Self {
-        Self { hub: SpringRect::default(), hub_goal: R::default(), clusters: vec![], optional: vec![], away: vec![], bounds: R::default(), aspect, home: crate::sys::shell::home(), held: None, pace: 13.0 }
+        Self { hub: SpringRect::default(), hub_goal: R::default(), clusters: vec![], optional: vec![], away: vec![], bounds: R::default(), aspect, upright: false, home: crate::sys::shell::home(), held: None, pace: 13.0 }
     }
 
-    pub fn set_aspect(&mut self, aspect: f64) {
-        self.aspect = aspect;
+    pub fn set_shape(&mut self, aspect: f64, upright: bool) {
+        (self.aspect, self.upright) = (aspect, upright);
     }
 
     /// Moves a block without laying it out again. `glide` lets it spring there.

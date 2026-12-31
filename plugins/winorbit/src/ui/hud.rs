@@ -19,6 +19,8 @@ pub enum Action {
     /// Open or launch with the shell.
     Open(Thing),
     Close(isize),
+    /// Puts a window on this half of the screen.
+    Split(isize, orbit_core::Side),
     Terminal(Arc<str>),
     Fly(R),
     Home,

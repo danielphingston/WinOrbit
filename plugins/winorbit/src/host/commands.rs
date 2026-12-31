@@ -275,7 +275,7 @@ impl Host {
 
     fn reset_blocks(&mut self) {
         let mut cfg = self.map.cfg.clone();
-        if cfg.placed.remove(cfg.view.label()).is_none() {
+        if cfg.placed.remove(&cfg.layout(self.map.world.upright)).is_none() {
             return self.say("Nothing has been moved in this layout");
         }
         self.edit(cfg);

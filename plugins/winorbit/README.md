@@ -40,6 +40,10 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 
 Installed, it opens by itself as soon as you sign in. A scheduled task starts it, because Windows holds back what is in its own startup list. It starts with high priority, ahead of the other programs, and goes back to normal after a minute. Under Options > Behaviour, Open at sign-in makes it wait hidden instead and Start with Windows turns the start off.
 
+**Split screen:** right-click a window > Split screen puts it on one half of the screen, and the window that was in front before the map on the other.
+
+**Upright:** a computer with a touch screen that is held upright gets a layout of its own. Blocks that are moved there stay where they are when it is turned back.
+
 **Bottom edge:** without a taskbar, holding the pointer at the bottom centre of the screen for 0.4 seconds opens home. Options > Behaviour > Bottom edge opens home sets another time, turns it off, or turns it on with a taskbar as well. `bottom 300` in the search sets any time in milliseconds.
 
 **Game controller** (Xbox and compatible, Options > Behaviour > Game controller):

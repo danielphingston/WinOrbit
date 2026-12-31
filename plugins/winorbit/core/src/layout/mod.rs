@@ -1,11 +1,13 @@
 //! Where the hub and the clusters go.
 mod drag;
 mod shelves;
+mod upright;
 
 use crate::config::{Side, View};
 use crate::geom::*;
 pub use drag::{place, Grip, Placed};
 pub use shelves::{shelf_body, shelf_title, shelves, Cards, COVER};
+pub use upright::arrange_upright;
 
 pub const WORLD_H: f64 = 900.0;
 /// Height of a cluster's title strip in world units.

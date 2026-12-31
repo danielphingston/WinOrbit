@@ -167,7 +167,7 @@ impl Map {
         let r = self.block_rect(id)?;
         let (r, _) = place(R::centered(r.center(), r.w * k, r.h * k), Grip::Move, &[], self.world.bounds, None);
         let mut cfg = self.cfg.clone();
-        cfg.place(id, r);
+        cfg.place(id, r, self.world.upright);
         Some(cfg)
     }
 
@@ -180,7 +180,7 @@ impl Map {
             return None;
         }
         let mut cfg = self.cfg.clone();
-        cfg.place(&id, r);
+        cfg.place(&id, r, self.world.upright);
         Some(cfg)
     }
 }

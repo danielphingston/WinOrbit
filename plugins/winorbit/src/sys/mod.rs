@@ -20,6 +20,7 @@ pub mod stack;
 pub mod swap;
 pub mod taskbar;
 pub mod tiling;
+pub mod touch;
 pub mod tray;
 pub mod tray_host;
 pub mod windows;
