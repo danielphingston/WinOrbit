@@ -33,7 +33,7 @@ For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
 
 ## Build and install
 
-Download `WinOrbit-setup.exe` from [Releases](../../releases), run it as administrator and press **Install**. Only **WinOrbit** is picked on a new system; click the others to add them. It is not signed, so Windows may warn. `SHA256SUMS.txt` next to it has its checksum. The releases on WinRust's own page do not contain WinOrbit.
+Download `WinOrbit-setup.exe` from [Releases](../../releases), run it as administrator and press **Install**. Only **WinOrbit** is picked on a new system; click the others to add them. `SHA256SUMS.txt` next to it has its checksum. See our [Code signing policy](CODE_SIGNING.md) for signing status and verification details (releases are not yet signed, so Windows SmartScreen may warn; once approved, free code signing will be provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)). The releases on WinRust's own page do not contain WinOrbit.
 
 To build it yourself you need [Rust](https://rustup.rs) with the MSVC build tools. In this folder:
 

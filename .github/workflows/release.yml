@@ -1,10 +1,23 @@
-# Builds, tests and publishes WinOrbit when a tag like winorbit-v0.3.0 is pushed (scripts\release.ps1 does that).
-# Started by hand it does the same without publishing: the installer is kept as an artifact.
+# Builds, tests, optionally signs via SignPath, and publishes WinOrbit when a tag like winorbit-v0.3.0 is pushed
+# (scripts\release.ps1 does that). Started by hand it does the same without publishing: the installer is kept as an artifact.
+#
+# SignPath integration activates automatically once repository variable `SIGNPATH_ORGANIZATION_ID` and secret
+# `SIGNPATH_API_TOKEN` are configured. Optional repository variables:
+#   SIGNPATH_PROJECT_SLUG              (default: winorbit)
+#   SIGNPATH_SIGNING_POLICY_SLUG       (default: release-signing)
+#   SIGNPATH_TEST_SIGNING_POLICY_SLUG  (default: test-signing)
+#   SIGNPATH_PAYLOAD_CONFIG_SLUG       (optional; omits parameter to use SignPath project default)
+#   SIGNPATH_INSTALLER_CONFIG_SLUG     (optional; omits parameter to use SignPath project default)
 name: release
 on:
   push:
     tags: ['winorbit-v*']
   workflow_dispatch:
+    inputs:
+      sign:
+        description: 'Submit artifacts to SignPath (uses test-signing policy on manual runs)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,8 +25,27 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      signed: ${{ steps.sign-mode.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
+      - name: Determine signing mode
+        id: sign-mode
+        run: |
+          $hasOrg = -not [string]::IsNullOrWhiteSpace("${{ vars.SIGNPATH_ORGANIZATION_ID }}")
+          $wantSign = ("${{ github.ref_type }}" -eq "tag") -or ("${{ inputs.sign }}" -eq "true")
+          $enabled = $hasOrg -and $wantSign
+          $policy = if ("${{ github.ref_type }}" -eq "tag") {
+            if ("${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}") { "${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}" } else { "release-signing" }
+          } else {
+            if ("${{ vars.SIGNPATH_TEST_SIGNING_POLICY_SLUG }}") { "${{ vars.SIGNPATH_TEST_SIGNING_POLICY_SLUG }}" } else { "test-signing" }
+          }
+          $project = if ("${{ vars.SIGNPATH_PROJECT_SLUG }}") { "${{ vars.SIGNPATH_PROJECT_SLUG }}" } else { "winorbit" }
+          "enabled=$($enabled.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "policy=$policy" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "project=$project" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "SignPath enabled=$enabled project=$project policy=$policy"
       - name: The tag must match the version in Cargo.toml
         if: github.ref_type == 'tag'
         run: |
@@ -30,14 +62,116 @@ jobs:
         run: |
           python -X utf8 scripts/check-zh-tw.py; if ($LASTEXITCODE) { exit 1 }
           python -X utf8 scripts/check-adr-lines.py
-      - name: Build all (plugins, payload, installer)
-        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Build plugins into payload\
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-plugins.ps1
       - name: Clippy and tests
         run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
-      - name: Installer and checksum
+
+      # Stage 1 (SignPath): sign every embedded exe in payload\ BEFORE building plugin-launcher.exe,
+      # so installed binaries (winorbit.exe, winorbit-keys.exe, orbit-wm.exe, etc.) are Authenticode-signed too.
+      - name: Upload unsigned payload for SignPath
+        id: upload-payload
+        if: steps.sign-mode.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: payload-unsigned
+          path: payload/*.exe
+          retention-days: 1
+          if-no-files-found: error
+      - name: Sign payload executables with SignPath
+        if: steps.sign-mode.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ steps.sign-mode.outputs.project }}
+          signing-policy-slug: ${{ steps.sign-mode.outputs.policy }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_PAYLOAD_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.upload-payload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed-payload
+      - name: Unpack and verify signed payload executables
+        if: steps.sign-mode.outputs.enabled == 'true'
         run: |
-          New-Item -ItemType Directory out | Out-Null
-          Copy-Item target\release\plugin-launcher.exe out\WinOrbit-setup.exe
+          $zips = Get-ChildItem signed-payload -Filter *.zip -Recurse
+          if ($zips) {
+            foreach ($z in $zips) { Expand-Archive -LiteralPath $z.FullName -DestinationPath signed-payload-unpacked -Force }
+            $src = 'signed-payload-unpacked'
+          } else {
+            $src = 'signed-payload'
+          }
+          $signedExes = Get-ChildItem $src -Filter *.exe -Recurse
+          if (-not $signedExes) { throw "SignPath returned no signed payload executables" }
+          foreach ($f in $signedExes) {
+            Copy-Item -LiteralPath $f.FullName -Destination (Join-Path payload $f.Name) -Force
+          }
+          $strict = "${{ github.ref_type }}" -eq "tag"
+          foreach ($l in Get-Content payload.txt) {
+            if ($l -match '^\s*(#|$)') { continue }
+            $name = ($l -split '=', 2)[0].Trim()
+            $p = Join-Path payload $name
+            $sig = Get-AuthenticodeSignature -LiteralPath $p
+            Write-Host "$name : Status=$($sig.Status) Signer=$($sig.SignerCertificate.Subject)"
+            if ($null -eq $sig.SignerCertificate) { throw "Payload binary is not signed: $name" }
+            if ($strict -and ($sig.Status -ne 'Valid' -or $null -eq $sig.TimeStamperCertificate)) {
+              throw "Payload binary signature invalid or untimestamped: $name (Status=$($sig.Status))"
+            }
+          }
+
+      # Stage 2: build the installer embedding payload\ (signed if SignPath ran), then sign WinOrbit-setup.exe itself.
+      - name: Build installer (embeds payload\)
+        run: |
+          cargo build --release --locked -p plugin-launcher
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target\release\plugin-launcher.exe out\WinOrbit-setup.exe -Force
+      - name: Upload unsigned installer for SignPath
+        id: upload-installer
+        if: steps.sign-mode.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-unsigned
+          path: out/WinOrbit-setup.exe
+          retention-days: 1
+          if-no-files-found: error
+      - name: Sign installer with SignPath
+        if: steps.sign-mode.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ steps.sign-mode.outputs.project }}
+          signing-policy-slug: ${{ steps.sign-mode.outputs.policy }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed-installer
+      - name: Place and verify signed installer
+        if: steps.sign-mode.outputs.enabled == 'true'
+        run: |
+          $zips = Get-ChildItem signed-installer -Filter *.zip -Recurse
+          if ($zips) {
+            foreach ($z in $zips) { Expand-Archive -LiteralPath $z.FullName -DestinationPath signed-installer-unpacked -Force }
+            $src = 'signed-installer-unpacked'
+          } else {
+            $src = 'signed-installer'
+          }
+          $exe = Get-ChildItem $src -Filter WinOrbit-setup.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { $exe = Get-ChildItem $src -Filter *.exe -Recurse | Select-Object -First 1 }
+          if (-not $exe) { throw "SignPath returned no signed installer executable" }
+          Copy-Item -LiteralPath $exe.FullName -Destination out\WinOrbit-setup.exe -Force
+          $sig = Get-AuthenticodeSignature -LiteralPath out\WinOrbit-setup.exe
+          Write-Host "WinOrbit-setup.exe : Status=$($sig.Status) Signer=$($sig.SignerCertificate.Subject)"
+          if ($null -eq $sig.SignerCertificate) { throw "WinOrbit-setup.exe is not signed" }
+          $strict = "${{ github.ref_type }}" -eq "tag"
+          if ($strict -and ($sig.Status -ne 'Valid' -or $null -eq $sig.TimeStamperCertificate)) {
+            throw "WinOrbit-setup.exe signature invalid or untimestamped (Status=$($sig.Status))"
+          }
+
+      - name: Checksum
+        run: |
           $hash = (Get-FileHash out\WinOrbit-setup.exe -Algorithm SHA256).Hash.ToLower()
           [IO.File]::WriteAllText("$PWD\out\SHA256SUMS.txt", "$hash  WinOrbit-setup.exe`n")
       - uses: actions/upload-artifact@v4
@@ -62,6 +196,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          SIGNED: ${{ needs.build.outputs.signed }}
         run: |
-          notes='Run `WinOrbit-setup.exe` as administrator and install **WinOrbit**. It is not signed, so Windows may warn; `SHA256SUMS.txt` has its checksum. Built on [WinRust](https://github.com/HuhDept/WinRust).'
+          if [ "$SIGNED" = "true" ]; then
+            notes='Run `WinOrbit-setup.exe` as administrator and install **WinOrbit**. `SHA256SUMS.txt` has its checksum. Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [Code signing policy](https://github.com/danielphingston/WinOrbit/blob/main/CODE_SIGNING.md)). Built on [WinRust](https://github.com/HuhDept/WinRust).'
+          else
+            notes='Run `WinOrbit-setup.exe` as administrator and install **WinOrbit**. It is not signed, so Windows may warn; `SHA256SUMS.txt` has its checksum. Built on [WinRust](https://github.com/HuhDept/WinRust).'
+          fi
           gh release create "$TAG" WinOrbit-setup.exe SHA256SUMS.txt --verify-tag --title "WinOrbit ${TAG#winorbit-v}" --notes "$notes" --generate-notes

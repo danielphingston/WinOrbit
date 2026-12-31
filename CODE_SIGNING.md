@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status:** WinRust releases are **not code-signed yet**, so Windows SmartScreen may warn about them. We intend to apply to the SignPath Foundation. If accepted, this applies to signed releases:
+**Status:** WinOrbit releases are **not code-signed yet**, so Windows SmartScreen may warn about them. We are applying to the SignPath Foundation for open-source code signing. Once accepted, this policy applies to all signed releases of **WinOrbit** (`danielphingston/WinOrbit`):
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
 
@@ -8,30 +8,46 @@
 
 | Role | Who |
 |---|---|
-| Committers (write access) | [Lemxy](https://github.com/Lemxy), [Gh0st2222](https://github.com/Gh0st2222), [theguy000](https://github.com/theguy000), [ValkyrieOS](https://github.com/ValkyrieOS) |
-| Reviewers (changes from non-committers) | the committers above |
-| Approvers (each signing request) | [Lemxy](https://github.com/Lemxy) |
+| Committers (write access) | [danielphingston](https://github.com/danielphingston) |
+| Reviewers (changes from non-committers) | [danielphingston](https://github.com/danielphingston) |
+| Approvers (each signing request) | [danielphingston](https://github.com/danielphingston) |
+
+All signed releases are built from tagged commits on GitHub-hosted runners via [.github/workflows/release.yml](.github/workflows/release.yml) and submitted to SignPath directly from GitHub Actions. No signing keys or certificates are stored in this repository or on developer machines.
 
 ## Privacy
 
-WinRust has no telemetry, analytics or accounts. It connects to the network only as follows:
+WinOrbit has no telemetry, analytics, crash reporting, or accounts. It works offline by default and connects to the network only in the cases below:
+
+### WinOrbit and `orbit-wm`
 
 | When | Where | What for |
 |---|---|---|
-| The installer window opens, or you check for updates | GitHub (this repository's releases) | to see whether a newer version exists |
-| At boot and daily, once a component is installed | GitHub (this repository's releases) | automatic updates. Turn off with `WinRust.exe autoupdate off` |
-| Windows reports that there is no internet, while the WinRust bar runs | TCP connection to `1.1.1.1` or `8.8.8.8`, port 443, no data sent | to check the network icon against reality |
-| You open the mod store or install a mod | GitHub (`raw.githubusercontent.com`) | the mod list and mod files |
-| You use the app store | GitHub for the app list and block list; the download address given in the app's manifest | to show and install community apps |
-| You switch on Rusty lyrics and Spotify plays a song | [LRCLIB](https://lrclib.net) (`lrclib.net`) | the song's artist, title and length, to get its lyrics. Off until you switch it on |
-| A mod that you installed asks for data | only the hosts named in the mod's `net:` permission | whatever the mod does |
-| You set an upload address for screenshots | that address only | to upload your screenshot. Nothing is sent without it |
-| You turn on the weekly `winget upgrade` | the sources configured in winget | to update your apps |
+| You explicitly configure `ORBITAL_AI_ENDPOINT` and invoke an AI command in the search palette | The OpenAI-compatible endpoint URL you set in `ORBITAL_AI_ENDPOINT` | Sends your typed prompt to translate it into WinOrbit configuration commands. Disabled unless you set that environment variable |
+| You open a web link pin or a Steam game (`steam://`) | The target URL or Steam client | Only when you click or launch it |
 
-As with any web request, the servers above see your IP address. Their own privacy policies apply, for example [GitHub's](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+WinOrbit does **not** run automatic background update checks against upstream WinRust releases.
 
-Community `.txt` mods run arbitrary commands and can use the network in any way. Read a mod before you install it.
+### Optional bundled WinRust components
+
+The `WinOrbit-setup.exe` installer also embeds optional WinRust components (not selected by default on a new system). If you choose to install and use them, they make only the following connections:
+
+| When | Where | What for |
+|---|---|---|
+| You open the installer window or manually check for updates | GitHub releases | To check whether a newer release exists |
+| Windows reports no internet while WinRust's `topbar` runs | TCP connect to `1.1.1.1` or `8.8.8.8`, port 443 (no data sent) | To verify connectivity for the network icon |
+| You open the `rust-search` mod store or install a mod | GitHub (`raw.githubusercontent.com`) | To fetch the reviewed mod list and mod files |
+| You use the app store in `rust-search` | GitHub (app list and block list) and the download URL in the app's manifest | To list and install community apps |
+| You enable `rusty-lyrics` and Spotify plays a song | [LRCLIB](https://lrclib.net) (`lrclib.net`) | Song artist, title, and length to fetch lyrics (off by default) |
+| A user-installed mod requests network data | Only hosts listed in that mod's `net:` permission | Whatever the installed mod does |
+| You configure a screenshot upload URL in `topbar` | That configured URL only | To upload a screenshot (nothing is sent unless configured) |
+| You enable weekly `winget upgrade` | The sources configured in `winget` | To upgrade installed apps |
+
+As with any web request, the servers above see your IP address and their own privacy policies apply (for example [GitHub's](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)).
+
+Community `.txt` mods for `rust-search` run arbitrary commands and can use the network in any way. Review any mod before installing it.
 
 ## System changes and removal
 
-What each component changes in Windows is listed in the [README](README.winrust.md#what-gets-installed). Components can be removed in the installer or with `WinRust.exe uninstall <name>`. The exception is **purge**, which removes bundled Windows apps and cannot be undone.
+What installing WinOrbit changes on Windows (Program Files binaries, Start menu shortcut, sign-in scheduled task, and optional elevated key listener) is documented in [README.md](README.md#what-installing-winorbit-changes). What each optional WinRust component changes is listed in [README.winrust.md](README.winrust.md#what-gets-installed).
+
+Every component can be removed from the same installer or with `WinOrbit-setup.exe uninstall <name>`, except the optional WinRust **purge** tool (not selected by default), which removes bundled Windows inbox apps and cannot be undone.
