@@ -9,7 +9,7 @@ impl World {
     /// Rebuilds goals from the data; what is on screen springs towards them.
     pub fn sync(&mut self, cfg: &Config, src: &Sources, now: i64) {
         let all = blocks::all(cfg, src, &self.home, now);
-        let fixed = |b: &Block| *b.id == *WINDOWS || b.fill == Fill::Single;
+        let fixed = |b: &Block| *b.id == *WINDOWS || matches!(b.fill, Fill::Single | Fill::Widget);
         self.optional = all.iter().filter(|b| !fixed(b)).map(|b| (b.id.clone(), b.title.clone())).collect();
         let (mut want, gone): (Vec<_>, Vec<_>) = all.into_iter().partition(|b| fixed(b) || cfg.shows(&b.id));
         self.away = gone.into_iter().flat_map(|b| b.specs.into_iter().chain(b.away)).collect();

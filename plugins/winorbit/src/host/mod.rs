@@ -16,7 +16,9 @@ mod pointer;
 mod shell_keys;
 mod sound;
 mod switching;
+mod touch;
 mod visual;
+mod wheel;
 mod window;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -50,6 +52,7 @@ use pad::Driver;
 pub use paper::{follows, Paper};
 use pointer::Press;
 use switching::Switching;
+use touch::Touch;
 
 pub const CLASS: PCWSTR = w!("WinOrbitMap");
 
@@ -125,6 +128,7 @@ struct Host {
     /// What the HUD surface currently shows, see [`Map::hud_state`].
     hud_shown: Option<u64>,
     press: Option<Press>,
+    touch: Touch,
     hot_edge: HotEdge,
     pad: Driver,
     /// First half of a typed character that comes in two.
@@ -162,9 +166,8 @@ pub enum Start {
     /// Opens if the options say so.
     SignIn,
 }
-
-/// While other programs start after sign-in, their windows do not take the map away.
 const ARRIVAL: Duration = Duration::from_secs(60);
+const ASFW_ANY: u32 = u32::MAX;
 
 pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
     let err = |e: windows::core::Error| e.message();
@@ -196,8 +199,6 @@ pub fn run(shell_mode: bool, start: Start) -> Result<(), String> {
     host.main_loop();
     Ok(())
 }
-
-const ASFW_ANY: u32 = u32::MAX;
 
 impl Host {
     fn new(shell_mode: bool) -> windows::core::Result<Host> {
@@ -271,6 +272,7 @@ impl Host {
             fade: 0.0,
             hud_shown: None,
             press: None,
+            touch: Touch::default(),
             hot_edge: HotEdge::default(),
             pad: Driver::default(),
             high_half: None,

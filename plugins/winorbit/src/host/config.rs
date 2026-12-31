@@ -1,8 +1,9 @@
 //! Changing the configuration, with undo.
 use orbit_core::command::pin_for;
 use orbit_core::config::{MAX_TUNE, MIN_TUNE};
-use orbit_core::{Command, Config};
-use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
+use orbit_core::{Command, Config, V2};
+use windows::Win32::Foundation::POINT;
+use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 
 use super::Host;
 use crate::store;
@@ -37,6 +38,9 @@ impl Host {
     pub(super) fn refresh_options(&mut self) {
         if self.map.menu.open && self.map.menu.options {
             let now = self.map.options();
+            self.map.menu.refresh(now);
+        } else if let Some(group) = self.map.menu.add_pin.clone().filter(|_| self.map.menu.open) {
+            let now = crate::ui::pin_menu::add_to_group_entries(&self.map, group);
             self.map.menu.refresh(now);
         } else if let Some((id, on)) = self.map.menu.block.clone().filter(|_| self.map.menu.open) {
             let now = self.map.block_entries(&id, on.as_ref());
@@ -88,19 +92,27 @@ impl Host {
 
     pub(super) fn dropped(&mut self, h: HDROP) {
         let mut cfg = self.map.cfg.clone();
+        let mut pt = POINT::default();
+        let dest = unsafe { DragQueryPoint(h, &mut pt).as_bool() }
+            .then(|| self.map.pin_block_at(V2 { x: pt.x as f64, y: pt.y as f64 }))
+            .flatten()
+            .flatten();
         let mut n = 0;
         unsafe {
             for i in 0..DragQueryFileW(h, u32::MAX, None) {
                 let mut buf = [0u16; 1024];
                 DragQueryFileW(h, i, Some(&mut buf));
                 let path = from_wide(&buf);
-                n += cfg.pin(pin_for(&path, std::path::Path::new(&path).is_dir())) as usize;
+                let mut pin = pin_for(&path, std::path::Path::new(&path).is_dir());
+                pin.group = dest.as_deref().map(str::to_string);
+                n += cfg.pin(pin) as usize;
             }
             DragFinish(h);
         }
         if n > 0 {
             self.edit(cfg);
-            self.say(format!("Pinned {}", crate::ui::plural(n, "item")));
+            let where_ = crate::ui::pin_menu::group_label(dest.as_deref());
+            self.say(format!("Pinned {} to {where_}", crate::ui::plural(n, "item")));
         }
     }
 

@@ -8,7 +8,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 use windows::Win32::UI::Shell::HDROP;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::{hangs, Host, Mode};
+use super::{hangs, touch, Host, Mode};
 use crate::data::loader::{Msg, WM_DATA};
 use crate::sys::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
 use crate::sys::pad::WM_PAD;
@@ -53,14 +53,22 @@ impl Host {
             }
             WM_DROPFILES => self.dropped(HDROP(w.0 as _)),
             WM_CAPTURECHANGED => self.capture_lost(),
+            touch::WM_POINTERDOWN if self.mode == Mode::Docked => {
+                self.activated(true);
+                self.input(m, w, l);
+            }
             _ if self.mode != Mode::Shown => {}
             _ => self.input(m, w, l),
         }
     }
 
-    /// Mouse and keyboard, which only count while the map is shown.
+    /// Mouse, touch and keyboard, which only count while the map is shown.
     fn input(&mut self, m: u32, w: WPARAM, l: LPARAM) {
         let pos = || V2 { x: (l.0 & 0xFFFF) as i16 as f64, y: (l.0 >> 16 & 0xFFFF) as i16 as f64 };
+        let screen_pos = || V2 {
+            x: (l.0 & 0xFFFF) as i16 as f64 - self.mon.x,
+            y: (l.0 >> 16 & 0xFFFF) as i16 as f64 - self.mon.y,
+        };
         match m {
             WM_MOUSEMOVE => self.mouse_move(pos()),
             WM_LBUTTONDOWN => self.mouse_down(pos()),
@@ -68,6 +76,10 @@ impl Host {
             WM_LBUTTONDBLCLK => self.double_click(),
             WM_RBUTTONUP => self.right_click(pos()),
             WM_MBUTTONUP => self.middle_click(pos()),
+            touch::WM_POINTERDOWN => self.touch_down(w.0 as u32 & 0xFFFF, screen_pos()),
+            touch::WM_POINTERUPDATE => self.touch_move(w.0 as u32 & 0xFFFF, screen_pos()),
+            touch::WM_POINTERUP => self.touch_up(w.0 as u32 & 0xFFFF, screen_pos(), false),
+            touch::WM_POINTERCAPTURECHANGED => self.touch_up(w.0 as u32 & 0xFFFF, screen_pos(), true),
             WM_MOUSEWHEEL => {
                 const SHIFT: usize = 4;
                 const CTRL: usize = 8;
@@ -97,6 +109,19 @@ impl Host {
                 Err(Msg::Done(Ok(s))) if s.is_empty() => {}
                 Err(Msg::Picture(Some(path))) => {
                     self.run(Command::Wallpaper { path: Some(path) });
+                    if self.mode == Mode::Hidden {
+                        self.summon(None);
+                    }
+                }
+                Err(Msg::PickedPin(Some(path), group, is_dir)) => {
+                    let mut pin = orbit_core::command::pin_for(&path, is_dir);
+                    pin.group = group;
+                    self.run(Command::Pin { pin });
+                    if self.mode == Mode::Hidden {
+                        self.summon(None);
+                    }
+                }
+                Err(Msg::PickedPin(None, _, _)) => {
                     if self.mode == Mode::Hidden {
                         self.summon(None);
                     }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AltTabStyle, Colours, Dock, Effect, Frames, Motion, Pin, Strength, Target, View, WheelMode};
+use crate::config::{AltTabStyle, Colours, Dock, Effect, Frames, Motion, Pin, Side, Strength, Target, View, WheelMode};
 use crate::theme::parse_hex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +54,10 @@ pub enum Command {
     LivePreviews { on: bool },
     WinKey { on: bool },
     ScrollOpens { on: bool },
+    InlinePhotoViewer { on: bool },
+    AddWidget { kind: String, side: Side, title: String },
+    RemoveWidget { id: String },
+    MoveWidget { id: String, side: Side },
     SmallInstant { on: bool },
     Controller { on: bool },
     /// Shows what a taskbar has at its right end, while there is none.
@@ -153,6 +157,13 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Windows key opens home: on", WinKey { on: true }, false);
     add("Windows key opens home: off", WinKey { on: false }, false);
     add("Scrolling into something opens it: on", ScrollOpens { on: true }, false);
+    add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
+    add("View photos in home: on", InlinePhotoViewer { on: true }, false);
+    add("View photos in home: off", InlinePhotoViewer { on: false }, false);
+    add("Add sticky note on left", AddWidget { kind: "note".into(), side: Side::Left, title: "Sticky Note".into() }, false);
+    add("Add sticky note on right", AddWidget { kind: "note".into(), side: Side::Right, title: "Sticky Note".into() }, false);
+    add("Add to-do list on left", AddWidget { kind: "todo".into(), side: Side::Left, title: "To-Do".into() }, false);
+    add("Add to-do list on right", AddWidget { kind: "todo".into(), side: Side::Right, title: "To-Do".into() }, false);
     add("Start with Windows: on", StartWithWindows { on: true }, false);
     add("Start with Windows: off", StartWithWindows { on: false }, false);
     add("Open at sign-in: on", OpenAtSignIn { on: true }, false);
@@ -161,7 +172,6 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Game controller: off", Controller { on: false }, false);
     add("Small windows switch instantly: on", SmallInstant { on: true }, false);
     add("Small windows switch instantly: off", SmallInstant { on: false }, false);
-    add("Scrolling into something opens it: off", ScrollOpens { on: false }, false);
     add("Tiling window manager: on", Tiling { on: true }, false);
     add("Tiling window manager: off", Tiling { on: false }, false);
     add("Windows taskbar: hide", HideTaskbar { on: true }, false);

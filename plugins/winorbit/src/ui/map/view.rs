@@ -112,6 +112,29 @@ impl Map {
         let fill = if matches!(t, Thing::Cluster(_) | Thing::Shelf(_)) { 0.93 } else { 0.86 };
         self.cam.framing(r, fill)
     }
+
+    /// When zoomed into one group, returns another group's `(Thing, world_rect)` if `p` falls inside that other group.
+    /// Clicking outside the active group then jumps cleanly to the other group instead of launching a tiny card inside it.
+    pub fn other_group_at(&self, p: V2) -> Option<(Thing, R)> {
+        if self.at_home() || self.over_hud(p) {
+            return None;
+        }
+        let cur = self.world.clusters.iter().find(|c| {
+            let sr = self.cam.to_screen(c.place.get());
+            sr.contains(self.vp.center()) && (sr.w > self.vp.w * 0.55 || sr.h > self.vp.h * 0.55)
+        });
+        let cur_id = cur.map(|c| &c.id);
+        for c in self.world.clusters.iter().rev() {
+            if Some(&c.id) == cur_id {
+                continue;
+            }
+            let sr = self.cam.to_screen(c.place.get());
+            if sr.contains(p) && (sr.w < self.vp.w * 0.78 || sr.h < self.vp.h * 0.78) {
+                return Some((Thing::Cluster(c.id.clone()), c.place.get()));
+            }
+        }
+        None
+    }
 }
 
 /// Which of these zoom levels, from far to near, to come to rest at. A single notch of the wheel has to be enough to get on,

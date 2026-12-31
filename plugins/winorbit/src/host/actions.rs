@@ -12,6 +12,8 @@ use crate::data::steam::launch_url;
 use crate::sys::windows as wins;
 use crate::sys::{settings, shell};
 use crate::ui::hud::Action;
+use crate::ui::photo_viewer::PhotoAct;
+use crate::ui::widgets::WidgetAct;
 use crate::ui::world::{Body, Spec, Thing};
 
 impl Host {
@@ -44,6 +46,11 @@ impl Host {
             }
             Action::Fly(r) => self.map.cam.fly(self.map.cam.framing(r, 0.9)),
             Action::Home => self.map.cam.fly_home(),
+            Action::Back => {
+                if !self.map.up() {
+                    self.map.cam.fly_home();
+                }
+            }
             Action::Run(c) => self.run(c),
             Action::Ask(q) => {
                 self.say("Asking AI…");
@@ -74,6 +81,22 @@ impl Host {
             Action::Mute => self.sound(Ask::Mute),
             Action::Output(id) => self.sound(Ask::Use(id.to_string())),
             Action::Unpin => self.unpin_hovered(),
+            Action::UnpinTarget(t) => self.unpin_thing(&t),
+            Action::MovePin(t, group) => self.move_pin_to(&t, group.as_deref()),
+            Action::AddPinMenu(group) => {
+                let entries = crate::ui::pin_menu::add_to_group_entries(&self.map, group.clone());
+                self.map.menu.open(self.mouse, false, entries);
+                self.map.menu.add_pin = Some(group);
+            }
+            Action::PickFolder(group) => self.pick_pin(group.map(|g| g.to_string()), true),
+            Action::PickFile(group) => self.pick_pin(group.map(|g| g.to_string()), false),
+            Action::DeleteGroup(name) => {
+                let mut cfg = self.map.cfg.clone();
+                if cfg.delete_group(&name) {
+                    self.edit(cfg);
+                    self.say(format!("Removed group {name} (pins kept in Pinned). Ctrl+Z to undo"));
+                }
+            }
             Action::Type(text) => {
                 self.map.palette.open_with(text);
                 self.map.search();
@@ -87,11 +110,63 @@ impl Host {
             }
             Action::Search => {
                 if !self.map.palette.open {
+                    self.map.widget_focus = None;
                     self.map.palette.open_with("");
                     self.map.search();
                 }
             }
+            Action::Widget(act) => self.widget_act(act),
+            Action::Photo(act) => self.photo_act(act),
+            Action::ViewPhoto(path) => {
+                self.map.photo.open_path(&path);
+                self.moving = true;
+            }
+            Action::OpenExternal(path) => self.open_external(&path),
         }
+    }
+
+    fn widget_act(&mut self, act: WidgetAct) {
+        match act {
+            WidgetAct::Focus(id) => {
+                if self.map.widget_focus.as_ref() != Some(&id) {
+                    self.map.widget_draft.clear();
+                }
+                (self.map.widget_focus, self.dirty) = (Some(id), true);
+            }
+            WidgetAct::Toggle(id, idx) => self.change(|cfg| {
+                if let Some(i) = cfg.widget_mut(&id).and_then(|w| w.items.get_mut(idx)) { i.done = !i.done; }
+            }),
+            WidgetAct::DeleteItem(id, idx) => self.change(|cfg| {
+                if let Some(w) = cfg.widget_mut(&id).filter(|w| idx < w.items.len()) { w.items.remove(idx); }
+            }),
+            WidgetAct::ClearDone(id) => self.change(|cfg| {
+                if let Some(w) = cfg.widget_mut(&id) { w.items.retain(|i| !i.done); }
+            }),
+            WidgetAct::MoveSide(id, side) => self.run(Command::MoveWidget { id: id.to_string(), side }),
+            WidgetAct::Remove(id) => self.run(Command::RemoveWidget { id: id.to_string() }),
+        }
+    }
+
+    fn photo_act(&mut self, act: PhotoAct) {
+        match act {
+            PhotoAct::Prev => { self.map.photo.step(-1, self.map.vp.w); }
+            PhotoAct::Next => { self.map.photo.step(1, self.map.vp.w); }
+            PhotoAct::Close | PhotoAct::Backdrop => self.map.photo.close(),
+            PhotoAct::OpenExternal => {
+                if let Some(p) = self.map.photo.current().cloned() {
+                    self.map.photo.close();
+                    self.open_external(&p);
+                }
+            }
+            PhotoAct::Body => {}
+        }
+        self.moving = true;
+    }
+
+    pub(super) fn open_external(&mut self, path: &str) {
+        let name = path.rsplit('\\').next().unwrap_or(path).to_string();
+        let target = path.to_string();
+        self.map.assets.loader.task(move || Msg::Done(shell::open(&target, &[]).map(|_| format!("Opening {name}"))));
     }
 
     /// What clicking a card does, other than that of a window.
@@ -121,6 +196,13 @@ impl Host {
     }
 
     pub(super) fn open(&mut self, t: Thing) {
+        if let Thing::File(ref p) = t {
+            if self.map.cfg.inline_photo_viewer && crate::data::files::is_viewable_photo(p) {
+                self.map.photo.open_path(p);
+                self.moving = true;
+                return;
+            }
+        }
         let name = self.map.world.specs().find(|s| s.thing == t).map(|s| s.title.clone());
         let (target, args) = match t {
             Thing::App(id) => (format!(r"shell:AppsFolder\{id}"), vec![]),
@@ -145,6 +227,55 @@ impl Host {
     pub(super) fn hovered(&self) -> Option<Spec> {
         let t = self.map.hover.as_ref()?;
         self.map.world.items().find(|i| i.spec.thing == *t).map(|i| i.spec.clone())
+    }
+
+    fn pick_pin(&mut self, group: Option<String>, is_dir: bool) {
+        if self.mode == Mode::Shown {
+            self.go_back();
+        }
+        self.map.assets.loader.task(move || {
+            let picked = if is_dir { shell::pick_folder() } else { shell::pick_file() };
+            Msg::PickedPin(picked, group, is_dir)
+        });
+    }
+
+    pub(super) fn move_pin_to(&mut self, t: &Thing, group: Option<&str>) {
+        let target = self.map.cfg.pins.iter().find(|p| crate::ui::world::pin_thing(&p.target) == *t).map(|p| (p.title.clone(), p.target.clone()));
+        let Some((title, target)) = target else { return };
+        let mut cfg = self.map.cfg.clone();
+        if cfg.move_pin(&target, group.map(str::to_string)) {
+            self.edit(cfg);
+            self.say(format!("Moved {title} to {}", crate::ui::pin_menu::group_label(group)));
+        }
+    }
+
+    pub(super) fn unpin_thing(&mut self, t: &Thing) {
+        if let Thing::Dock(command) = t {
+            return self.run(Command::Undock { command: command.to_string() });
+        }
+        let mut cfg = self.map.cfg.clone();
+        cfg.pins.retain(|p| crate::ui::world::pin_thing(&p.target) != *t);
+        if cfg.pins.len() < self.map.cfg.pins.len() {
+            self.edit(cfg);
+            self.say("Unpinned. Ctrl+Z to undo");
+        }
+    }
+
+    /// Commits a card dragged onto Pinned or a pin group (pins new items or moves existing pins).
+    pub(super) fn finish_card_drop(&mut self) {
+        let Some((mut pin, from_group, dest)) = self.map.finish_card_drag() else { return };
+        let dest_opt = dest.as_deref().map(str::to_string);
+        if from_group.is_some() {
+            let mut cfg = self.map.cfg.clone();
+            if cfg.move_pin(&pin.target, dest_opt) {
+                let name = pin.title;
+                self.edit(cfg);
+                self.say(format!("Moved {name} to {}", crate::ui::pin_menu::group_label(dest.as_deref())));
+            }
+        } else {
+            pin.group = dest_opt;
+            self.run(Command::Pin { pin });
+        }
     }
 
     /// The open window a card stands for.

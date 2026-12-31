@@ -8,6 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use super::touch;
 use super::CLASS;
 use crate::data::loader::WM_DATA;
 use crate::sys::hook::{WM_ALTTAB, WM_OVERVIEW};
@@ -40,6 +41,12 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEWHEEL
         | WM_CAPTURECHANGED
         | WM_KEYDOWN | WM_CHAR | WM_HOTKEY | WM_CLOSE | WM_DROPFILES | WM_ALTTAB..=WM_OVERVIEW | WM_DATA | WM_TRAY | WM_PAD => {
+            queue();
+            return LRESULT(0);
+        }
+        touch::WM_POINTERDOWN | touch::WM_POINTERUPDATE | touch::WM_POINTERUP | touch::WM_POINTERCAPTURECHANGED
+            if touch::is_touch_pointer(w) =>
+        {
             queue();
             return LRESULT(0);
         }

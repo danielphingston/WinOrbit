@@ -202,6 +202,24 @@ impl Camera {
         }
     }
 
+    /// Simultaneous 1:1 pinch-to-zoom and pan anchored at the midpoint between two fingers.
+    pub fn pinch(&mut self, dlz: f64, dx: f64, dy: f64, anchor: V2) {
+        if self.flight.is_some() {
+            self.stop();
+        }
+        self.dragging = true;
+        self.homing = dlz < 0.0;
+        self.glide = v2(0.0, 0.0);
+        let held = self.point_to_world(anchor);
+        self.lz = (self.lz + dlz).clamp(self.home.1 - 0.25, self.max_lz.max(self.home.1));
+        self.target_lz = self.lz;
+        self.vz = 0.0;
+        let now = self.point_to_world(anchor);
+        let z = self.zoom();
+        self.c.x += held.x - now.x - dx / z;
+        self.c.y += held.y - now.y - dy / z;
+    }
+
     /// Advances the camera. Returns true while something is still moving.
     pub fn step(&mut self, dt: f64) -> bool {
         if let Some(f) = &mut self.flight {
@@ -376,5 +394,18 @@ mod tests {
             }
         }
         assert!((c.lz - c.home.1).abs() < 1e-3 && c.c.dist(c.home.0) < 1.0);
+    }
+
+    #[test]
+    fn pinch_keeps_anchor_locked_and_clamps_to_bounds() {
+        let mut c = cam();
+        c.jump((v2(80.0, -40.0), 1.0));
+        let anchor = v2(900.0, 420.0);
+        let before = c.point_to_world(anchor);
+        c.pinch(0.6, 0.0, 0.0, anchor);
+        let after = c.point_to_world(anchor);
+        assert!(after.dist(before) * c.zoom() < 1e-6);
+        c.pinch(-10.0, 0.0, 0.0, anchor);
+        assert!(c.lz >= c.home.1 - 0.26);
     }
 }

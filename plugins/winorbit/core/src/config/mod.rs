@@ -1,7 +1,9 @@
 //! The config file: pins, docks and settings.
 
 mod choices;
+mod v1;
 mod visual;
+mod widget;
 
 use std::collections::BTreeMap;
 
@@ -11,6 +13,7 @@ use crate::geom::R;
 
 pub use choices::{AltTabStyle, Feel, Motion, View, WheelMode, MAX_TUNE, MIN_TUNE};
 pub use visual::{Colours, Effect, Frames, Strength, Visual};
+pub use widget::{TodoItem, Widget};
 
 /// What a pin opens.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -46,10 +49,7 @@ pub enum Side {
 
 impl Side {
     pub fn label(self) -> &'static str {
-        match self {
-            Side::Left => "left",
-            Side::Right => "right",
-        }
+        match self { Side::Left => "left", Side::Right => "right" }
     }
 }
 
@@ -80,6 +80,8 @@ pub struct Config {
     pub win_key: bool,
     /// One more turn of the wheel on something that fills the view opens it.
     pub scroll_opens: bool,
+    /// Open photos inside Home with swipe browsing instead of launching the default app.
+    pub inline_photo_viewer: bool,
     /// Windows that take up little of the screen come and go without the camera flying.
     pub small_instant: bool,
     /// A game controller steers the map.
@@ -131,6 +133,8 @@ pub struct Config {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub placed: BTreeMap<String, BTreeMap<String, [f64; 4]>>,
     pub docks: Vec<Dock>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widgets: Vec<Widget>,
     pub pins: Vec<Pin>,
 }
 
@@ -144,6 +148,7 @@ impl Default for Config {
             alt_tab_style: AltTabStyle::Fly,
             win_key: true,
             scroll_opens: true,
+            inline_photo_viewer: true,
             small_instant: false,
             controller: true,
             controller_explained: false,
@@ -169,6 +174,7 @@ impl Default for Config {
             games_hidden: vec![],
             placed: BTreeMap::new(),
             docks: vec![],
+            widgets: vec![],
             pins: vec![],
         }
     }
@@ -238,43 +244,6 @@ impl Config {
         toml::to_string_pretty(self).expect("config is always representable as TOML")
     }
 
-    /// Reads the first prototype's `workspace.toml`. Widgets and Steam games are dropped because WinOrbit
-    /// discovers them itself; everything the user pinned is kept.
-    pub fn from_v1(src: &str) -> Option<Self> {
-        let v: toml::Value = toml::from_str(src).ok()?;
-        let mut cfg = Self::default();
-        if let Some(t) = v.get("theme_id").and_then(|t| t.as_str()) {
-            cfg.theme = t.into();
-        }
-        if let Some(m) = v.get("view_mode").cloned().and_then(|m| m.try_into().ok()) {
-            cfg.view = m;
-        }
-        for n in v.get("nodes")?.as_array()? {
-            let (Some(title), Some(t)) = (n.get("title").and_then(|t| t.as_str()), n.get("target")) else {
-                continue;
-            };
-            let s = |k: &str| t.get(k).and_then(|x| x.as_str()).map(str::to_string);
-            let args = || {
-                let a = t.get("args").and_then(|a| a.as_array());
-                a.map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
-            };
-            let target = match t.get("type").and_then(|x| x.as_str()) {
-                Some("folder") => s("path").map(|path| Target::Folder { path }),
-                Some("app" | "game") => s("executable").map(|command| Target::Open { command, args: args() }),
-                Some("url") => s("url").map(|command| Target::Open { command, args: vec![] }),
-                Some("shortcut") if s("hotkey").is_some_and(|h| h.eq_ignore_ascii_case("win+alt+space")) => {
-                    Some(Target::PowerToys)
-                }
-                Some("shortcut") => s("command").map(|command| Target::Open { command, args: vec![] }),
-                _ => None,
-            };
-            if let Some(target) = target {
-                cfg.pin(Pin { title: title.into(), target, group: None });
-            }
-        }
-        Some(cfg)
-    }
-
     /// Gives an app a place on one side. It has only one place, so this also moves it.
     pub fn dock(&mut self, dock: Dock) -> Result<(), String> {
         let others = |d: &&Dock| d.side == dock.side && d.command != dock.command;
@@ -293,6 +262,33 @@ impl Config {
         }
         self.pins.push(pin);
         true
+    }
+
+    /// Moves an existing pin (matching `target`) into `group`, deduplicating if already there.
+    pub fn move_pin(&mut self, target: &Target, group: Option<String>) -> bool {
+        if let Some(g) = group.as_ref().filter(|g| !self.groups.contains(g)) {
+            self.groups.push(g.clone());
+        }
+        let Some(pos) = self.pins.iter().position(|p| p.target == *target) else { return false };
+        if self.pins[pos].group == group { return false; }
+        let mut moved = self.pins.remove(pos);
+        moved.group = group;
+        if !self.pins.iter().any(|p| p.target == moved.target && p.group == moved.group) {
+            self.pins.push(moved);
+        }
+        true
+    }
+
+    /// Removes a pin group and moves any pins inside it back to the main Pinned block.
+    pub fn delete_group(&mut self, name: &str) -> bool {
+        let before = self.groups.len();
+        self.groups.retain(|g| g != name);
+        let mut moved = false;
+        for p in self.pins.iter_mut().filter(|p| p.group.as_deref() == Some(name)) {
+            (p.group, moved) = (None, true);
+        }
+        self.hidden.retain(|h| h != &format!("group:{name}"));
+        self.groups.len() != before || moved
     }
 }
 
@@ -386,5 +382,18 @@ args = ["-d", "."]
         c.dock(d(Side::Left, "d")).unwrap();
         c.pin(Pin { title: "Zen".into(), target: Target::Open { command: r"shell:AppsFolder\X".into(), args: vec![] }, group: None });
         assert_eq!(Config::parse(&c.to_toml()).unwrap(), c);
+    }
+
+    #[test]
+    fn pins_move_between_groups_and_deleting_a_group_keeps_its_pins() {
+        let mut c = Config::default();
+        let t = Target::Folder { path: r"H:\Projects".into() };
+        assert!(c.pin(Pin { title: "Projects".into(), target: t.clone(), group: None }));
+        assert!(c.move_pin(&t, Some("Work".into())));
+        assert!(!c.move_pin(&t, Some("Work".into())));
+        assert_eq!(c.groups, ["Work"]);
+        assert_eq!(c.pins[0].group.as_deref(), Some("Work"));
+        assert!(c.delete_group("Work"));
+        assert!(c.groups.is_empty() && c.pins.len() == 1 && c.pins[0].group.is_none());
     }
 }

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use orbit_core::layout::{Ask, Cards, Seat};
-use orbit_core::{Config, Dock, View};
+use orbit_core::{Config, Dock, View, Widget};
 
 use super::specs::{app_spec, by_workspace, dock_spec, game_spec, pin_spec, place_spec, recent_spec, running, window_spec};
 use super::{Sources, Spec};
@@ -44,6 +44,8 @@ pub enum Fill {
     Shelves(Cards),
     /// One card without a frame around it.
     Single,
+    /// An extensible interactive Home widget drawn via [`crate::ui::widgets::HomeWidget`].
+    Widget,
 }
 
 impl Block {
@@ -52,7 +54,7 @@ impl Block {
             id: id.into(),
             title: title.into(),
             note: String::new(),
-            hint: "Right-click anything to pin it, or drop files here",
+            hint: "Click + or drag apps & folders here",
             ask: Ask { seat, weight: if specs.len() > 6 { 0.95 } else { 0.8 } },
             fill: Fill::Grid { aspect: 1.5, gap: 10.0, max_w: 300.0, stretch: 1.3 },
             specs,
@@ -92,6 +94,7 @@ pub(super) fn all(cfg: &Config, src: &Sources, home: &str, now: i64) -> Vec<Bloc
     let d = Data { cfg, src, home, now };
     let mut v = vec![windows(&d)];
     v.extend(cfg.docks.iter().map(|x| dock(&d, x)));
+    v.extend(cfg.widgets.iter().map(widget));
     v.extend([places(&d), pinned(&d)]);
     v.extend(cfg.groups.iter().map(|g| group(&d, g)));
     v.extend(apps(&d));
@@ -125,6 +128,15 @@ fn windows(d: &Data) -> Block {
 fn dock(d: &Data, x: &Dock) -> Block {
     let id = format!("dock:{}:{}", x.side.label(), x.command);
     Block::new(id, &x.title, Seat::Dock(x.side), vec![dock_spec(x, d.src)]).weight(1.0).fill(Fill::Single)
+}
+
+/// An extensible special widget (sticky note, to-do list, etc.) on the left or right of Home.
+fn widget(w: &Widget) -> Block {
+    let impl_ = crate::ui::widgets::get(&w.kind);
+    Block::new(format!("widget:{}", w.id), &w.title, Seat::Dock(w.side), vec![])
+        .note(impl_.note(w))
+        .weight(impl_.weight())
+        .fill(Fill::Widget)
 }
 
 fn places(d: &Data) -> Block {

@@ -23,6 +23,8 @@ pub struct Menu {
     pub options: bool,
     /// The block whose menu this is, and what in it was pointed at.
     pub block: Option<(Arc<str>, Option<Thing>)>,
+    /// Quick "Add to Pinned / group" menu, refreshed after every pin.
+    pub add_pin: Option<Option<Arc<str>>>,
     pub(super) entries: Vec<Entry<Action>>,
     /// The row whose submenu is open, for every level that has one.
     path: Vec<usize>,
@@ -88,8 +90,8 @@ impl Menu {
             Entry::Level(..) => Action::Mute,
             Entry::Line => return None,
         };
-        // Settings and sizes invite trying several values.
-        let shows = matches!(act, Action::Run(Command::ShowBlock { .. } | Command::GameSet { .. }));
+        // Settings, sizes, and multi-app pinning submenus invite picking several items in a row.
+        let shows = matches!(act, Action::Run(Command::ShowBlock { .. } | Command::GameSet { .. } | Command::Pin { .. }));
         let tune = level > 0 && (shows || self.options && matches!(act, Action::Run(_))) || matches!(act, Action::Scale(..) | Action::Mute);
         self.open = tune;
         Some(act)

@@ -236,6 +236,10 @@ impl Host {
         self.thumbs.sync(&[]);
         self.map.hover = None;
         self.press = None;
+        self.touch.clear();
+        (self.map.touch_ring, self.map.widget_focus, self.map.photo_dragging) = (None, None, false);
+        self.map.photo.close();
+        self.map.cancel_card_drag();
         self.map.drop_block(false);
         unsafe {
             let _ = ShowWindow(self.hud, SW_HIDE);

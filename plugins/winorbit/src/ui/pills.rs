@@ -49,10 +49,11 @@ impl Map {
         let (label, glyph) = if open { ("Fewer buttons", '\u{E76C}') } else { ("More buttons", '\u{E712}') };
         let more = pill(label, glyph, Action::Run(Command::Buttons { on: !open }));
         let mut out = vec![Pill { small: true, place: Place::Corner, ..more }];
+        out.push(Pill { on: self.menu.open && self.menu.options, small: true, place: Place::Corner, ..pill("Options", '\u{E700}', Action::Options) });
+        out.push(Pill { small: true, place: Place::Corner, ..pill("Pin", '\u{E710}', Action::AddPinMenu(None)) });
+        out.push(Pill { small: true, place: Place::Corner, ..pill("Type to search", '\u{E721}', Action::Search) });
         out.extend(self.status());
         out.extend(View::ALL.into_iter().rev().map(view));
-        out.push(Pill { on: self.menu.open && self.menu.options, ..pill("Options", '\u{E700}', Action::Options) });
-        out.push(pill("Type to search", '\u{E721}', Action::Search));
         out.push(place("Settings", '\u{E713}', places::settings()));
         out.push(place("File Explorer", '\u{EC50}', places::file_explorer()));
         out.push(place("Task Manager", '\u{E9D9}', places::task_manager()));

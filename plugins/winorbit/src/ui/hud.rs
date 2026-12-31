@@ -22,6 +22,8 @@ pub enum Action {
     Terminal(Arc<str>),
     Fly(R),
     Home,
+    /// Zoom out one level (toward Home).
+    Back,
     Run(Command),
     Ask(String),
     Search,
@@ -37,6 +39,15 @@ pub enum Action {
     /// Plays sound on this output from now on.
     Output(Arc<str>),
     Unpin,
+    UnpinTarget(Thing),
+    /// Move a pinned item into a pin group (`None` = default Pinned block).
+    MovePin(Thing, Option<Arc<str>>),
+    /// Opens the quick "Add to <group>" menu for Pinned (`None`) or a pin group.
+    AddPinMenu(Option<Arc<str>>),
+    /// Opens a native folder or file picker and pins the chosen item into `group`.
+    PickFolder(Option<Arc<str>>),
+    PickFile(Option<Arc<str>>),
+    DeleteGroup(Arc<str>),
     PickWallpaper,
     /// Makes a block larger or smaller by a factor.
     Scale(Arc<str>, f64),
@@ -45,6 +56,14 @@ pub enum Action {
     WindowsWallpaper(Arc<str>),
     /// Open the search box with this already typed.
     Type(&'static str),
+    /// Interactive action inside a Home side widget (sticky note, to-do list, etc.).
+    Widget(super::widgets::WidgetAct),
+    /// Action inside the in-home photo viewer overlay.
+    Photo(super::photo_viewer::PhotoAct),
+    /// Open this photo in the in-home photo viewer regardless of the default toggle.
+    ViewPhoto(Arc<str>),
+    /// Open this file directly in Windows' default external app.
+    OpenExternal(Arc<str>),
 }
 
 impl Map {
@@ -56,8 +75,12 @@ impl Map {
         let px = 13.0 * s;
         let ty = y + strip_h / 2.0 - px * 0.68;
 
-        // Breadcrumbs.
-        let mut crumbs = vec![("Home".to_string(), Action::Home)];
+        // Breadcrumbs (+ one-tap Back button whenever zoomed in).
+        let mut crumbs: Vec<(String, Action)> = vec![];
+        if !self.at_home() {
+            crumbs.push(("← Back".into(), Action::Back));
+        }
+        crumbs.push(("Home".into(), Action::Home));
         crumbs.extend(self.crumbs.iter().map(|c| (c.title.clone(), Action::Fly(c.world))));
         let widths: Vec<f64> =
             crumbs.iter().map(|(n, _)| g.text_width(n, Font::Body, px).min(220.0 * s) + 22.0 * s).collect();
@@ -134,6 +157,14 @@ impl Map {
         }
         if self.menu.visible() {
             self.draw_menu(g);
+        }
+        self.draw_card_drag_hud(g);
+        if let Some((at, prog)) = self.touch_ring {
+            let r = (18.0 + 14.0 * prog) * s;
+            g.arc(at, r, 0.0, std::f64::consts::TAU * prog, 3.0 * s, a(t.accent, 0.9));
+        }
+        if self.photo.visible() {
+            self.draw_photo_viewer(g);
         }
         if let Some(f) = self.stats {
             let text = format!("cpu {:.2} ms avg  {:.2} max  {:.0} fps", f.0, f.1, f.2);

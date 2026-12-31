@@ -168,6 +168,36 @@ pub fn is_picture(path: &str) -> bool {
     has_ext(path, &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
 }
 
+/// Photos that can be browsed in the in-home photo viewer.
+pub fn is_viewable_photo(path: &str) -> bool {
+    has_ext(path, &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "gif", "heic", "avif"])
+}
+
+/// All non-hidden viewable photos in `dir`, most recently modified first.
+pub fn list_photos(dir: &str) -> Vec<Arc<str>> {
+    const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+    let Ok(rd) = fs::read_dir(dir) else { return vec![] };
+    let mut found: Vec<(i64, Arc<str>)> = vec![];
+    for e in rd.flatten() {
+        let name = e.file_name();
+        if name.as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        let Ok(m) = e.metadata() else { continue };
+        if m.is_dir() || m.file_attributes() & HIDDEN_OR_SYSTEM != 0 {
+            continue;
+        }
+        let path = e.path().to_string_lossy().into_owned();
+        if !is_viewable_photo(&path) {
+            continue;
+        }
+        let modified = m.modified().map_or(0, unix);
+        found.push((modified, path.into()));
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    found.into_iter().map(|p| p.1).collect()
+}
+
 /// Files the shell can render a real thumbnail for.
 pub fn has_thumbnail(path: &str) -> bool {
     has_ext(

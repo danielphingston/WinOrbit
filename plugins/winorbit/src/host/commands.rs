@@ -33,11 +33,17 @@ impl Host {
                 self.map.cam.fly_home();
             }
             Command::Pin { pin } => self.pin(pin),
-            Command::Group { name } => self.change(|cfg| {
-                if !cfg.groups.contains(&name) {
-                    cfg.groups.push(name);
+            Command::Group { name } => {
+                let added = !self.map.cfg.groups.contains(&name);
+                self.change(|cfg| {
+                    if !cfg.groups.contains(&name) {
+                        cfg.groups.push(name.clone());
+                    }
+                });
+                if added {
+                    self.say(format!("Created group \"{name}\" — click + or drag apps & folders into it"));
                 }
-            }),
+            }
             Command::AltTab { on } => {
                 self.change(|cfg| cfg.alt_tab = on);
                 self.say(if on { "Alt+Tab opens the map" } else { "Alt+Tab is back to Windows" });
@@ -106,6 +112,38 @@ impl Host {
             Command::ScrollOpens { on } => {
                 self.change(|cfg| cfg.scroll_opens = on);
                 self.say(if on { "One more scroll opens what fills the view" } else { "Scrolling no longer opens things" });
+            }
+            Command::InlinePhotoViewer { on } => {
+                self.change(|cfg| cfg.inline_photo_viewer = on);
+                self.say(if on { "Photos open inside Home with swipe browsing" } else { "Photos open in Windows' default app" });
+            }
+            Command::AddWidget { kind, side, title } => {
+                let id = {
+                    let mut cfg = self.map.cfg.clone();
+                    let id = cfg.add_widget(kind, side, &title);
+                    self.edit(cfg);
+                    id
+                };
+                self.map.widget_focus = Some(id.into());
+                self.map.widget_draft.clear();
+                self.map.cam.fly_home();
+                self.say(format!("Added {title} on the {} side", side.label()));
+            }
+            Command::RemoveWidget { id } => {
+                if self.map.widget_focus.as_deref() == Some(id.as_str()) {
+                    self.map.widget_focus = None;
+                    self.map.widget_draft.clear();
+                }
+                self.change(|cfg| {
+                    cfg.remove_widget(&id);
+                });
+                self.say("Widget removed. Ctrl+Z to undo");
+            }
+            Command::MoveWidget { id, side } => {
+                self.change(|cfg| {
+                    cfg.move_widget_side(&id, side);
+                });
+                self.say(format!("Moved widget to the {} side", side.label()));
             }
             Command::Tiling { on } => {
                 self.change(|cfg| cfg.tiling = on);
@@ -198,10 +236,16 @@ impl Host {
 
     fn pin(&mut self, pin: Pin) {
         let mut cfg = self.map.cfg.clone();
+        if let Some(g) = &pin.group {
+            if !cfg.groups.contains(g) {
+                cfg.groups.push(g.clone());
+            }
+        }
         let name = pin.title.clone();
+        let dest = crate::ui::pin_menu::group_label(pin.group.as_deref()).to_string();
         let new = cfg.pin(pin);
         self.edit(cfg);
-        self.say(if new { format!("Pinned {name}") } else { format!("{name} is already pinned") });
+        self.say(if new { format!("Pinned {name} to {dest}") } else { format!("{name} is already in {dest}") });
     }
 
     fn dock(&mut self, dock: Dock) {

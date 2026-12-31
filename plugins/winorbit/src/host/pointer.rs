@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 use orbit_core::layout::Grip;
-use orbit_core::{AltTabStyle, WheelMode, R, V2};
+use orbit_core::{R, V2};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -11,6 +11,7 @@ use super::window::POINTER;
 use super::Host;
 use crate::data::sound::Ask;
 use crate::ui::hud::Action;
+use crate::ui::widgets::WidgetAct;
 use crate::ui::world::Thing;
 
 pub(super) struct Press {
@@ -22,9 +23,10 @@ pub(super) struct Press {
 }
 
 impl Host {
-    /// Shows what dragging here would do.
+    /// Shows what dragging or clicking here would do.
     fn point(&mut self, p: V2) {
         let shape = match self.map.grip(p) {
+            None if self.map.over_button(p) => IDC_HAND,
             None => IDC_ARROW,
             Some(Grip::Move) => IDC_SIZEALL,
             Some(Grip::Edge(0, _)) => IDC_SIZENS,
@@ -45,7 +47,9 @@ impl Host {
             return;
         }
         self.pad.driving = false;
+        let prev_btn = self.map.over_button(self.mouse);
         self.mouse = p;
+        self.map.pointer = p;
         if self.slide(p) {
             return;
         }
@@ -54,14 +58,40 @@ impl Host {
             return;
         }
         self.point(p);
+        if self.map.photo.open {
+            if let Some(pr) = &mut self.press {
+                if !pr.dragging && p.dist(pr.at) > 6.0 * self.map.s {
+                    pr.dragging = true;
+                    self.map.photo_dragging = true;
+                }
+                if pr.dragging {
+                    self.map.photo.drag(p.x - pr.last.x, p.y - pr.last.y);
+                    (pr.last, pr.when) = (p, Instant::now());
+                    self.moving = true;
+                    return;
+                }
+            }
+            self.dirty |= prev_btn != self.map.over_button(p);
+            return;
+        }
+        if prev_btn || self.map.over_button(p) {
+            self.dirty = true;
+        }
         if let Some(pr) = &mut self.press {
             if !pr.dragging && !pr.on_hud && p.dist(pr.at) > 5.0 * self.map.s {
                 pr.dragging = true;
-                self.map.take(pr.at);
+                if !self.map.take(pr.at) {
+                    self.map.begin_card_drag(pr.at);
+                }
             }
             if pr.dragging && self.map.holding() {
                 let snap = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
                 self.map.carry(V2 { x: p.x - pr.at.x, y: p.y - pr.at.y }, snap);
+                self.moving = true;
+                return;
+            }
+            if pr.dragging && self.map.dragging_card() {
+                self.map.move_card_drag(p);
                 self.moving = true;
                 return;
             }
@@ -85,6 +115,14 @@ impl Host {
 
     pub(super) fn mouse_down(&mut self, at: V2) {
         self.pad.driving = false;
+        self.map.pointer = at;
+        if self.map.widget_focus.is_some()
+            && !matches!(self.map.hit(at).map(|h| &h.act), Some(Action::Widget(WidgetAct::Focus(_))))
+        {
+            self.map.widget_focus = None;
+            self.map.widget_draft.clear();
+            self.dirty = true;
+        }
         if self.map.menu.open && !self.map.over_menu(at) {
             // A click elsewhere only closes it.
             self.map.menu.open = false;
@@ -112,10 +150,20 @@ impl Host {
         self.map.slide = None;
         self.map.bar = None;
         let Some(pr) = self.press.take() else { return };
+        if std::mem::take(&mut self.map.photo_dragging) {
+            self.map.photo.end_drag(self.map.vp.w);
+            self.moving = true;
+            return;
+        }
         if self.map.holding() {
             if let Some(cfg) = self.map.drop_block(true) {
                 self.edit(cfg);
             }
+            self.moving = true;
+            return;
+        }
+        if self.map.dragging_card() {
+            self.finish_card_drop();
             self.moving = true;
             return;
         }
@@ -124,7 +172,23 @@ impl Host {
             self.moving = true;
             return;
         }
-        let Some((act, thing, rect)) = self.map.hit(p).map(|h| (h.act.clone(), h.thing.clone(), h.rect)) else { return };
+        self.click_at(p);
+    }
+
+    /// Click or touch tap at `p`: switches to another group or zooms out when clicking outside the current group.
+    pub(super) fn click_at(&mut self, p: V2) {
+        if let Some((t, r)) = self.map.other_group_at(p) {
+            self.map.fly_to_rect(&t, r);
+            self.moving = true;
+            return;
+        }
+        let Some((act, thing, rect)) = self.map.hit(p).map(|h| (h.act.clone(), h.thing.clone(), h.rect)) else {
+            if !self.map.at_home() {
+                self.map.up();
+                self.moving = true;
+            }
+            return;
+        };
         // These already open on a single click; a double-click must not open them twice.
         let opens = |t: &Thing| matches!(t, Thing::App(_) | Thing::Link(_) | Thing::Dock(_) | Thing::Window(_));
         self.last_click = thing.filter(|t| !opens(t)).map(|t| (t, self.map.now));
@@ -149,6 +213,10 @@ impl Host {
         let Some(pr) = self.press.take() else { return };
         if self.map.holding() {
             self.map.drop_block(false); // put back, as Esc does
+        } else if std::mem::take(&mut self.map.photo_dragging) {
+            self.map.photo.end_drag(self.map.vp.w);
+        } else if self.map.dragging_card() {
+            self.map.cancel_card_drag();
         } else if pr.dragging {
             self.map.cam.end_drag(pr.when.elapsed().as_secs_f64());
         }
@@ -156,6 +224,11 @@ impl Host {
     }
 
     pub(super) fn double_click(&mut self) {
+        if self.map.photo.open {
+            self.map.photo.toggle_zoom();
+            self.moving = true;
+            return;
+        }
         // The first click already started flying, so the cursor may be over something
         // else by now. The double-click still means the thing that was clicked.
         let recent = self.last_click.take().filter(|c| self.map.now - c.1 < 0.6);
@@ -166,6 +239,10 @@ impl Host {
 
     pub(super) fn right_click(&mut self, p: V2) {
         self.moving = true;
+        if self.map.photo.open {
+            self.map.photo.close();
+            return;
+        }
         if std::mem::take(&mut self.map.menu.open) && self.map.over_hud(p) {
             return;
         }
@@ -184,103 +261,6 @@ impl Host {
         }
         if let Some(Thing::Window(h)) = self.map.hit(p).and_then(|h| h.thing.clone()) {
             self.act(Action::Close(h));
-        }
-    }
-
-    /// Over a text file that fills most of the view the wheel scrolls it. A turn that began as
-    /// zooming goes on zooming, and one that reaches the end of the text does not start to.
-    pub(super) fn wheel_reads(&mut self, notches: f64) -> bool {
-        if self.map.palette.open || self.map.menu.open {
-            return false;
-        }
-        let was = self.reading.1 && !self.fresh;
-        let read = (self.fresh || was) && self.map.scroll_text(self.mouse, -notches * 3.0) || was;
-        self.reading.1 = read;
-        if read {
-            self.settle = None;
-            self.moving = true;
-            if !std::mem::replace(&mut self.told, true) {
-                self.say("Ctrl + wheel zooms, Esc goes back");
-            }
-        }
-        read
-    }
-
-    pub(super) fn wheel(&mut self, notches: f64, sideways: bool) {
-        if self.map.palette.open {
-            return self.move_selection(if notches > 0.0 { -1 } else { 1 });
-        }
-        if sideways {
-            self.map.neighbour(if notches > 0.0 { -1 } else { 1 });
-            self.moving = true;
-            return;
-        }
-        if self.map.menu.open {
-            if self.map.over_menu(self.mouse) {
-                return;
-            }
-            self.map.menu.open = false;
-        }
-        let now = Instant::now();
-        let inward = notches > 0.0;
-        if inward && self.fresh && self.open_filling(self.mouse) {
-            return;
-        }
-        let free = self.map.cfg.wheel_mode == WheelMode::Free;
-        let at = if free { self.mouse } else { self.map.aimed(self.mouse) };
-        match self.map.cfg.wheel_mode {
-            WheelMode::Free => {}
-            WheelMode::Settle => self.settle = Some((now + std::time::Duration::from_millis(170), inward)),
-            WheelMode::Step => {
-                // Touchpads send many small movements, which add up to one step.
-                let (sum, last) = self.wheel;
-                let fresh = last.elapsed().as_millis() > 350 || (sum > 0.0) != inward;
-                let sum = if fresh { notches } else { sum + notches };
-                self.wheel = (sum, now);
-                if sum.abs() < 0.99 {
-                    return;
-                }
-                self.wheel.0 = 0.0;
-                self.moving = true;
-                if !self.map.step_view(at, inward) && inward {
-                    self.enter_window_at(at, 0.4);
-                }
-                return;
-            }
-        }
-        self.map.limit_zoom(at);
-        self.map.cam.wheel(notches * 0.34 * self.map.cfg.wheel_zoom, at);
-        self.moving = true;
-        // Zooming into a window far enough enters it.
-        if inward {
-            self.enter_window_at(at, 0.72);
-        }
-    }
-
-    /// Opens the app, game, place or file at this point if the view has already closed in on
-    /// it. The wheel has to pause first, so that zooming in fast never launches anything.
-    pub(super) fn open_filling(&mut self, p: V2) -> bool {
-        if !self.map.cfg.scroll_opens || self.map.cam.in_flight() || self.map.over_hud(p) {
-            return false;
-        }
-        let Some(t) = self.map.filling(p) else { return false };
-        self.settle = None;
-        self.wheel.0 = 0.0;
-        // Primary goes to an app that is already running.
-        self.act(if matches!(t, Thing::App(_)) { Action::Primary(t) } else { Action::Open(t) });
-        true
-    }
-
-    /// Enters the window whose preview is at this point if it covers this much of the view.
-    pub(super) fn enter_window_at(&mut self, p: V2, cover: f64) {
-        let Some(h) = self.map.hits.iter().rev().find(|h| h.rect.contains(p)) else { return };
-        let Some(t) = h.thing.clone() else { return };
-        // A workspace is entered as a whole, by the window at this point or else the topmost one.
-        let r = self.map.world.picture_of(&t).map_or(h.rect, |r| self.map.cam.to_screen(r));
-        if r.w > self.map.vp.w * cover {
-            if let Some(w) = self.window_of(&t).or(self.map.world.front_of(&t)) {
-                self.leave_by(Some(w), true, AltTabStyle::Fly, matches!(t, Thing::Dock(_)));
-            }
         }
     }
 }

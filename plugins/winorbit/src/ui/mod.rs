@@ -2,6 +2,7 @@
 pub mod assets;
 mod assets_budget;
 mod block_menu;
+pub mod card_drag;
 pub mod cards;
 pub mod hub;
 pub mod hud;
@@ -9,12 +10,15 @@ pub mod map;
 pub mod menu;
 mod options;
 pub mod palette;
+pub mod photo_viewer;
 mod pills;
+pub mod pin_menu;
 pub mod power;
 pub mod places;
 pub mod pulse;
 pub mod reader;
 mod status;
+pub mod widgets;
 pub mod world;
 
 use orbit_core::Col;

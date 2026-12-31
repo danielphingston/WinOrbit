@@ -38,6 +38,7 @@ impl Cluster {
             Fill::Tiered { gap } => layout::tiered(n, area, gap),
             Fill::Shelves(cards) => self.arrange_shelves(&specs, area, cards),
             Fill::Single => vec![g.inset(8.0)],
+            Fill::Widget => vec![],
         };
         for i in &mut self.items {
             i.leaving = true;
@@ -71,6 +72,10 @@ impl Cluster {
 
     pub fn is_dock(&self) -> bool {
         self.fill == Fill::Single
+    }
+
+    pub fn is_widget(&self) -> bool {
+        self.fill == Fill::Widget
     }
 
     /// Lays out the shelves and returns a cell for every item. Items come sorted by shelf.

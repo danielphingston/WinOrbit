@@ -10,6 +10,7 @@ use super::sound::STEP;
 use super::Host;
 use crate::data::sound::Ask;
 use crate::ui::hud::Action;
+use crate::ui::widgets::{self, WidgetKey};
 use crate::ui::world::Thing;
 use crate::ui::{palette, places};
 
@@ -17,14 +18,55 @@ impl Host {
     pub(super) fn key(&mut self, k: VIRTUAL_KEY) {
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         self.dirty = true;
+        if self.map.photo.open {
+            return self.photo_key(k);
+        }
         if ctrl {
             self.ctrl_key(k);
         } else if self.map.menu.open {
             self.menu_key(k);
         } else if self.map.palette.open {
             self.palette_key(k);
+        } else if self.map.widget_focus.is_some() {
+            self.widget_key(k);
         } else {
             self.map_key(k);
+        }
+    }
+
+    fn photo_key(&mut self, k: VIRTUAL_KEY) {
+        self.moving = true;
+        match k {
+            VK_ESCAPE | VK_BACK => self.map.photo.close(),
+            VK_LEFT | VK_PRIOR => { self.map.photo.step(-1, self.map.vp.w); }
+            VK_RIGHT | VK_NEXT => { self.map.photo.step(1, self.map.vp.w); }
+            VK_HOME => self.map.photo.jump(true),
+            VK_END => self.map.photo.jump(false),
+            VK_RETURN => if let Some(p) = self.map.photo.current().cloned() {
+                self.map.photo.close();
+                self.open_external(&p);
+            },
+            _ => {}
+        }
+    }
+
+    fn widget_key(&mut self, k: VIRTUAL_KEY) {
+        let key = match k {
+            VK_RETURN => WidgetKey::Enter,
+            VK_BACK => WidgetKey::Backspace,
+            VK_ESCAPE => WidgetKey::Escape,
+            _ => return,
+        };
+        let Some(id) = self.map.widget_focus.clone() else { return };
+        let mut cfg = self.map.cfg.clone();
+        if let Some(w) = cfg.widget_mut(&id) {
+            let (changed, stay) = widgets::get(&w.kind).on_key(w, &mut self.map.widget_draft, key);
+            if changed {
+                self.edit(cfg);
+            }
+            if !stay {
+                self.map.widget_focus = None;
+            }
         }
     }
 
@@ -139,6 +181,10 @@ impl Host {
                 self.map.drop_block(false);
                 self.press = None;
             }
+            VK_ESCAPE if self.map.dragging_card() => {
+                self.map.cancel_card_drag();
+                self.press = None;
+            }
             VK_ESCAPE | VK_BACK => {
                 if !self.map.up() && k == VK_ESCAPE {
                     self.go_back();
@@ -189,6 +235,20 @@ impl Host {
     pub(super) fn char(&mut self, c: u16) {
         let Some(ch) = typed::character(&mut self.high_half, c) else { return };
         self.dirty = true;
+        if self.map.photo.open {
+            return;
+        }
+        if let Some(id) = self.map.widget_focus.clone() {
+            if !ch.is_control() {
+                let mut cfg = self.map.cfg.clone();
+                if let Some(w) = cfg.widget_mut(&id) {
+                    if widgets::get(&w.kind).on_char(w, &mut self.map.widget_draft, ch) {
+                        self.edit(cfg);
+                    }
+                }
+            }
+            return;
+        }
         if self.map.menu.open {
             // Typing goes on to the search; Enter, Esc and Backspace were for the menu.
             if ch.is_control() || ch == ' ' {

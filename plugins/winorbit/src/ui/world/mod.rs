@@ -28,7 +28,7 @@ pub struct World {
     away: Vec<Spec>,
     pub bounds: R,
     aspect: f64,
-    home: String,
+    pub home: String,
     /// A block being moved or resized by the user, and where it is now.
     pub held: Option<(Arc<str>, R)>,
     /// Stiffness of everything moving into place.

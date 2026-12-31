@@ -71,6 +71,8 @@ pub enum Msg {
     Done(Result<String, String>),
     /// A wallpaper was chosen, or the dialog cancelled.
     Picture(Option<String>),
+    /// A folder or file was picked to pin into an optional group (`is_dir` = folder).
+    PickedPin(Option<String>, Option<String>, bool),
     /// What the computer plays.
     Heard(Box<Spectrum>),
     /// The colours of an image file, or of the album cover.

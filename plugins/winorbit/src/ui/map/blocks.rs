@@ -5,6 +5,8 @@ use orbit_core::layout::{place, Grip, TITLE_H};
 use orbit_core::{Config, R, V2};
 
 use super::Map;
+use crate::ui::hud::Action;
+use crate::ui::photo_viewer::PhotoAct;
 use crate::ui::world::HUB;
 
 /// Above this share of its radius the circle can be taken and moved.
@@ -65,11 +67,31 @@ impl Map {
         Some((HUB.into(), grip))
     }
 
+    /// True when `p` sits over a clickable button/control that should show a hand cursor and not drag a block.
+    pub fn over_button(&self, p: V2) -> bool {
+        let Some(h) = self.hit(p) else { return false };
+        matches!(
+            h.act,
+            Action::AddPinMenu(_)
+                | Action::Home
+                | Action::Back
+                | Action::Options
+                | Action::Search
+                | Action::Power
+                | Action::MenuRow(..)
+                | Action::Widget(_)
+                | Action::Terminal(_)
+                | Action::ViewPhoto(_)
+                | Action::OpenExternal(_)
+                | Action::Photo(PhotoAct::Prev | PhotoAct::Next | PhotoAct::Close | PhotoAct::OpenExternal)
+        ) || (h.thing.is_none() && matches!(h.act, Action::Open(_) | Action::Run(_) | Action::Fly(_)))
+    }
+
     /// What dragging at this point would do, for the mouse pointer.
     pub fn grip(&self, p: V2) -> Option<Grip> {
         match &self.hold {
             Some(h) => Some(h.grip),
-            None if self.over_hud(p) => None,
+            None if self.over_hud(p) || self.over_button(p) => None,
             None => self.block_at(p)?.1,
         }
     }
@@ -81,6 +103,9 @@ impl Map {
 
     /// Takes the block at this point, if there is one to take.
     pub fn take(&mut self, p: V2) -> bool {
+        if self.over_hud(p) || self.over_button(p) {
+            return false;
+        }
         let Some((id, Some(grip))) = self.block_at(p) else { return false };
         let Some(from) = self.block_rect(&id) else { return false };
         self.hold = Some(Hold { id, from, grip, at: self.cam.point_to_world(p), lines: [None; 2] });

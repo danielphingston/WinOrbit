@@ -16,9 +16,11 @@ use orbit_core::{Camera, Config, Spring, Target, Theme, R, V2};
 use self::blocks::Hold;
 use self::neighbour::Spot;
 use super::assets::Assets;
+use super::card_drag::CardDrag;
 use super::cards::{Crumb, Hit};
 use super::menu::Menu;
 use super::palette::Palette;
+use super::photo_viewer::PhotoViewer;
 use super::pulse::Pulse;
 use super::world::{Sources, Thing, World};
 use crate::data::loader::{ImgSrc, Job, Loader};
@@ -58,6 +60,18 @@ pub struct Map {
     pub bar: Option<Arc<str>>,
     /// The block the user is moving or resizing.
     hold: Option<Hold>,
+    /// A card being dragged onto Pinned or a pin group.
+    pub card_drag: Option<CardDrag>,
+    /// Touch long-press progress ring `(screen_pos, 0..1)` drawn on the HUD.
+    pub touch_ring: Option<(V2, f64)>,
+    /// Last pointer screen position for button hover highlights.
+    pub pointer: V2,
+    /// In-home photo viewer overlay state.
+    pub photo: PhotoViewer,
+    pub photo_dragging: bool,
+    /// Currently focused Home widget id (receives keyboard input) and its transient input draft.
+    pub widget_focus: Option<Arc<str>>,
+    pub widget_draft: String,
     pub hits: Vec<Hit>,
     pub hud_hits: Vec<Hit>,
     pub crumbs: Vec<Crumb>,
@@ -115,6 +129,13 @@ impl Map {
             hud_hits: vec![],
             bar: None,
             hold: None,
+            card_drag: None,
+            touch_ring: None,
+            pointer: V2::default(),
+            photo: PhotoViewer::default(),
+            photo_dragging: false,
+            widget_focus: None,
+            widget_draft: String::new(),
             crumbs: vec![],
             toast: None,
             vp,

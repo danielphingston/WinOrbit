@@ -4,6 +4,7 @@ use orbit_core::{Command, Config, Side};
 use super::hud::Action;
 use super::map::Map;
 use super::power::power_entries;
+use super::widgets::{self, WidgetAct};
 use super::world::{Thing, GAMES, HUB, WINDOWS};
 use crate::sys::menu::{item, Entry};
 
@@ -39,7 +40,24 @@ impl Map {
 
     /// The right-click menu of a block. `on` is what the pointer is on inside it.
     pub fn block_entries(&self, id: &str, on: Option<&Thing>) -> Vec<Entry<Action>> {
-        let mut m = vec![item("Larger", Action::Scale(id.into(), 1.2)), item("Smaller", Action::Scale(id.into(), 1.0 / 1.2))];
+        let mut m = vec![];
+        if let Some(group) = super::pin_menu::pin_group_of(id) {
+            m.extend(super::pin_menu::add_to_group_entries(self, group.clone()));
+            if let Some(name) = group {
+                m.push(item(format!("Delete group \"{name}\""), Action::DeleteGroup(name)));
+            }
+            m.push(Entry::Line);
+        } else if let Some(wid) = widgets::widget_id_of(id) {
+            if let Some(w) = self.cfg.widget(wid) {
+                let other = if w.side == Side::Left { Side::Right } else { Side::Left };
+                let label = format!("Move to the {} side", other.label());
+                m.push(item(label, Action::Widget(WidgetAct::MoveSide(wid.into(), other))));
+                m.push(item("Remove widget", Action::Widget(WidgetAct::Remove(wid.into()))));
+                m.push(Entry::Sub("Add widget".into(), widgets::add_widget_submenu()));
+                m.push(Entry::Line);
+            }
+        }
+        m.extend([item("Larger", Action::Scale(id.into(), 1.2)), item("Smaller", Action::Scale(id.into(), 1.0 / 1.2))]);
         if self.cfg.place_of(id).is_some() {
             m.push(item("Reset size and position", Action::ResetBlock(id.into())));
         }
@@ -55,6 +73,9 @@ impl Map {
             m.push(item("Remove from home", Action::Run(away)));
         }
         m.push(Entry::Sub("Blocks on home".into(), self.block_rows()));
+        if widgets::widget_id_of(id).is_none() {
+            m.push(Entry::Sub("Add widget (Notes, To-Do)".into(), widgets::add_widget_submenu()));
+        }
         m.push(item("Reset all blocks", Action::Run(Command::ResetBlocks)));
         if id == HUB {
             m.push(Entry::Line);
@@ -74,7 +95,7 @@ fn set_of(on: Option<&Thing>) -> Option<&str> {
 
 /// What takes a block away. The clock and the windows stay: Alt+Tab goes by them.
 fn removal(cfg: &Config, id: &str) -> Option<Command> {
-    if id == HUB || id == WINDOWS {
+    if id == HUB || id == WINDOWS || widgets::widget_id_of(id).is_some() {
         return None;
     }
     let is = |side: Side, command: &str| id == format!("dock:{}:{command}", side.label());

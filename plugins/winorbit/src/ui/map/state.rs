@@ -69,7 +69,16 @@ impl Map {
 
     /// Changes whenever the HUD would look different; `None` while it is animating.
     pub fn hud_state(&self) -> Option<u64> {
-        if self.theme_t < 1.0 || self.menu.visible() || self.palette.open || self.palette.show.x > 0.01 || self.toast.is_some() || self.stats.is_some() {
+        if self.theme_t < 1.0
+            || self.menu.visible()
+            || self.palette.open
+            || self.palette.show.x > 0.01
+            || self.toast.is_some()
+            || self.stats.is_some()
+            || self.card_drag.is_some()
+            || self.touch_ring.is_some()
+            || self.photo.visible()
+        {
             return None;
         }
         if self.unfold.x != self.cfg.buttons_open as u8 as f64 {
@@ -182,6 +191,7 @@ impl Map {
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);
         moving |= self.unfold.settle(self.cfg.buttons_open as u8 as f64, 22.0, dt, 0.004);
         moving |= self.step_menu(dt);
+        moving |= self.photo.tick(dt, self.photo_dragging);
         moving |= self.assets.reader.step(dt);
         if self.theme_t < 1.0 {
             self.theme_t += dt / 0.35;

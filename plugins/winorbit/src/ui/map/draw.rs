@@ -11,7 +11,9 @@ use crate::sys::windows::ThumbReq;
 use crate::ui::a;
 use crate::ui::cards::{Hit, Painter};
 use crate::ui::hud::Action;
+use crate::ui::pin_menu::pin_group_of;
 use crate::ui::pulse::{shine, swell};
+use crate::ui::widgets::{self, DrawCtx};
 use crate::ui::world::{Cluster, Item, Thing};
 
 impl Map {
@@ -74,11 +76,23 @@ impl Map {
             p.hits.push(Hit { rect: sr, act: Action::Primary(th.clone()), thing: Some(th) });
             p.crumb(&c.title, &sr);
             let radius = (12.0 * z).min(26.0 * self.s);
-            p.g.fill(&sr, radius, a(t.card, if papered { 0.66 } else { 0.42 }));
+            let drop_hl = self.card_drag.as_ref().and_then(|d| d.drop_highlight(&c.id));
+            let fill_alpha = match drop_hl {
+                Some(true) => 0.88,
+                Some(false) => if papered { 0.74 } else { 0.56 },
+                None => if papered { 0.66 } else { 0.42 },
+            };
+            p.g.fill(&sr, radius, a(t.card, fill_alpha));
             let near = matches!(p.hover, Some(Thing::Cluster(id)) if id == &c.id);
-            if is_held(&c) {
-                p.g.fill(&sr, radius, a(t.card, 0.92));
-                p.g.stroke(&sr, radius, 2.0 * self.s, a(t.accent, 0.95));
+            if is_held(&c) || drop_hl == Some(true) {
+                if is_held(&c) {
+                    p.g.fill(&sr, radius, a(t.card, 0.92));
+                } else {
+                    p.g.fill(&sr, radius, a(t.accent, 0.14));
+                }
+                p.g.stroke(&sr, radius, 2.2 * self.s, a(t.accent, 0.95));
+            } else if drop_hl == Some(false) {
+                p.g.stroke(&sr, radius, 1.5 * self.s, a(t.accent, 0.55));
             } else {
                 p.g.stroke(&sr, radius, self.s, a(t.border, if near { 0.9 } else { 0.45 }));
             }
@@ -100,8 +114,33 @@ impl Map {
             let px = (TITLE_H * z * 0.44).min(24.0 * self.s);
             let (x, y) = (sr.x + 14.0 * z, sr.y + TITLE_H * z * 0.62 - px * 0.68);
             let w = p.g.text(&c.title, Font::Bold, px, x, y, sr.w * 0.5, Align::Left, t.text);
-            let room = sr.w - w - 44.0 * z;
-            p.g.text(&c.note, Font::Body, px * 0.88, sr.right() - 14.0 * z, y + px * 0.1, room, Align::Right, t.muted);
+            let pin_btn_w = if let Some(group) = pin_group_of(&c.id).filter(|_| px >= 8.0 * self.s) {
+                let bh = (TITLE_H * z * 0.62).clamp(20.0 * self.s, 28.0 * self.s);
+                let bw = bh;
+                let bx = sr.right() - bw - 10.0 * z;
+                let by = sr.y + (TITLE_H * z - bh) * 0.5;
+                let br = R::new(bx, by, bw, bh);
+                let hit_r = br.inset(-4.0 * self.s);
+                let hi = hit_r.contains(self.pointer);
+                p.g.fill(&br, bh * 0.35, a(t.accent, if hi { 0.38 } else { 0.2 }));
+                p.g.stroke(&br, bh * 0.35, if hi { 1.4 * self.s } else { self.s }, a(t.accent, if hi { 0.95 } else { 0.6 }));
+                p.g.text("+", Font::Bold, bh * 0.68, br.center().x, br.center().y - bh * 0.46, bw, Align::Center, if hi { t.text } else { t.accent });
+                p.hits.push(Hit { rect: hit_r, act: Action::AddPinMenu(group), thing: None });
+                bw + 16.0 * z
+            } else {
+                0.0
+            };
+            let room = sr.w - w - 44.0 * z - pin_btn_w;
+            p.g.text(&c.note, Font::Body, px * 0.88, sr.right() - 14.0 * z - pin_btn_w, y + px * 0.1, room, Align::Right, t.muted);
+            if c.is_widget() {
+                if let Some(w) = widgets::widget_id_of(&c.id).and_then(|id| self.cfg.widget(id)) {
+                    let body = R::new(sr.x + 10.0 * z, sr.y + TITLE_H * z + 4.0 * z, (sr.w - 20.0 * z).max(1.0), (sr.h - TITLE_H * z - 14.0 * z).max(1.0));
+                    let focused = self.widget_focus.as_deref() == Some(w.id.as_str());
+                    let mut ctx = DrawCtx { g: p.g, t, s: self.s, z, pointer: self.pointer, focused, draft: &self.widget_draft, hits: p.hits };
+                    widgets::get(&w.kind).draw(&mut ctx, w, body);
+                }
+                continue;
+            }
             if c.items.is_empty() {
                 let px = px * 0.95;
                 p.g.text(c.hint, Font::Body, px, sr.center().x, sr.center().y, sr.w * 0.9, Align::Center, t.muted);

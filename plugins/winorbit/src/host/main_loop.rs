@@ -64,8 +64,8 @@ impl Host {
     }
 
     fn idle_ms(&self) -> u32 {
-        if self.settle.is_some() {
-            return 20;
+        if self.settle.is_some() || self.touch.needs_tick() {
+            return 16;
         }
         if self.check_focus.is_some() || (self.switching.is_some() && !self.map.staying) {
             return 20;
@@ -132,6 +132,7 @@ impl Host {
         if self.map.next_change() == Some(0.0) {
             self.dirty = true;
         }
+        self.touch_tick();
         self.listen();
         self.free_when_resting();
         self.check_hot_edge();
@@ -148,7 +149,7 @@ impl Host {
         }
         let Some((p, mon, held)) = hot_edge::probe() else { return };
         let blocked = held
-            || self.press.is_some()
+            || self.press.is_some() || self.touch.active()
             || self.switching.is_some()
             || self.map.menu.open
             || self.map.palette.open
