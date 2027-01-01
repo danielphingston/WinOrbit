@@ -68,7 +68,8 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Pinch | Zooms, and comes to rest at the nearest view |
 | Hold | Menu, as with a right-click |
 | Hold, then move | Carries the block or card. A window goes to one half of the screen at either side |
-| Pull up the bar at the bottom of a program | Home. Rest before letting go for the windows |
+| Tap the bar at the bottom of a program, or pull it up | Home. Rest before letting go for the windows |
+| Push that bar aside | The app used before it |
 
 The bar only shows on touch screens after a touch, gets out of the way of the mouse and stays out of full-screen programs. The keyboard on the screen comes for the search, notes and to-do lists, unless a real one is attached. The back button on the side of a mouse goes one level out.
 
