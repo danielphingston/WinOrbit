@@ -90,7 +90,7 @@ impl Map {
             Entry::Sub("Behaviour".into(), behaviour),
             Entry::Line,
             Entry::Sub("Pin apps & folders".into(), super::pin_menu::add_to_group_entries(self, None)),
-            Entry::Sub("Add widget (Notes, To-Do)".into(), super::widgets::add_widget_submenu()),
+            Entry::Sub("Widgets (Notes, To-Do)".into(), super::widgets::manage_widget_submenu(c)),
             item("Show an app on the left…", Action::Type("left ")),
             item("Show an app on the right…", Action::Type("right ")),
             item("New group of pins…", Action::Type("group ")),

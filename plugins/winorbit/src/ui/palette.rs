@@ -1,7 +1,7 @@
 //! Type-to-search across everything on the map plus commands.
 use std::collections::HashSet;
 
-use orbit_core::{command, search, Command, Dock, Pin, Side, Target};
+use orbit_core::{command, search, Command, Dock, Pin, Side, Target, Widget};
 
 use super::hud::Action;
 use super::world::{command_for, Body, Spec, Thing, World, APPS_FOLDER};
@@ -55,7 +55,7 @@ impl Palette {
         self.sel = 0;
     }
 
-    pub fn update(&mut self, world: &World, apps: &[App], themes: &[(String, String)]) {
+    pub fn update(&mut self, world: &World, apps: &[App], themes: &[(String, String)], widgets: &[Widget]) {
         let q = self.text.trim().to_lowercase();
         self.found.clear();
         if q.is_empty() {
@@ -96,6 +96,18 @@ impl Palette {
             let ok = !careful || (q.len() >= 4 && title.to_lowercase().starts_with(&q));
             if let Some(score) = search::score(&q, &title).filter(|_| ok) {
                 hits.push((score - 2.0, found(title, "Command", cmd)));
+            }
+        }
+        for w in widgets {
+            let label = super::widgets::get(&w.kind).label().to_lowercase();
+            let side = w.side.label();
+            let title = format!("Delete {label} ({side})");
+            let alt = format!("Remove {label} ({side})");
+            let score = [search::score(&q, &title), search::score(&q, &alt).map(|x| x - 2.0)].into_iter().flatten().reduce(f64::max);
+            if let Some(score) = score {
+                let sub = super::widgets::widget_snippet(w).unwrap_or_default();
+                let at = Some(Thing::Cluster(format!("widget:{}", w.id).into()));
+                hits.push((score - 1.0, Found { title, sub, kind: "Widget", icon: None, act: Action::Run(Command::RemoveWidget { id: w.id.clone() }), at }));
             }
         }
         if let Some((title, cmd)) = command::parse(&self.text, |p| std::path::Path::new(p).is_dir()) {
@@ -189,4 +201,27 @@ fn place_hits(q: &str, side: Option<Side>, world: &World, apps: &[App]) -> Vec<(
 
 fn found(title: String, kind: &'static str, cmd: Command) -> Found {
     Found { title, sub: String::new(), kind, icon: None, act: Action::Run(cmd), at: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orbit_core::Config;
+
+    #[test]
+    fn palette_finds_delete_commands_for_existing_widgets() {
+        let mut cfg = Config::default();
+        let nid = cfg.add_widget("note", Side::Left, "Sticky Note");
+        let tid = cfg.add_widget("todo", Side::Right, "To-Do");
+        let world = World::new(16.0 / 9.0);
+        let mut p = Palette::default();
+
+        p.open_with("delete sticky");
+        p.update(&world, &[], &[], &cfg.widgets);
+        assert!(p.found.iter().any(|f| f.act == Action::Run(Command::RemoveWidget { id: nid.clone() })));
+
+        p.open_with("remove to-do");
+        p.update(&world, &[], &[], &cfg.widgets);
+        assert!(p.found.iter().any(|f| f.act == Action::Run(Command::RemoveWidget { id: tid.clone() })));
+    }
 }

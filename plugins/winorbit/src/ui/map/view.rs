@@ -78,6 +78,14 @@ impl Map {
         find(&self.hud_hits).map(|i| &self.hud_hits[i]).or_else(|| find(&self.hits).map(|i| &self.hits[i]))
     }
 
+    /// Topmost cluster hit containing `p`, even when a widget control sits above it.
+    pub fn cluster_at(&self, p: V2) -> Option<std::sync::Arc<str>> {
+        self.hits.iter().rev().find_map(|h| match &h.thing {
+            Some(Thing::Cluster(id)) if h.rect.contains(p) => Some(id.clone()),
+            _ => None,
+        })
+    }
+
     pub fn over_hud(&self, p: V2) -> bool {
         self.hud_hits.iter().any(|h| h.rect.contains(p))
     }
@@ -124,7 +132,7 @@ impl Map {
     /// When zoomed into one group, returns another group's `(Thing, world_rect)` if `p` falls inside that other group.
     /// Clicking outside the active group then jumps cleanly to the other group instead of launching a tiny card inside it.
     pub fn other_group_at(&self, p: V2) -> Option<(Thing, R)> {
-        if self.at_home() || self.over_hud(p) {
+        if self.at_home() || self.over_hud(p) || self.over_button(p) {
             return None;
         }
         let cur = self.world.clusters.iter().find(|c| {

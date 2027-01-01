@@ -14,7 +14,7 @@ impl Host {
     pub(super) fn item_menu(&mut self, p: V2) -> bool {
         let vp = self.map.vp;
         let on_block = |t: Option<&Thing>| matches!(t, Some(Thing::Hub | Thing::Cluster(_) | Thing::Shelf(_)));
-        if on_block(self.map.hit(p).and_then(|h| h.thing.as_ref())) {
+        if self.map.hit(p).is_some_and(|h| matches!(h.act, Action::Widget(_)) || on_block(h.thing.as_ref())) {
             return self.block_menu(p);
         }
         let Some((t, r)) = self.map.hit(p).and_then(|h| Some((h.thing.clone()?, h.rect))) else { return false };
@@ -29,10 +29,10 @@ impl Host {
     }
 
     fn block_menu(&mut self, p: V2) -> bool {
-        let on = self.map.hit(p).and_then(|h| h.thing.clone());
+        let on = self.map.hit(p).and_then(|h| h.thing.clone()).or_else(|| self.map.cluster_at(p).map(Thing::Cluster));
         let id = self.map.block(p).or_else(|| match &on {
-            // Allow right-clicking inside a zoomed-in Pinned/pin-group block to add items to it.
-            Some(Thing::Cluster(id)) if pin_menu::pin_group_of(id).is_some() => Some(id.clone()),
+            // Allow right-clicking inside a zoomed-in Pinned/pin-group or widget block.
+            Some(Thing::Cluster(id)) if pin_menu::pin_group_of(id).is_some() || crate::ui::widgets::widget_id_of(id).is_some() => Some(id.clone()),
             _ => None,
         });
         let Some(id) = id else { return false };

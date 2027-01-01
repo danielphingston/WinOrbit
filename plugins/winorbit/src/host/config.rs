@@ -119,10 +119,40 @@ impl Host {
         }
     }
 
+    pub(super) fn remove_widget(&mut self, id: &str) {
+        let Some((title, side)) = self.map.cfg.widget(id).map(|w| (w.title.clone(), w.side)) else { return };
+        if self.map.widget_focus.as_deref() == Some(id) {
+            self.map.widget_focus = None;
+            self.map.widget_draft.clear();
+        }
+        self.change(|cfg| {
+            cfg.remove_widget(id);
+        });
+        let home_x = self.map.cam.home().0.x;
+        let dx = self.map.cam.destination().0.x - home_x;
+        let on_side = match side {
+            orbit_core::Side::Left => dx < -self.map.world.bounds.w * 0.45,
+            orbit_core::Side::Right => dx > self.map.world.bounds.w * 0.45,
+        };
+        if on_side {
+            if !self.map.cfg.widgets.iter().any(|w| w.side == side) {
+                self.map.cam.fly_home();
+            } else if self.map.cam.destination().1 > self.map.cam.home_lz() + 0.05 {
+                self.map.cam.fly(self.map.cam.wing(side == orbit_core::Side::Left));
+            }
+        }
+        self.say(format!("Deleted {title}. Ctrl+Z to undo"));
+    }
+
     pub(super) fn unpin_hovered(&mut self) {
         let Some(t) = self.map.hover.clone() else { return };
         if let Thing::Dock(command) = t {
             return self.run(Command::Undock { command: command.to_string() });
+        }
+        if let Thing::Cluster(id) = &t {
+            if let Some(wid) = crate::ui::widgets::widget_id_of(id) {
+                return self.remove_widget(wid);
+            }
         }
         let mut cfg = self.map.cfg.clone();
         cfg.pins.retain(|p| pin_thing(&p.target) != t);

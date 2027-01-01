@@ -55,7 +55,7 @@ fn add_to_group_inner(map: &Map, group: Option<Arc<str>>, include_groups: bool) 
             m.push(Entry::Sub("Add to group".into(), groups));
         }
         m.push(Entry::Line);
-        m.push(Entry::Sub("Add widget (Notes, To-Do)".into(), super::widgets::add_widget_submenu()));
+        m.push(Entry::Sub("Widgets (Notes, To-Do)".into(), super::widgets::manage_widget_submenu(&map.cfg)));
     }
     m.push(Entry::Line);
     m.push(item("New pin group…", Action::Type("group ")));

@@ -10,7 +10,7 @@ mod todo;
 
 use std::sync::Arc;
 
-use orbit_core::{Command, Side, Theme, Widget, R, V2};
+use orbit_core::{Command, Config, Side, Theme, Widget, R, V2};
 
 use super::cards::Hit;
 use super::hud::Action;
@@ -111,10 +111,50 @@ pub fn add_widget_submenu() -> Vec<Entry<Action>> {
     ]
 }
 
+/// Short preview snippet for distinguishing widgets in menus and search results.
+pub fn widget_snippet(w: &Widget) -> Option<String> {
+    if w.kind == "note" {
+        w.text.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| {
+            let mut s: String = l.chars().take(24).collect();
+            if l.chars().count() > 24 {
+                s.push('…');
+            }
+            s
+        })
+    } else if !w.items.is_empty() {
+        Some(get(&w.kind).note(w))
+    } else {
+        None
+    }
+}
+
+/// Human-readable menu label for an existing widget, e.g. `"Sticky Note (left) · Buy milk"`.
+pub fn widget_summary(w: &Widget) -> String {
+    let side = w.side.label();
+    match widget_snippet(w) {
+        Some(s) => format!("{} ({side}) · {s}", w.title),
+        None => format!("{} ({side})", w.title),
+    }
+}
+
+/// Submenu offering "Add on left", "Add on right", and (when widgets exist) "Delete widget".
+pub fn manage_widget_submenu(cfg: &Config) -> Vec<Entry<Action>> {
+    let mut rows = add_widget_submenu();
+    if !cfg.widgets.is_empty() {
+        let del = cfg
+            .widgets
+            .iter()
+            .map(|w| item(widget_summary(w), Action::Widget(WidgetAct::Remove(w.id.as_str().into()))))
+            .collect();
+        rows.push(Entry::Line);
+        rows.push(Entry::Sub("Delete widget".into(), del));
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orbit_core::Config;
 
     #[test]
     fn registry_exposes_note_and_todo_and_edits_cleanly() {
@@ -123,6 +163,8 @@ mod tests {
         assert_eq!(add_widget_entries(Side::Left).len(), REGISTRY.len());
 
         let mut cfg = Config::default();
+        assert_eq!(manage_widget_submenu(&cfg).len(), 2);
+
         let nid = cfg.add_widget("note", Side::Left, "Sticky Note");
         let w = cfg.widget_mut(&nid).unwrap();
         let mut draft = String::new();
@@ -142,5 +184,19 @@ mod tests {
         assert_eq!(t.items.len(), 1);
         assert_eq!(t.items[0].text, "Buy milk");
         assert!(td.is_empty());
+
+        let menu = manage_widget_submenu(&cfg);
+        assert_eq!(menu.len(), 4);
+        let Entry::Sub(label, del_rows) = &menu[3] else { panic!("expected Delete widget submenu") };
+        assert_eq!(label, "Delete widget");
+        assert_eq!(del_rows.len(), 2);
+        assert!(matches!(
+            &del_rows[0],
+            Entry::Item(text, false, Action::Widget(WidgetAct::Remove(id))) if text == "Sticky Note (left) · H" && &**id == nid.as_str()
+        ));
+        assert!(matches!(
+            &del_rows[1],
+            Entry::Item(text, false, Action::Widget(WidgetAct::Remove(id))) if text == "To-Do (right) · 0 / 1 done" && &**id == tid.as_str()
+        ));
     }
 }

@@ -130,16 +130,7 @@ impl Host {
                 self.map.cam.fly(self.map.cam.wing(side == Side::Left));
                 self.say(format!("Added {title} to the {} wing — pan or swipe to switch", side.label()));
             }
-            Command::RemoveWidget { id } => {
-                if self.map.widget_focus.as_deref() == Some(id.as_str()) {
-                    self.map.widget_focus = None;
-                    self.map.widget_draft.clear();
-                }
-                self.change(|cfg| {
-                    cfg.remove_widget(&id);
-                });
-                self.say("Widget removed. Ctrl+Z to undo");
-            }
+            Command::RemoveWidget { id } => self.remove_widget(&id),
             Command::MoveWidget { id, side } => {
                 self.change(|cfg| {
                     cfg.move_widget_side(&id, side);
