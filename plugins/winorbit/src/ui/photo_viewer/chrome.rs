@@ -187,6 +187,7 @@ impl Map {
         if let Some((now, all)) = self.page_now().filter(|p| p.1 > 1) {
             let at = V2 { x: self.photo_area().center().x, y: self.strip_rect().y - 14.0 * self.ui() };
             self.bubble(g, &format!("Page {now} of {all}"), at, Align::Center, alpha);
+            self.photo_hit(R::centered(at, 150.0 * self.ui(), 38.0 * self.ui()), PhotoAct::AskPage, alpha);
         }
     }
 

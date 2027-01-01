@@ -43,6 +43,9 @@ impl Map {
     pub fn grab_photo(&mut self, p: V2) {
         self.photo.wake();
         self.photo.pause();
+        if self.photo.asks() {
+            return;
+        }
         let hold = if self.photo.grid {
             if self.rail().is_some_and(|r| r.0.contains(p)) { Hold::Rail } else { Hold::Grid }
         } else if self.over_film_bar(p) {
@@ -158,6 +161,9 @@ impl Map {
     }
 
     pub fn pinch_photo(&mut self, k: f64, at: V2, by: V2) {
+        if self.photo.asks() {
+            return;
+        }
         if self.photo.grid {
             self.zoom_grid(k);
             return;
@@ -179,7 +185,9 @@ impl Map {
 
     /// Out of a picture: into the grid it was opened from, or back to the map.
     pub fn back_from_photo(&mut self) {
-        if self.photo.info {
+        if self.photo.asks() {
+            self.photo.no_page();
+        } else if self.photo.info {
             self.photo.info = false;
         } else if !self.photo.grid && self.photo.via_grid {
             self.photo.toggle_grid();

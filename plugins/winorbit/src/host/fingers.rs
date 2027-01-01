@@ -45,7 +45,31 @@ impl Host {
                 self.say(if on { "Pull up the bar at the bottom to come home" } else { "No bar at the bottom of other programs" });
             }
             Command::TouchKeyboard { on } => self.change(|cfg| cfg.touch_keyboard = on),
+            Command::Guide => {
+                (self.map.guide, self.map.menu.open) = (true, false);
+                self.map.palette.close();
+                self.map.search();
+            }
             _ => {}
+        }
+    }
+
+    /// Shows what fingers can do after the first touch, once there is nothing else going on.
+    pub(super) fn offer_guide(&mut self) {
+        let m = &self.map;
+        let busy = m.photo.open || m.palette.open || m.menu.open || m.tray_popup.open || m.widget_focus.is_some() || m.cam.in_flight();
+        if !m.cfg.guide_seen && m.cfg.input != Input::Mouse && self.mode == Mode::Shown && m.at_home() && !busy {
+            (self.map.guide, self.moving) = (true, true);
+        }
+    }
+
+    pub(super) fn close_guide(&mut self) {
+        (self.map.guide, self.moving) = (false, true);
+        if !self.map.cfg.guide_seen {
+            // Undoing something must not bring it back.
+            let old = self.undo.iter_mut().chain(&mut self.redo);
+            old.chain([&mut self.map.cfg]).for_each(|cfg| cfg.guide_seen = true);
+            self.save_error = store::save(&self.map.cfg).err();
         }
     }
 
@@ -74,7 +98,7 @@ impl Host {
 
     /// What the finger that begins to hold this point would carry.
     pub(super) fn liftable(&self, p: V2) -> Lift {
-        if self.map.photo.open || self.map.palette.open || self.map.over_hud(p) {
+        if self.map.photo.open || self.map.palette.open || self.map.guide || self.map.over_hud(p) {
             return Lift::Nothing;
         }
         let on = self.map.hit(p).and_then(|h| h.thing.clone());
@@ -132,9 +156,14 @@ impl Host {
         }
     }
 
+    /// Whether there is something to type in.
+    fn types(&self) -> bool {
+        self.map.palette.open || self.map.widget_focus.is_some() || self.map.photo.asks()
+    }
+
     /// Brings up the keyboard on the screen after a tap on something to type in, unless there is a real one.
     pub(super) fn ask_keyboard(&mut self) {
-        let types = self.map.palette.open || self.map.widget_focus.is_some();
+        let types = self.types();
         if types && self.mode == Mode::Shown && self.map.cfg.touch_keyboard && touch::is_tablet() {
             self.touch.keyboard = true;
             self.keyboard(true);
@@ -143,7 +172,7 @@ impl Host {
 
     /// It goes when there is nothing left to type in.
     pub(super) fn drop_keyboard(&mut self) {
-        let types = self.mode == Mode::Shown && (self.map.palette.open || self.map.widget_focus.is_some());
+        let types = self.mode == Mode::Shown && self.types();
         if self.touch.keyboard && !types {
             self.touch.keyboard = false;
             self.keyboard(false);

@@ -29,7 +29,7 @@ impl PhotoViewer {
         moving |= self.grid_k.settle(on(self.grid), 17.0, dt, 0.002);
         moving |= self.bare_k.settle(on(self.bare), 17.0, dt, 0.002);
         moving |= self.info_k.settle(on(self.info && !self.grid), 22.0, dt, 0.002);
-        let awake = self.open && (self.grid || self.info || now < self.woken + AWAKE);
+        let awake = self.open && (self.grid || self.info || self.asks() || now < self.woken + AWAKE);
         moving |= self.chrome.settle(on(awake), if awake { 24.0 } else { 9.0 }, dt, 0.004);
         moving |= self.strip.settle(self.index as f64, 15.0, dt, 0.002);
         moving |= self.turn.settle(0.0, 16.0, dt, 0.05);

@@ -91,6 +91,8 @@ pub struct Config {
     pub home_handle: bool,
     /// A tap on something to type in brings up the keyboard on the screen, if there is no other.
     pub touch_keyboard: bool,
+    /// The screen about gestures was shown.
+    pub guide_seen: bool,
     /// What the buttons do has been explained once.
     pub controller_explained: bool,
     /// The buttons at the bottom right are unfolded.
@@ -159,6 +161,7 @@ impl Default for Config {
             input: Input::Auto,
             home_handle: true,
             touch_keyboard: true,
+            guide_seen: false,
             controller_explained: false,
             buttons_open: false,
             status_icons: true,

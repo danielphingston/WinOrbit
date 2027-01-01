@@ -63,6 +63,8 @@ pub enum Command {
     Input { input: Input },
     HomeHandle { on: bool },
     TouchKeyboard { on: bool },
+    /// Shows what fingers can do.
+    Guide,
     /// Shows what a taskbar has at its right end, while there is none.
     StatusIcons { on: bool },
     /// Unfolds the buttons at the bottom right.
@@ -173,6 +175,7 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Open at sign-in: off", OpenAtSignIn { on: false }, false);
     add("Game controller: on", Controller { on: true }, false);
     add("Game controller: off", Controller { on: false }, false);
+    add("Touch: show the gestures", Guide, false);
     for input in self::Input::ALL {
         add(&format!("Size of the controls: {}", input.label()), Input { input }, false);
     }

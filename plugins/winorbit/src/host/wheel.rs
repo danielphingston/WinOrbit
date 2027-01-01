@@ -28,6 +28,9 @@ impl Host {
     }
 
     pub(super) fn wheel(&mut self, notches: f64, sideways: bool) {
+        if self.map.guide {
+            return;
+        }
         if self.map.photo.open {
             return self.photo_wheel(notches, sideways);
         }

@@ -39,6 +39,9 @@ impl Host {
         (self.touch.last_move, self.touch.flick) = (now, 0.0);
         if self.touch.contacts.len() >= 2 {
             self.cancel_single_touch();
+            if self.map.guide {
+                return;
+            }
             self.touch.zoomed = 0.0;
             self.map.menu.open = false;
             self.touch.sync_pinch();
@@ -188,6 +191,7 @@ impl Host {
         }
         // Nothing stays pointed at.
         self.map.pointer = V2 { x: -1e5, y: -1e5 };
+        self.offer_guide();
     }
 
     fn touch_tap(&mut self, pos: V2) {
@@ -206,7 +210,7 @@ impl Host {
     /// Drives the touch long-press feedback ring and opens the context menu after `LONG_FIRE_MS`.
     pub(super) fn touch_tick(&mut self) {
         self.drop_keyboard();
-        if !self.touch.needs_tick() || self.map.menu.open || self.map.palette.open {
+        if !self.touch.needs_tick() || self.map.menu.open || self.map.palette.open || self.map.guide {
             self.dirty |= self.map.touch_ring.take().is_some();
             return;
         }

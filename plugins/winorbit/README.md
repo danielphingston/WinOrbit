@@ -54,6 +54,8 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Tap | Hide or show the controls |
 | G, F, I | Grid, favourite, about the file |
 | R, Shift+R | Turn by a quarter |
+| Ctrl+C | Copy the file, to paste it elsewhere |
+| A number, or a tap on the page count | Goes to that page of a PDF |
 | Space | Slideshow. A video plays or rests |
 | Shift+← →, M | Ten seconds back or on, sound on or off |
 | Enter | Open in its own program |
@@ -71,6 +73,10 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Hold, then move | Carries the block or card. A window goes to one half of the screen at either side |
 | Tap the bar at the bottom of a program, or pull it up | Home. Rest before letting go for the windows |
 | Push that bar aside | The app used before it |
+
+A screen shows these gestures once, after the first touch. Options > Touch and mouse > Show the gestures brings it back.
+
+The swipes from the edges of the screen stay with Windows.
 
 The bar only shows on touch screens after a touch, gets out of the way of the mouse and stays out of full-screen programs. The keyboard on the screen comes for the search, notes and to-do lists, unless a real one is attached. The back button on the side of a mouse goes one level out.
 

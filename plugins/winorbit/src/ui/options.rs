@@ -110,6 +110,8 @@ fn input_rows(c: &Config) -> Vec<Entry<Action>> {
         rows.push(Entry::Line);
         rows.push(run("Bar at the bottom that leads home", c.home_handle, Command::HomeHandle { on: !c.home_handle }));
         rows.push(run("Keyboard on the screen", c.touch_keyboard, Command::TouchKeyboard { on: !c.touch_keyboard }));
+        rows.push(Entry::Line);
+        rows.push(run("Show the gestures", false, Command::Guide));
     }
     rows
 }

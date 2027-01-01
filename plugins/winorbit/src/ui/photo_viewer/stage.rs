@@ -41,6 +41,7 @@ impl Map {
         if self.photo.open || k > 0.3 {
             self.draw_controls(g, k);
         }
+        self.draw_question(g, k);
     }
 
     fn draw_current(&mut self, g: &mut Gfx, grid: &Grid, k: f64, gk: f64) {
@@ -262,5 +263,16 @@ impl Map {
             y < mid
         });
         Some(((n.count() + 1).min(pages.len()), pages.len()))
+    }
+
+    /// Puts the top of a page, counted from 1, at the top of the view.
+    pub(super) fn go_to_page(&mut self, n: usize) {
+        let Some(pages) = self.photo.current().and_then(|m| self.photo.pages.get(&m.path)).filter(|p| !p.is_empty()) else { return };
+        let (all, gap) = (self.photo.stage.rect(), PAGE_GAP * self.ui() * self.photo.stage.zoom());
+        let above: f64 = pages.iter().take(n.clamp(1, pages.len()) - 1).map(|p| all.w * p.1 as f64 / p.0 as f64 + gap).sum();
+        let room = all.h - self.photo_area().h;
+        if room > 0.0 {
+            self.photo.stage.seek(above / room);
+        }
     }
 }

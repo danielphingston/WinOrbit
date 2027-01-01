@@ -66,6 +66,8 @@ pub struct Map {
     pub(super) finger: Spring,
     /// The window a finger carries, and where to.
     pub split: Option<(isize, V2)>,
+    /// What fingers can do is shown.
+    pub guide: bool,
     /// The block the user is moving or resizing.
     hold: Option<Hold>,
     /// A card being dragged onto Pinned or a pin group.
@@ -141,6 +143,7 @@ impl Map {
             touch: cfg.input == Input::Touch,
             finger: Spring::at((cfg.input == Input::Touch) as u8 as f64),
             split: None,
+            guide: false,
             hold: None,
             card_drag: None,
             touch_ring: None,

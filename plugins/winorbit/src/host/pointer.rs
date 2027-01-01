@@ -259,9 +259,11 @@ impl Host {
 
     pub(super) fn right_click(&mut self, p: V2) {
         self.moving = true;
-        if self.map.photo.open {
-            self.map.photo.close();
+        if self.map.guide {
             return;
+        }
+        if self.map.photo.open {
+            return self.photo_menu(p);
         }
         if self.map.tray_popup.open {
             if let Some(Action::Tray(crate::ui::tray_popup::TrayAct::Click(hwnd, uid))) = self.map.hit(p).map(|h| h.act.clone()) {

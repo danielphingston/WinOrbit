@@ -96,7 +96,7 @@ impl Map {
         let wing_slot = ((self.cam.c.x - self.cam.home().0.x) / self.world.bounds.w.max(1.0) * 2.0).round() as i32;
         let has_w = (self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Left), self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Right));
         (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.tray, self.cfg.buttons_open, self.vp.w as u32, self.vp.h as u32, wing_slot, has_w, self.over_button(self.pointer)).hash(&mut h);
-        (self.touch, self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
+        (self.guide, self.touch, self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
         Some(h.finish())
     }
 
