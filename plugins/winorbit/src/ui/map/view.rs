@@ -5,6 +5,11 @@ use super::Map;
 use crate::ui::cards::Hit;
 use crate::ui::world::Thing;
 
+/// How much of the view a group or a folder takes, so that what is around it stays in sight and one can go on from there.
+const ROOMY: f64 = 0.75;
+/// The same for a group that is nearly as large as home, which would otherwise hardly come closer.
+const TIGHT: f64 = 0.93;
+
 impl Map {
     /// At home or on the way there, with no search open.
     pub fn at_home(&self) -> bool {
@@ -109,8 +114,11 @@ impl Map {
         if let Some(all) = self.world.picture_of(t) {
             return self.cam.framing(all, 0.86);
         }
-        let fill = if matches!(t, Thing::Cluster(_) | Thing::Shelf(_)) { 0.93 } else { 0.86 };
-        self.cam.framing(r, fill)
+        if !matches!(t, Thing::Cluster(_) | Thing::Shelf(_) | Thing::Folder(_)) {
+            return self.cam.framing(r, 0.86);
+        }
+        let ((c, roomy), (_, tight)) = (self.cam.framing(r, ROOMY), self.cam.framing(r, TIGHT));
+        (c, closer(roomy, tight, self.cam.home_lz()))
     }
 
     /// When zoomed into one group, returns another group's `(Thing, world_rect)` if `p` falls inside that other group.
@@ -137,6 +145,11 @@ impl Map {
     }
 }
 
+/// The roomy zoom, or as much of the tight one as it takes to be closer than home.
+fn closer(roomy: f64, tight: f64, home: f64) -> f64 {
+    roomy.max(tight.min(home + 0.25))
+}
+
 /// Which of these zoom levels, from far to near, to come to rest at. A single notch of the wheel has to be enough to get on,
 /// however far apart they are: it goes a fifth of the way to the workspaces.
 fn next_level(levels: &[f64], here: f64, inward: bool) -> usize {
@@ -150,7 +163,15 @@ fn next_level(levels: &[f64], here: f64, inward: bool) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::next_level;
+    use super::{closer, next_level};
+
+    #[test]
+    fn a_group_leaves_room_around_it_unless_it_is_as_large_as_home() {
+        assert_eq!(closer(1.0, 1.2, 0.0), 1.0);
+        // As high as home: never further away than that.
+        assert_eq!(closer(-0.25, -0.05, 0.0), -0.05);
+        assert_eq!(closer(0.1, 0.3, 0.0), 0.25);
+    }
 
     #[test]
     fn a_notch_of_the_wheel_is_enough() {

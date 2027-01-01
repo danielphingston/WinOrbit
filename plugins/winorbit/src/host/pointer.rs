@@ -196,7 +196,8 @@ impl Host {
             self.moving = true;
             return;
         }
-        if let Some((t, r)) = self.map.other_group_at(p) {
+        if let Some((t, r)) = self.map.other_group_at(p).or_else(|| self.map.folder_around(p)) {
+            self.last_click = None; // a second tap may already mean something in there
             self.map.fly_to_rect(&t, r);
             self.moving = true;
             return;
@@ -212,6 +213,8 @@ impl Host {
         let opens = |t: &Thing| matches!(t, Thing::App(_) | Thing::Link(_) | Thing::Dock(_) | Thing::Window(_));
         self.last_click = thing.filter(|t| !opens(t)).map(|t| (t, self.map.now));
         match act {
+            // What can be looked at right here needs no second click.
+            Action::Primary(Thing::File(path)) if self.view_instead(&path) => self.last_click = None,
             // Go to the very card that was clicked: a game can be on several shelves.
             Action::Primary(t) if !opens(&t) => {
                 self.map.fly_to_rect(&t, self.map.cam.to_world(rect));

@@ -171,7 +171,7 @@ impl Host {
     pub(super) fn photo_double(&mut self, p: V2, finger: bool) {
         self.moving = true;
         if self.map.photo.changing() {
-            return; // the first click opened it out of the grid
+            return; // the first click opened it
         }
         match self.map.hit(p).map(|h| h.act.clone()) {
             Some(Action::Photo(PhotoAct::Body)) if !self.map.photo.grid => {

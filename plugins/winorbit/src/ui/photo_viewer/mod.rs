@@ -77,7 +77,8 @@ pub struct PhotoViewer {
     /// The controls are hidden so that the picture has the whole screen.
     pub bare: bool,
     bare_k: Spring,
-    /// When something last moved, and how much of the controls is seen.
+    /// When it was opened, when something last moved, and how much of the controls is seen.
+    opened: f64,
     woken: f64,
     chrome: Spring,
     /// The picture in the middle of the film strip.
@@ -112,7 +113,7 @@ impl PhotoViewer {
     pub fn open_path(&mut self, path: &str, from: Option<R>, now: f64) -> Option<Arc<str>> {
         let one = album::single(path)?;
         let marks = self.marks.take().or_else(|| Some(crate::store::marks()));
-        *self = Self { show: self.show, marks, cell: 170.0, from, now, woken: now, ..Self::default() };
+        *self = Self { show: self.show, marks, cell: 170.0, from, now, opened: now, woken: now, ..Self::default() };
         self.dir = path.rsplit_once('\\').map_or("", |p| p.0).into();
         self.items = vec![one.clone()];
         self.all = vec![one];
@@ -124,7 +125,7 @@ impl PhotoViewer {
     /// Shows a whole folder as a grid.
     pub fn open_folder(&mut self, dir: &Arc<str>, from: Option<R>, now: f64) {
         let marks = self.marks.take().or_else(|| Some(crate::store::marks()));
-        *self = Self { show: self.show, marks, cell: 170.0, from, now, woken: now, ..Self::default() };
+        *self = Self { show: self.show, marks, cell: 170.0, from, now, opened: now, woken: now, ..Self::default() };
         (self.dir, self.open, self.grid, self.grid_k) = (dir.clone(), true, true, Spring::at(1.0));
         self.via_grid = true;
     }
@@ -260,9 +261,9 @@ impl PhotoViewer {
         }
     }
 
-    /// On its way into the grid or out of it.
+    /// Only just opened, or on its way into the grid or out of it.
     pub fn changing(&self) -> bool {
-        self.grid_k.x != self.grid as u8 as f64
+        self.grid_k.x != self.grid as u8 as f64 || self.now - self.opened < 0.5
     }
 
     /// Sends the controls away, so that the picture has the whole screen, or brings them back.
