@@ -115,7 +115,7 @@ impl Map {
             let px = (TITLE_H * z * 0.44).min(24.0 * self.s);
             let (x, y) = (sr.x + 14.0 * z, sr.y + TITLE_H * z * 0.62 - px * 0.68);
             let w = p.g.text(&c.title, Font::Bold, px, x, y, sr.w * 0.5, Align::Left, t.text);
-            let pin_btn_w = if let Some(group) = pin_group_of(&c.id).filter(|_| px >= 8.0 * self.s) {
+            let header_btn_w = if px >= 8.0 * self.s {
                 let bh = (TITLE_H * z * 0.62).clamp(20.0 * self.s, 28.0 * self.s);
                 let bw = bh;
                 let bx = sr.right() - bw - 10.0 * z;
@@ -123,16 +123,28 @@ impl Map {
                 let br = R::new(bx, by, bw, bh);
                 let hit_r = br.inset(-4.0 * self.s);
                 let hi = hit_r.contains(self.pointer);
-                p.g.fill(&br, bh * 0.35, a(t.accent, if hi { 0.38 } else { 0.2 }));
-                p.g.stroke(&br, bh * 0.35, if hi { 1.4 * self.s } else { self.s }, a(t.accent, if hi { 0.95 } else { 0.6 }));
-                p.g.text("+", Font::Bold, bh * 0.68, br.center().x, br.center().y - bh * 0.46, bw, Align::Center, if hi { t.text } else { t.accent });
-                p.hits.push(Hit { rect: hit_r, act: Action::AddPinMenu(group), thing: None });
-                bw + 16.0 * z
+                if let Some(group) = pin_group_of(&c.id) {
+                    p.g.fill(&br, bh * 0.35, a(t.accent, if hi { 0.38 } else { 0.2 }));
+                    p.g.stroke(&br, bh * 0.35, if hi { 1.4 * self.s } else { self.s }, a(t.accent, if hi { 0.95 } else { 0.6 }));
+                    p.g.text("+", Font::Bold, bh * 0.68, br.center().x, br.center().y - bh * 0.46, bw, Align::Center, if hi { t.text } else { t.accent });
+                    p.hits.push(Hit { rect: hit_r, act: Action::AddPinMenu(group), thing: None });
+                    bw + 16.0 * z
+                } else if let Some(wid) = widgets::widget_id_of(&c.id) {
+                    let fill = if hi { a(t.err, 0.28) } else { a(t.border, 0.22) };
+                    let stroke = if hi { a(t.err, 0.9) } else { a(t.border, 0.5) };
+                    p.g.fill(&br, bh * 0.35, fill);
+                    p.g.stroke(&br, bh * 0.35, if hi { 1.4 * self.s } else { self.s }, stroke);
+                    p.g.text("×", Font::Bold, bh * 0.68, br.center().x, br.center().y - bh * 0.46, bw, Align::Center, if hi { t.err } else { t.text2 });
+                    p.hits.push(Hit { rect: hit_r, act: Action::Widget(widgets::WidgetAct::Remove(wid.into())), thing: None });
+                    bw + 16.0 * z
+                } else {
+                    0.0
+                }
             } else {
                 0.0
             };
-            let room = sr.w - w - 44.0 * z - pin_btn_w;
-            p.g.text(&c.note, Font::Body, px * 0.88, sr.right() - 14.0 * z - pin_btn_w, y + px * 0.1, room, Align::Right, t.muted);
+            let room = sr.w - w - 44.0 * z - header_btn_w;
+            p.g.text(&c.note, Font::Body, px * 0.88, sr.right() - 14.0 * z - header_btn_w, y + px * 0.1, room, Align::Right, t.muted);
             if c.is_widget() {
                 if let Some(w) = widgets::widget_id_of(&c.id).and_then(|id| self.cfg.widget(id)) {
                     let body = R::new(sr.x + 10.0 * z, sr.y + TITLE_H * z + 4.0 * z, (sr.w - 20.0 * z).max(1.0), (sr.h - TITLE_H * z - 14.0 * z).max(1.0));

@@ -108,7 +108,7 @@ impl Map {
 
     pub fn search(&mut self) {
         let names: Vec<(String, String)> = self.themes.iter().map(|t| (t.id.clone(), t.name.clone())).collect();
-        self.palette.update(&self.world, &self.src.apps, &names);
+        self.palette.update(&self.world, &self.src.apps, &names, &self.cfg.widgets);
         let q = self.palette.text.trim().to_lowercase();
         self.world.light(|s| q.is_empty() || palette::matches(&q, s).is_some());
     }

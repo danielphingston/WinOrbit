@@ -52,7 +52,7 @@ impl Map {
                 let other = if w.side == Side::Left { Side::Right } else { Side::Left };
                 let label = format!("Move to the {} side", other.label());
                 m.push(item(label, Action::Widget(WidgetAct::MoveSide(wid.into(), other))));
-                m.push(item("Remove widget", Action::Widget(WidgetAct::Remove(wid.into()))));
+                m.push(item(format!("Delete {}", w.title), Action::Widget(WidgetAct::Remove(wid.into()))));
                 m.push(Entry::Sub("Add widget".into(), widgets::add_widget_submenu()));
                 m.push(Entry::Line);
             }
@@ -74,7 +74,7 @@ impl Map {
         }
         m.push(Entry::Sub("Blocks on home".into(), self.block_rows()));
         if widgets::widget_id_of(id).is_none() {
-            m.push(Entry::Sub("Add widget (Notes, To-Do)".into(), widgets::add_widget_submenu()));
+            m.push(Entry::Sub("Widgets (Notes, To-Do)".into(), widgets::manage_widget_submenu(&self.cfg)));
         }
         m.push(item("Reset all blocks", Action::Run(Command::ResetBlocks)));
         if id == HUB {
