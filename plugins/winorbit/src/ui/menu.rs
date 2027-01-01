@@ -7,6 +7,7 @@ use super::a;
 use super::cards::Hit;
 use super::hud::Action;
 use super::map::Map;
+use super::menu_place::{row_height, spot, LINE, PAD};
 use super::world::Thing;
 use crate::sys::gfx::{Align, Font, Gfx};
 use crate::sys::menu::Entry;
@@ -162,27 +163,6 @@ impl Menu {
     }
 }
 
-/// Where a menu of this size goes: next to a point, or beside the row it belongs to.
-fn spot(size: V2, at: V2, parent: Option<(R, R)>, vp: &R, s: f64) -> R {
-    let edge = 10.0 * s;
-    let (right, bottom) = (vp.w - edge, vp.h - edge);
-    let (x, y) = match parent {
-        // The first row lines up with the one that opened it. Slightly over its menu, so that
-        // the pointer never crosses a gap.
-        Some((menu, row)) => {
-            let over = 3.0 * s;
-            let beside = menu.right() - over;
-            let x = if beside + size.x <= right { beside } else { menu.x + over - size.x };
-            (x, (row.y - PAD * s).min(bottom - size.y))
-        }
-        None => (
-            if at.x + size.x > right { (right - size.x).min(at.x) } else { at.x },
-            if at.y + size.y > bottom { at.y - size.y } else { at.y },
-        ),
-    };
-    R::new(x.max(edge), y.max(edge), size.x, size.y)
-}
-
 impl Map {
     /// Opens the options above their button, or closes them.
     pub fn toggle_options(&mut self) {
@@ -191,8 +171,8 @@ impl Map {
             return;
         }
         let button = self.hud_hits.iter().find(|h| h.act == Action::Options).map(|h| V2 { x: h.rect.x, y: h.rect.y });
-        let at = button.unwrap_or(V2 { x: self.vp.w, y: self.vp.h - 42.0 * self.s });
-        self.menu.open(V2 { x: at.x, y: at.y - 8.0 * self.s }, true, self.options());
+        let at = button.unwrap_or(V2 { x: self.vp.w, y: self.vp.h - 42.0 * self.ui() });
+        self.menu.open(V2 { x: at.x, y: at.y - 8.0 * self.ui() }, true, self.options());
     }
 
     /// Animates the menu. True while it moves.
@@ -213,7 +193,7 @@ impl Map {
 
     /// Draws one menu. Returns where it is, and its row that has the next one open.
     fn draw_level(&self, g: &mut Gfx, level: usize, parent: Option<(R, R)>, hits: &mut Vec<Hit>) -> Option<(R, R)> {
-        let (s, t, m) = (self.s, self.theme_now(), &self.menu);
+        let (s, t, m) = (self.ui(), self.theme_now(), &self.menu);
         let mut k = m.show.x.clamp(0.0, 1.0);
         if level > 0 && level == m.path.len() {
             k *= m.sub.x.clamp(0.0, 1.0);
@@ -225,7 +205,9 @@ impl Map {
             Entry::Level(..) | Entry::Line => String::new(),
         };
         let widest = rows.iter().map(|e| g.text_width(&label(e), Font::Body, px)).fold(0.0, f64::max);
-        let high: f64 = rows.iter().map(|e| if matches!(e, Entry::Line) { LINE } else { ROW }).sum();
+        let lines = rows.iter().filter(|e| matches!(e, Entry::Line)).count();
+        let row = row_height(rows.len() - lines, lines, self.vp.h / s);
+        let high = (rows.len() - lines) as f64 * row + lines as f64 * LINE;
         let least = if level == 0 && m.has_level() { 330.0 } else { 230.0 };
         let size = V2 { x: (widest + 84.0 * s).clamp(least * s, 460.0 * s), y: (high + 2.0 * PAD) * s };
         let mut r = spot(size, m.at, parent, &self.vp, s);
@@ -250,7 +232,7 @@ impl Map {
                 y += LINE * s;
                 continue;
             }
-            let rr = R::new(r.x + PAD * s, y, w - 2.0 * PAD * s, ROW * s);
+            let rr = R::new(r.x + PAD * s, y, w - 2.0 * PAD * s, row * s);
             let open = m.path.get(level) == Some(&i);
             if open {
                 unfolded = Some((r, rr));
@@ -260,7 +242,7 @@ impl Map {
             }
             if let &Entry::Level(now, muted) = e {
                 self.draw_volume(g, &rr, now, muted, k, hits);
-                y += ROW * s;
+                y += row * s;
                 continue;
             }
             let on = matches!(e, Entry::Item(_, true, _));
@@ -274,7 +256,7 @@ impl Map {
                 glyph(g, "\u{E76C}", rr.right() - 16.0 * s, &rr, a(t.muted, k));
             }
             hits.push(Hit { rect: rr, act: Action::MenuRow(level, i), thing: None });
-            y += ROW * s;
+            y += row * s;
         }
         g.pop_clip();
         unfolded
@@ -293,10 +275,6 @@ impl Map {
         matches!(self.hit(p).map(|h| &h.act), Some(Action::MenuRow(..) | Action::Level | Action::Mute))
     }
 }
-
-const ROW: f64 = 34.0;
-const LINE: f64 = 11.0;
-const PAD: f64 = 6.0;
 
 #[cfg(test)]
 mod tests {
@@ -362,19 +340,5 @@ mod tests {
         m.point(Some((0, 2)));
         m.tick(SWITCH_AFTER + 0.01);
         assert!(m.path.is_empty());
-    }
-
-    #[test]
-    fn a_submenu_opens_on_the_side_with_room() {
-        let vp = R::new(0.0, 0.0, 1000.0, 800.0);
-        let size = V2 { x: 250.0, y: 300.0 };
-        let beside = |x: f64, y: f64| {
-            let menu = R::new(x, 100.0, 250.0, 680.0);
-            (menu, spot(size, V2::default(), Some((menu, R::new(x + 6.0, y, 238.0, 34.0))), &vp, 1.0))
-        };
-        let (menu, sub) = beside(100.0, 200.0);
-        assert!(sub.x > menu.x + 200.0 && sub.y == 194.0);
-        let (menu, sub) = beside(740.0, 700.0);
-        assert!(sub.right() < menu.x + 10.0 && sub.bottom() <= 790.0);
     }
 }

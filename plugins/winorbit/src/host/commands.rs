@@ -103,6 +103,7 @@ impl Host {
                 self.change(|cfg| cfg.controller = on);
                 self.say(if on { "Hold View and Menu together to open the map" } else { "Controllers are ignored" });
             }
+            Command::Input { .. } | Command::HomeHandle { .. } | Command::TouchKeyboard { .. } => self.touch_setting(c),
             Command::StatusIcons { on } => self.change(|cfg| cfg.status_icons = on),
             Command::Buttons { on } => self.change(|cfg| cfg.buttons_open = on),
             Command::SmallInstant { on } => {
@@ -275,7 +276,7 @@ impl Host {
 
     fn reset_blocks(&mut self) {
         let mut cfg = self.map.cfg.clone();
-        if cfg.placed.remove(cfg.view.label()).is_none() {
+        if cfg.placed.remove(&cfg.layout(self.map.world.upright)).is_none() {
             return self.say("Nothing has been moved in this layout");
         }
         self.edit(cfg);

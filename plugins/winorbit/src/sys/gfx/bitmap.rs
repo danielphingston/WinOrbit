@@ -3,10 +3,13 @@
 use std::mem::ManuallyDrop;
 
 use orbit_core::R;
-use windows::core::Result;
+use windows::core::{Interface, Result};
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Foundation::{E_FAIL, HANDLE};
 use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
+use windows::Win32::Graphics::Dxgi::IDXGISurface;
 
 use super::{rect, Gfx, Pixels, FORMAT};
 
@@ -32,8 +35,32 @@ impl Gfx {
                 p.w * 4,
                 &props,
             )?;
+            self.brush_of(&bmp, p.w, p.h)
+        }
+    }
+
+    /// A texture that another device draws on.
+    pub fn shared_image(&self, handle: isize) -> Result<Image> {
+        unsafe {
+            let mut t: Option<ID3D11Texture2D> = None;
+            self.d3d.OpenSharedResource(HANDLE(handle as _), &mut t)?;
+            let surface: IDXGISurface = t.ok_or(E_FAIL)?.cast()?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT { alphaMode: D2D1_ALPHA_MODE_IGNORE, ..FORMAT },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                colorContext: ManuallyDrop::new(None),
+            };
+            let bmp = self.dc.CreateBitmapFromDxgiSurface(&surface, Some(&props))?;
+            let size = bmp.GetPixelSize();
+            self.brush_of(&bmp, size.width, size.height)
+        }
+    }
+
+    unsafe fn brush_of(&self, bmp: &ID2D1Bitmap1, w: u32, h: u32) -> Result<Image> {
             let brush = self.dc.CreateBitmapBrush(
-                &bmp,
+                bmp,
                 Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
                     extendModeX: D2D1_EXTEND_MODE_CLAMP,
                     extendModeY: D2D1_EXTEND_MODE_CLAMP,
@@ -41,8 +68,7 @@ impl Gfx {
                 }),
                 None,
             )?;
-            Ok(Image { brush, w: p.w as f32, h: p.h as f32 })
-        }
+            Ok(Image { brush, w: w as f32, h: h as f32 })
     }
 
     /// Draws `img` covering `r` (cropping the overflow) with rounded corners.

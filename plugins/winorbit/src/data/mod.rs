@@ -1,5 +1,6 @@
 //! Background data sources. Nothing here runs on the UI thread.
 pub mod ai;
+pub mod album;
 pub mod files;
 pub mod glow;
 pub mod listen;

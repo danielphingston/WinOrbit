@@ -19,6 +19,8 @@ pub enum Action {
     /// Open or launch with the shell.
     Open(Thing),
     Close(isize),
+    /// Puts a window on this half of the screen.
+    Split(isize, orbit_core::Side),
     Terminal(Arc<str>),
     Fly(R),
     Home,
@@ -62,6 +64,8 @@ pub enum Action {
     Photo(super::photo_viewer::PhotoAct),
     /// Open this photo in the in-home photo viewer regardless of the default toggle.
     ViewPhoto(Arc<str>),
+    /// Shows what is in a folder as a grid.
+    ViewFolder(Arc<str>),
     /// Open this file directly in Windows' default external app.
     OpenExternal(Arc<str>),
     /// Fly to the off-screen Left or Right widget wing outside Home.
@@ -72,7 +76,7 @@ pub enum Action {
 
 impl Map {
     pub fn draw_hud(&mut self, g: &mut Gfx) {
-        let (s, t, vp) = (self.s, self.theme_now(), self.vp);
+        let (s, t, vp) = (self.ui(), self.theme_now(), self.vp);
         self.hud_hits.clear();
         let strip_h = 34.0 * s;
         let y = vp.h - strip_h - 8.0 * s;
@@ -146,6 +150,12 @@ impl Map {
             }
         }
 
+        // Above the map and its buttons, below menus and messages.
+        if self.photo.visible() {
+            self.draw_photo_viewer(g);
+        } else {
+            self.draw_wing_tabs(g);
+        }
         if let Some((text, fade)) = self.toast_now() {
             let w = g.text_width(&text, Font::Body, px).min(vp.w * 0.5) + 30.0 * s;
             let r = R::new((vp.w - w) / 2.0, y - strip_h - 10.0 * s * fade, w, strip_h);
@@ -165,15 +175,13 @@ impl Map {
         if self.tray_popup.visible() {
             self.draw_tray_popup(g);
         }
-        self.draw_card_drag_hud(g);
+        self.draw_split(g);
+        if self.split_side().is_none() {
+            self.draw_card_drag_hud(g);
+        }
         if let Some((at, prog)) = self.touch_ring {
             let r = (18.0 + 14.0 * prog) * s;
             g.arc(at, r, 0.0, std::f64::consts::TAU * prog, 3.0 * s, a(t.accent, 0.9));
-        }
-        if self.photo.visible() {
-            self.draw_photo_viewer(g);
-        } else {
-            self.draw_wing_tabs(g);
         }
         if let Some(f) = self.stats {
             let text = format!("cpu {:.2} ms avg  {:.2} max  {:.0} fps", f.0, f.1, f.2);
@@ -182,43 +190,8 @@ impl Map {
         }
     }
 
-    /// Subtle edge chevrons for jumping between Home and populated Left/Right off-screen widget wings.
-    fn draw_wing_tabs(&mut self, g: &mut Gfx) {
-        if self.palette.open || self.menu.open {
-            return;
-        }
-        let has_l = self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Left);
-        let has_r = self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Right);
-        if !has_l && !has_r {
-            return;
-        }
-        let (s, t, vp, pw) = (self.s, self.theme_now(), self.vp, self.world.bounds.w.max(1.0));
-        let dx = self.cam.c.x - self.cam.home().0.x;
-        let on_left = dx < -pw * 0.45;
-        let on_right = dx > pw * 0.45;
-        let (w, h) = (26.0 * s, 56.0 * s);
-        let cy = vp.center().y - h * 0.5;
-        let tab = |g: &mut Gfx, hits: &mut Vec<Hit>, r: R, ch: &str, act: Action, ptr: orbit_core::V2| {
-            let hi = r.contains(ptr);
-            g.fill(&r, 10.0 * s, a(t.card, if hi { 0.92 } else { 0.55 }));
-            g.stroke(&r, 10.0 * s, s, a(if hi { t.accent } else { t.border }, if hi { 0.85 } else { 0.45 }));
-            g.text(ch, Font::Bold, 20.0 * s, r.center().x, r.center().y - 14.5 * s, r.w, Align::Center, if hi { t.accent } else { t.text2 });
-            hits.push(Hit { rect: r, act, thing: None });
-        };
-        if on_right {
-            tab(g, &mut self.hud_hits, R::new(8.0 * s, cy, w, h), "‹", Action::Home, self.pointer);
-        } else if has_l && !on_left {
-            tab(g, &mut self.hud_hits, R::new(8.0 * s, cy, w, h), "‹", Action::Wing(orbit_core::Side::Left), self.pointer);
-        }
-        if on_left {
-            tab(g, &mut self.hud_hits, R::new(vp.w - w - 8.0 * s, cy, w, h), "›", Action::Home, self.pointer);
-        } else if has_r && !on_right {
-            tab(g, &mut self.hud_hits, R::new(vp.w - w - 8.0 * s, cy, w, h), "›", Action::Wing(orbit_core::Side::Right), self.pointer);
-        }
-    }
-
     fn switcher_label(&mut self, g: &mut Gfx, hwnd: isize) {
-        let (s, t, vp) = (self.s, self.theme_now(), self.vp);
+        let (s, t, vp) = (self.ui(), self.theme_now(), self.vp);
         let Some((title, app)) =
             self.world.windows().find(|w| w.1.hwnd == hwnd).map(|(_, w)| (w.title.clone(), w.app.to_string()))
         else {
@@ -235,14 +208,17 @@ impl Map {
     }
 
     fn draw_palette(&mut self, g: &mut Gfx) {
-        let (s, t, vp) = (self.s, self.theme_now(), self.vp);
+        let (s, t, vp) = (self.ui(), self.theme_now(), self.vp);
         let k = self.palette.show.x.clamp(0.0, 1.0);
         let (w, row) = ((vp.w * 0.42).clamp(420.0 * s, 760.0 * s).min(vp.w - 20.0 * s), 46.0 * s);
         let head = 60.0 * s;
-        let n = self.palette.found.len();
+        let room = if self.touch { ((vp.h * 0.5 - head) / row).max(2.0) as usize } else { palette::MAX };
+        let n = self.palette.found.len().min(room);
         let empty_hint = n == 0;
         let h = head + if empty_hint { row } else { row * n as f64 } + 10.0 * s;
-        let r = R::new((vp.w - w) / 2.0, vp.h * 0.16 - 14.0 * s * (1.0 - k), w, h);
+        // Higher up there is room for the keyboard on the screen.
+        let top = vp.h * if self.touch { 0.04 } else { 0.16 };
+        let r = R::new((vp.w - w) / 2.0, top - 14.0 * s * (1.0 - k), w, h);
         g.fill(&r, 14.0 * s, a(t.card, 0.98 * k));
         g.stroke(&r, 14.0 * s, 1.2 * s, a(t.accent, 0.55 * k));
 

@@ -85,7 +85,7 @@ impl Map {
         {
             return None;
         }
-        if self.unfold.x != self.cfg.buttons_open as u8 as f64 {
+        if self.unfold.x != self.cfg.buttons_open as u8 as f64 || self.finger.x != self.touch as u8 as f64 || self.split.is_some() {
             return None;
         }
         let mut h = std::hash::DefaultHasher::new();
@@ -96,7 +96,7 @@ impl Map {
         let wing_slot = ((self.cam.c.x - self.cam.home().0.x) / self.world.bounds.w.max(1.0) * 2.0).round() as i32;
         let has_w = (self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Left), self.cfg.widgets.iter().any(|w| w.side == orbit_core::Side::Right));
         (self.selected, self.staying, title, self.cfg.view.label(), self.barless, self.tray, self.cfg.buttons_open, self.vp.w as u32, self.vp.h as u32, wing_slot, has_w, self.over_button(self.pointer)).hash(&mut h);
-        (self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
+        (self.touch, self.cfg.status_icons, self.sound, self.tele.link, self.tele.battery).hash(&mut h);
         Some(h.finish())
     }
 
@@ -145,6 +145,18 @@ impl Map {
                 }
                 self.insights = crate::ui::hub::insights(&self.tele);
                 self.tick_clock();
+                return Ok(true);
+            }
+            Some(Msg::Album(a)) => {
+                self.photo.arrived(a);
+                return Ok(true);
+            }
+            Some(Msg::Pages(path, pages)) => {
+                self.photo.paged(path, pages);
+                return Ok(true);
+            }
+            Some(Msg::Facts(f)) => {
+                self.photo.learned(f);
                 return Ok(true);
             }
             Some(Msg::Heard(s)) => {
@@ -196,9 +208,10 @@ impl Map {
         moving |= self.world.step(dt);
         moving |= self.palette.show.settle(self.palette.open as u8 as f64, 26.0, dt, 0.004);
         moving |= self.unfold.settle(self.cfg.buttons_open as u8 as f64, 22.0, dt, 0.004);
+        moving |= self.finger.settle(self.touch as u8 as f64, 24.0, dt, 0.004);
         moving |= self.step_menu(dt);
         moving |= self.tray_popup.tick(dt);
-        moving |= self.photo.tick(dt, self.photo_dragging);
+        moving |= self.tick_photo(dt);
         moving |= self.assets.reader.step(dt);
         if self.theme_t < 1.0 {
             self.theme_t += dt / 0.35;
@@ -216,6 +229,7 @@ impl Map {
 
     /// Seconds until something changes by itself although nothing is moving.
     pub fn next_change(&self) -> Option<f64> {
-        self.toast.as_ref().map(|(_, at)| (TOAST - 0.44 - (self.now - at)).max(0.0))
+        let toast = self.toast.as_ref().map(|(_, at)| (TOAST - 0.44 - (self.now - at)).max(0.0));
+        [toast, self.photo.next_change()].into_iter().flatten().reduce(f64::min)
     }
 }

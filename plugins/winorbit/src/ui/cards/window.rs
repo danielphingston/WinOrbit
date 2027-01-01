@@ -34,7 +34,7 @@ impl Painter<'_> {
 
         self.icon(spec.icon.as_ref(), &R::new(live.x, y - isz / 2.0, isz, isz), 1.0, &win.app);
         let mut right = live.right();
-        if on && live.w > 120.0 * s {
+        if on && live.w > 120.0 * s || self.touch && live.w > 220.0 * s {
             let r = R::new(right - isz, y - isz / 2.0, isz, isz);
             let c = self.c(self.t.err, 0.18);
             self.g.fill(&r, isz * 0.25, c);
@@ -44,6 +44,8 @@ impl Painter<'_> {
             let w = (isz * 0.07).max(1.2);
             self.g.line(V2 { x: m.x - d, y: m.y - d }, V2 { x: m.x + d, y: m.y + d }, w, c);
             self.g.line(V2 { x: m.x + d, y: m.y - d }, V2 { x: m.x - d, y: m.y + d }, w, c);
+            // Fingers may miss it a little, as long as they stay off the preview.
+            let r = if self.touch { R::new(r.x - 9.0 * s, r.y - 7.0 * s, r.w + 18.0 * s, r.h + 10.0 * s) } else { r };
             self.hits.push(Hit { rect: r, act: Action::Close(win.hwnd), thing: Some(spec.thing.clone()) });
             right -= isz * 1.3;
         }

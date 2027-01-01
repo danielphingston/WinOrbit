@@ -62,17 +62,21 @@ impl Host {
         if self.map.photo.open {
             if let Some(pr) = &mut self.press {
                 if !pr.dragging && p.dist(pr.at) > 6.0 * self.map.s {
-                    pr.dragging = true;
-                    self.map.photo_dragging = true;
+                    (pr.dragging, self.map.photo_dragging) = (true, true);
+                    self.map.grab_photo(pr.at);
                 }
                 if pr.dragging {
-                    self.map.photo.drag(p.x - pr.last.x, p.y - pr.last.y);
-                    (pr.last, pr.when) = (p, Instant::now());
-                    self.moving = true;
+                    let dt = pr.when.elapsed().as_secs_f64();
+                    self.map.drag_photo(p, V2 { x: p.x - pr.last.x, y: p.y - pr.last.y }, dt);
+                    (pr.last, pr.when, self.moving) = (p, Instant::now(), true);
                     return;
                 }
             }
-            self.dirty |= prev_btn != self.map.over_button(p);
+            if self.map.menu.open {
+                self.moving |= self.map.point_menu(p);
+            }
+            self.map.photo.wake();
+            self.dirty = true;
             return;
         }
         if prev_btn || self.map.over_button(p) {
@@ -157,7 +161,7 @@ impl Host {
         self.map.bar = None;
         let Some(pr) = self.press.take() else { return };
         if std::mem::take(&mut self.map.photo_dragging) {
-            self.map.photo.end_drag(self.map.vp.w);
+            self.map.drop_photo(pr.when.elapsed().as_secs_f64());
             self.moving = true;
             return;
         }
@@ -186,6 +190,12 @@ impl Host {
 
     /// Click or touch tap at `p`: switches to another group or zooms out when clicking outside the current group.
     pub(super) fn click_at(&mut self, p: V2) {
+        if self.map.tap_leads_out(p) {
+            self.last_click = None; // a quick second tap must not lead back in
+            self.map.up();
+            self.moving = true;
+            return;
+        }
         if let Some((t, r)) = self.map.other_group_at(p) {
             self.map.fly_to_rect(&t, r);
             self.moving = true;
@@ -223,7 +233,7 @@ impl Host {
         if self.map.holding() {
             self.map.drop_block(false); // put back, as Esc does
         } else if std::mem::take(&mut self.map.photo_dragging) {
-            self.map.photo.end_drag(self.map.vp.w);
+            self.map.drop_photo(1.0);
         } else if self.map.dragging_card() {
             self.map.cancel_card_drag();
         } else if pr.dragging {
@@ -234,9 +244,7 @@ impl Host {
 
     pub(super) fn double_click(&mut self) {
         if self.map.photo.open {
-            self.map.photo.toggle_zoom();
-            self.moving = true;
-            return;
+            return self.photo_double(self.mouse, false);
         }
         // The first click already started flying, so the cursor may be over something
         // else by now. The double-click still means the thing that was clicked.

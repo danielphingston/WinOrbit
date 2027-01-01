@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 
+use orbit_core::exif::upright;
 use windows::core::Result;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -11,6 +12,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{DrawIconEx, DI_MASK, DI_NORMAL, HICON};
 
+use crate::data::album::camera;
 use crate::sys::gfx::Pixels;
 use crate::sys::wide;
 
@@ -100,8 +102,25 @@ fn wic_factory() -> Result<IWICImagingFactory> {
     })
 }
 
-/// Decodes an image file, scaled down to at most `max` on its longer side.
+/// Decodes an image file the way up it was taken, scaled down to at most `max` on its longer side.
 pub fn load_image(path: &str, max: u32) -> Option<Pixels> {
+    let p = load_as_stored(path, max)?;
+    let turn = camera(path).map_or(0, |e| e.turn);
+    let (w, h, data) = upright(p.w, p.h, p.data, turn);
+    Some(Pixels { w, h, data })
+}
+
+/// Width and height of an image file, as it is stored.
+pub fn image_size(path: &str) -> Option<(u32, u32)> {
+    unsafe {
+        let dec = wic_factory().ok()?.CreateDecoderFromFilename(wide(path).p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
+        let (mut w, mut h) = (0, 0);
+        dec.GetFrame(0).ok()?.GetSize(&mut w, &mut h).ok()?;
+        Some((w, h))
+    }
+}
+
+fn load_as_stored(path: &str, max: u32) -> Option<Pixels> {
     let open = |wic: &IWICImagingFactory| unsafe {
         wic.CreateDecoderFromFilename(wide(path).p(), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)
     };

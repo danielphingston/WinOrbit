@@ -40,6 +40,38 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 
 Installed, it opens by itself as soon as you sign in. A scheduled task starts it, because Windows holds back what is in its own startup list. It starts with high priority, ahead of the other programs, and goes back to normal after a minute. Under Options > Behaviour, Open at sign-in makes it wait hidden instead and Start with Windows turns the start off.
 
+**Split screen:** right-click a window > Split screen puts it on one half of the screen, and the window that was in front before the map on the other.
+
+**Upright:** a computer with a touch screen that is held upright gets a layout of its own. Blocks that are moved there stay where they are when it is turned back.
+
+**Photos and files:** opening a photo, a video or a PDF shows it in home, together with everything else in its folder: photos, videos, PDF, text and other documents. Right-click a folder > Browse photos and files shows it as a grid by month, with filters and favourites. Options > Behaviour > View photos, videos and PDFs in home turns this off. Nothing here changes a file: favourites and quarter turns are kept in `photos.toml` beside the settings.
+
+| In the viewer | Does |
+|---|---|
+| Wheel, pinch, double-click | Zoom where the pointer is; further out leads back |
+| Wheel over the film strip, swipe, ← → | Other files |
+| Pull down, Esc | Close |
+| Tap | Hide or show the controls |
+| G, F, I | Grid, favourite, about the file |
+| R, Shift+R | Turn by a quarter |
+| Space | Slideshow. A video plays or rests |
+| Shift+← →, M | Ten seconds back or on, sound on or off |
+| Enter | Open in its own program |
+
+**Touch:** fingers and the mouse work side by side. Buttons and menus grow when a finger touches the map and shrink back when the mouse moves (Options > Touch and mouse).
+
+| Finger | Does |
+|---|---|
+| Tap, double-tap | Click, open |
+| Tap the title of the block one is in | One level out |
+| Swipe | Moves the map, or scrolls the text that fills it |
+| Pinch | Zooms, and comes to rest at the nearest view |
+| Hold | Menu, as with a right-click |
+| Hold, then move | Carries the block or card. A window goes to one half of the screen at either side |
+| Pull up the bar at the bottom of a program | Home. Rest before letting go for the windows |
+
+The bar only shows on touch screens after a touch, gets out of the way of the mouse and stays out of full-screen programs. The keyboard on the screen comes for the search, notes and to-do lists, unless a real one is attached. The back button on the side of a mouse goes one level out.
+
 **Bottom edge:** without a taskbar, holding the pointer at the bottom centre of the screen for 0.4 seconds opens home. Options > Behaviour > Bottom edge opens home sets another time, turns it off, or turns it on with a taskbar as well. `bottom 300` in the search sets any time in milliseconds.
 
 **Game controller** (Xbox and compatible, Options > Behaviour > Game controller):

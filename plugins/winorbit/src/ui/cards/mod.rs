@@ -7,6 +7,7 @@ mod contents;
 mod game;
 mod parts;
 mod plain;
+mod text;
 mod tile;
 mod window;
 
@@ -15,6 +16,7 @@ use std::collections::HashMap;
 use orbit_core::{Camera, Col, Theme, R};
 
 pub use contents::entry_spec;
+pub use text::draw_text;
 use super::a;
 use super::assets::Assets;
 use super::hud::Action;
@@ -44,6 +46,8 @@ pub struct Painter<'a> {
     pub vp: R,
     /// Physical pixels per logical pixel.
     pub s: f64,
+    /// Nothing is pointed at before it is touched, so buttons that wait for that are always there.
+    pub touch: bool,
     pub unix: i64,
     pub tele: &'a Telemetry,
     pub hover: Option<&'a Thing>,

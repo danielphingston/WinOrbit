@@ -1,6 +1,7 @@
 //! Drawing helpers: fills, outlines, lines, light and clipping.
 
 use orbit_core::{Col, R, V2};
+use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 
@@ -112,6 +113,16 @@ impl Gfx {
         let out = f(self);
         self.pop_clip();
         out
+    }
+
+    /// Draws turned around a point by some degrees. Only for pictures and shapes; text goes its own way.
+    pub fn turned(&mut self, c: V2, degrees: f64, f: impl FnOnce(&mut Gfx)) {
+        let (sin, cos) = (degrees.to_radians().sin() as f32, degrees.to_radians().cos() as f32);
+        let (x, y) = (c.x as f32, c.y as f32);
+        let m = Matrix3x2 { M11: cos, M12: sin, M21: -sin, M22: cos, M31: x - x * cos + y * sin, M32: y - x * sin - y * cos };
+        unsafe { self.dc.SetTransform(&m) };
+        f(self);
+        unsafe { self.dc.SetTransform(&Matrix3x2::identity()) };
     }
 
     pub fn push_clip(&self, r: &R) {

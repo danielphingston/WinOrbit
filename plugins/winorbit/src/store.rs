@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Write;
 
 use orbit_core::theme::{parse_theme, NamedTheme};
-use orbit_core::Config;
+use orbit_core::{Config, Marks};
 
 use crate::sys::shell::{app_data, home};
 
@@ -56,6 +56,24 @@ pub fn themes() -> Vec<NamedTheme> {
         }
     }
     v
+}
+
+/// Favourites and turned pictures. Kept apart from the config, which people edit and share.
+pub fn marks() -> Marks {
+    let Ok(src) = fs::read_to_string(app_data().join("photos.toml")) else { return Marks::default() };
+    Marks::parse(&src).unwrap_or_else(|e| {
+        let _ = fs::rename(app_data().join("photos.toml"), app_data().join("photos.broken.toml"));
+        log(&format!("photos.toml: {e}"));
+        Marks::default()
+    })
+}
+
+pub fn save_marks(m: &Marks) -> Result<(), String> {
+    let (dir, tmp) = (app_data(), app_data().join("photos.toml.tmp"));
+    fs::create_dir_all(&dir)
+        .and_then(|_| fs::write(&tmp, m.to_toml()))
+        .and_then(|_| fs::rename(&tmp, dir.join("photos.toml")))
+        .map_err(|e| format!("Could not save favourites: {e}"))
 }
 
 const MAX_LOG_BYTES: u64 = 1 << 20;

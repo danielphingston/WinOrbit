@@ -1,12 +1,12 @@
 //! The Options menu.
 use orbit_core::command::{Panel, TUNE};
 use orbit_core::config::{Colours, Effect, Frames, Strength, Target, Visual};
-use orbit_core::{AltTabStyle, Command, Config, Motion, View, WheelMode};
+use orbit_core::{AltTabStyle, Command, Config, Input, Motion, View, WheelMode};
 
 use super::hud::Action;
 use super::map::Map;
 use crate::sys::menu::{item, Entry};
-use crate::sys::{keys, settings, tiling, winrust};
+use crate::sys::{keys, settings, tiling, touch, winrust};
 
 use super::world::Thing;
 
@@ -66,7 +66,7 @@ impl Map {
             run("Windows key opens home", c.win_key, Command::WinKey { on: !c.win_key }),
             Entry::Sub("Bottom edge opens home".into(), bottom),
             run("One more scroll opens things", c.scroll_opens, Command::ScrollOpens { on: !c.scroll_opens }),
-            run("View photos in home", c.inline_photo_viewer, Command::InlinePhotoViewer { on: !c.inline_photo_viewer }),
+            run("View photos, videos and PDFs in home", c.inline_photo_viewer, Command::InlinePhotoViewer { on: !c.inline_photo_viewer }),
             run("Live window previews", c.live_previews, Command::LivePreviews { on: !c.live_previews }),
             run("Game controller", c.controller, Command::Controller { on: !c.controller }),
             Entry::Line,
@@ -79,6 +79,7 @@ impl Map {
             Entry::Sub("Motion".into(), motion),
             Entry::Sub("Scrolling".into(), wheel),
             Entry::Sub("Alt+Tab".into(), alt),
+            Entry::Sub("Touch and mouse".into(), input_rows(c)),
             Entry::Sub("Layout".into(), views),
             Entry::Sub("Blocks".into(), self.block_rows()),
             Entry::Sub("Theme".into(), themes),
@@ -99,6 +100,18 @@ impl Map {
             run("Quit WinOrbit", false, Command::Quit),
         ]
     }
+}
+
+/// How large the controls are, and what only fingers need.
+fn input_rows(c: &Config) -> Vec<Entry<Action>> {
+    let run = |label: &str, on: bool, cmd: Command| Entry::Item(label.into(), on, Action::Run(cmd));
+    let mut rows: Vec<_> = Input::ALL.iter().map(|&i| run(i.label(), c.input == i, Command::Input { input: i })).collect();
+    if touch::has_screen() {
+        rows.push(Entry::Line);
+        rows.push(run("Bar at the bottom that leads home", c.home_handle, Command::HomeHandle { on: !c.home_handle }));
+        rows.push(run("Keyboard on the screen", c.touch_keyboard, Command::TouchKeyboard { on: !c.touch_keyboard }));
+    }
+    rows
 }
 
 /// What home does while music plays.

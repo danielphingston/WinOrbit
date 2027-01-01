@@ -36,9 +36,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         }
         // While flying into a window the map is only an afterimage. Clicks must not bring it back.
         WM_MOUSEACTIVATE if LEAVING.load(Relaxed) => return LRESULT(MA_NOACTIVATEANDEAT as isize),
+        touch::WM_POINTERACTIVATE if LEAVING.load(Relaxed) => return LRESULT(crate::sys::touch::PA_NOACTIVATE),
         // Alt must not start the invisible system menu.
         WM_SYSCOMMAND if w.0 & 0xFFF0 == SC_KEYMENU as usize => return LRESULT(0),
-        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEWHEEL
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP | WM_MOUSEWHEEL
         | WM_CAPTURECHANGED
         | WM_KEYDOWN | WM_CHAR | WM_HOTKEY | WM_CLOSE | WM_DROPFILES | WM_ALTTAB..=WM_OVERVIEW | WM_DATA | WM_TRAY | WM_PAD => {
             queue();
@@ -107,6 +108,7 @@ pub(super) fn create_windows() -> windows::core::Result<(HWND, HWND)> {
             inst,
             None,
         )?;
+        crate::sys::touch::quiet(hwnd);
         // Windows mutes notifications while a window covers the whole monitor, as a game does. This
         // mark says that ours are no such windows. One without it is enough to mute them.
         for h in [hwnd, hud] {

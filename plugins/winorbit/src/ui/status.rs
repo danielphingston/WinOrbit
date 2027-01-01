@@ -108,13 +108,13 @@ impl Map {
         rows.push(item("Volume of each app", page("apps-volume")));
         rows.push(item("Sound settings", page("sound")));
         let button = self.hud_hits.iter().find(|h| h.act == sound_panel()).map(|h| V2 { x: h.rect.x, y: h.rect.y });
-        let at = button.unwrap_or(V2 { x: self.vp.w, y: self.vp.h - 42.0 * self.s });
-        self.menu.open(V2 { x: at.x, y: at.y - 8.0 * self.s }, false, rows);
+        let at = button.unwrap_or(V2 { x: self.vp.w, y: self.vp.h - 42.0 * self.ui() });
+        self.menu.open(V2 { x: at.x, y: at.y - 8.0 * self.ui() }, false, rows);
     }
 
     /// The row of a menu with the volume: a button that mutes, the slider, and the number.
     pub(super) fn draw_volume(&self, g: &mut Gfx, row: &R, now: u8, muted: bool, k: f64, hits: &mut Vec<Hit>) {
-        let (s, t, y) = (self.s, self.theme_now(), row.center().y);
+        let (s, t, y) = (self.ui(), self.theme_now(), row.center().y);
         let (ink, px) = (if muted { t.muted } else { t.accent }, 16.0 * s);
         let icon = sound_glyph(Some(Sound { level: now, muted }));
         g.text(icon.encode_utf8(&mut [0; 4]), Font::Icon, px, row.x + 17.0 * s, y - px * 0.5, 30.0 * s, Align::Center, a(ink, k));

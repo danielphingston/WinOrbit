@@ -1,5 +1,5 @@
 //! Turning the blocks into clusters on the map and placing them.
-use orbit_core::layout::{arrange, Ask};
+use orbit_core::layout::{arrange, arrange_upright, Ask};
 use orbit_core::{Config, SpringRect, R};
 
 use super::blocks::{self, Block};
@@ -15,12 +15,12 @@ impl World {
         self.away = gone.into_iter().flat_map(|b| b.specs.into_iter().chain(b.away)).collect();
         self.away.extend(want.iter_mut().flat_map(|b| std::mem::take(&mut b.away)));
         let asks: Vec<Ask> = want.iter().map(|b| b.ask).collect();
-        let plan = arrange(cfg.view, self.aspect, &asks);
+        let plan = if self.upright { arrange_upright(self.aspect, &asks) } else { arrange(cfg.view, self.aspect, &asks) };
         self.bounds = plan.world;
         let held = self.held.clone();
         let placed = |id: &str, r: R| match &held {
             Some((h, to)) if **h == *id => *to,
-            _ => cfg.place_of(id).unwrap_or(r),
+            _ => cfg.place_of(id, self.upright).unwrap_or(r),
         };
         self.hub_goal = placed(HUB, plan.hub);
         if self.hub.get().w == 0.0 {

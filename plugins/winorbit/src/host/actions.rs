@@ -12,7 +12,6 @@ use crate::data::steam::launch_url;
 use crate::sys::windows as wins;
 use crate::sys::{settings, shell};
 use crate::ui::hud::Action;
-use crate::ui::photo_viewer::PhotoAct;
 use crate::ui::widgets::WidgetAct;
 use crate::ui::world::{Body, Spec, Thing};
 
@@ -41,6 +40,7 @@ impl Host {
                 }
                 self.last_poll = Instant::now() - std::time::Duration::from_millis(350);
             }
+            Action::Split(h, side) => self.split(h, side),
             Action::Terminal(dir) => {
                 self.map.assets.loader.task(move || Msg::Done(shell::terminal(&dir).map(|_| "Opening terminal".into())))
             }
@@ -63,7 +63,7 @@ impl Host {
             }
             Action::ResetBlock(id) => {
                 let mut cfg = self.map.cfg.clone();
-                if cfg.unplace(&id) {
+                if cfg.unplace(&id, self.map.world.upright) {
                     self.edit(cfg);
                 }
             }
@@ -118,7 +118,11 @@ impl Host {
             Action::Widget(act) => self.widget_act(act),
             Action::Photo(act) => self.photo_act(act),
             Action::ViewPhoto(path) => {
-                self.map.photo.open_path(&path);
+                self.map.view(&path);
+                self.moving = true;
+            }
+            Action::ViewFolder(dir) => {
+                self.map.view_folder(&dir);
                 self.moving = true;
             }
             Action::OpenExternal(path) => self.open_external(&path),
@@ -152,22 +156,6 @@ impl Host {
             WidgetAct::MoveSide(id, side) => self.run(Command::MoveWidget { id: id.to_string(), side }),
             WidgetAct::Remove(id) => self.run(Command::RemoveWidget { id: id.to_string() }),
         }
-    }
-
-    fn photo_act(&mut self, act: PhotoAct) {
-        match act {
-            PhotoAct::Prev => { self.map.photo.step(-1, self.map.vp.w); }
-            PhotoAct::Next => { self.map.photo.step(1, self.map.vp.w); }
-            PhotoAct::Close | PhotoAct::Backdrop => self.map.photo.close(),
-            PhotoAct::OpenExternal => {
-                if let Some(p) = self.map.photo.current().cloned() {
-                    self.map.photo.close();
-                    self.open_external(&p);
-                }
-            }
-            PhotoAct::Body => {}
-        }
-        self.moving = true;
     }
 
     pub(super) fn open_external(&mut self, path: &str) {
@@ -204,9 +192,7 @@ impl Host {
 
     pub(super) fn open(&mut self, t: Thing) {
         if let Thing::File(ref p) = t {
-            if self.map.cfg.inline_photo_viewer && crate::data::files::is_viewable_photo(p) {
-                self.map.photo.open_path(p);
-                self.moving = true;
+            if self.view_instead(p) {
                 return;
             }
         }

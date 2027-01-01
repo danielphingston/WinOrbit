@@ -172,17 +172,37 @@ pub fn tile(h: isize, to: Tile) {
             Tile::Down if zoomed => show(SW_RESTORE),
             Tile::Down => show(SW_MINIMIZE),
             Tile::Left | Tile::Right if style.contains(WS_THICKFRAME) => {
-                if zoomed {
-                    let _ = ShowWindow(h, SW_RESTORE);
-                }
-                let (Some(outer), Some(seen)) = (outer_rect(h), frame_rect(h)) else { return };
-                let r = around(half(monitor_rects(h).1, to), outer, seen);
-                let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
-                let _ = SetWindowPos(h, None, r.x as i32, r.y as i32, r.w as i32, r.h as i32, how);
+                put(h, half(monitor_rects(h).1, to));
             }
             _ => {}
         }
     }
+}
+
+/// Two windows side by side. Waits for them like [`tile`]. One of a fixed size stays as it is.
+pub fn split(h: isize, other: Option<isize>, left: bool, work: R) {
+    let sides = if left { [Tile::Left, Tile::Right] } else { [Tile::Right, Tile::Left] };
+    for (h, to) in [Some(h), other].into_iter().zip(sides) {
+        let Some(h) = h.map(|h| HWND(h as _)) else { continue };
+        if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_THICKFRAME.0 != 0 {
+            unsafe { put(h, half(work, to)) };
+        }
+    }
+}
+
+/// Makes the visible frame of a window cover this.
+unsafe fn put(h: HWND, want: R) {
+    if IsZoomed(h).as_bool() || IsIconic(h).as_bool() {
+        let _ = ShowWindow(h, SW_RESTORE);
+    }
+    // One that was minimised while maximised comes back maximised.
+    if IsZoomed(h).as_bool() {
+        let _ = ShowWindow(h, SW_RESTORE);
+    }
+    let (Some(outer), Some(seen)) = (outer_rect(h), frame_rect(h)) else { return };
+    let r = around(want, outer, seen);
+    let how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    let _ = SetWindowPos(h, None, r.x as i32, r.y as i32, r.w as i32, r.h as i32, how);
 }
 
 fn half(work: R, to: Tile) -> R {

@@ -11,7 +11,7 @@ impl Host {
     /// Over a text file that fills most of the view the wheel scrolls it. A turn that began as
     /// zooming goes on zooming, and one that reaches the end of the text does not start to.
     pub(super) fn wheel_reads(&mut self, notches: f64) -> bool {
-        if self.map.palette.open || self.map.menu.open {
+        if self.map.palette.open || self.map.menu.open || self.map.photo.open {
             return false;
         }
         let was = self.reading.1 && !self.fresh;
@@ -29,14 +29,7 @@ impl Host {
 
     pub(super) fn wheel(&mut self, notches: f64, sideways: bool) {
         if self.map.photo.open {
-            let ctrl = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL.0 as i32) } < 0;
-            if ctrl {
-                self.map.photo.pinch(if notches > 0.0 { 1.15 } else { 1.0 / 1.15 }, 0.0, 0.0);
-            } else {
-                self.map.photo.step(if notches > 0.0 { -1 } else { 1 }, self.map.vp.w);
-            }
-            self.moving = true;
-            return;
+            return self.photo_wheel(notches, sideways);
         }
         if self.map.palette.open {
             return self.move_selection(if notches > 0.0 { -1 } else { 1 });

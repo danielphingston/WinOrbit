@@ -58,7 +58,7 @@ impl Map {
             }
         }
         m.extend([item("Larger", Action::Scale(id.into(), 1.2)), item("Smaller", Action::Scale(id.into(), 1.0 / 1.2))]);
-        if self.cfg.place_of(id).is_some() {
+        if self.cfg.place_of(id, self.world.upright).is_some() {
             m.push(item("Reset size and position", Action::ResetBlock(id.into())));
         }
         if id == GAMES {

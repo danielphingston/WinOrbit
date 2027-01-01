@@ -1,12 +1,17 @@
 //! Windows settings and session control.
 use orbit_core::command::PowerPlan;
 use windows::Win32::Foundation::{BOOL, LPARAM, WPARAM};
-use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Power::{SetSuspendState, SetThreadExecutionState, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::shell::{hidden, reg_set_dword};
 use super::wide;
+
+/// Nobody touches anything during a slideshow or a film. Counts as if somebody just had.
+pub fn keep_display_on() {
+    unsafe { SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) };
+}
 
 type Done = Result<String, String>;
 

@@ -118,6 +118,28 @@ impl AltTabStyle {
     }
 }
 
+/// Whose size the controls have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Input {
+    /// That of what was used last.
+    #[default]
+    Auto,
+    Touch,
+    Mouse,
+}
+
+impl Input {
+    pub const ALL: [Input; 3] = [Input::Auto, Input::Touch, Input::Mouse];
+    pub fn label(self) -> &'static str {
+        match self {
+            Input::Auto => "Whatever is used last",
+            Input::Touch => "Always for fingers",
+            Input::Mouse => "Always for the mouse",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
