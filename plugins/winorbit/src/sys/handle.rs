@@ -1,4 +1,5 @@
-//! The bar at the bottom of the screen that a finger pulls up to get home, as there may be no Windows key.
+//! The bar at the bottom of the screen that a finger pulls up to get home, as there may be no Windows key. Pushed to a
+//! side it leads to the program used before.
 //!
 //! It only exists on computers with a touch screen, on a thread of its own, and shows itself once a finger has
 //! touched the screen. A mouse that comes near makes it go away until the next touch, so it is never in its way.
@@ -16,15 +17,17 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_INPUTSINK};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::hook::{WM_OVERVIEW, WM_TOGGLE};
+use super::hook::{WM_ALTTAB, WM_ALTTAB_END, WM_OVERVIEW, WM_TOGGLE};
 use super::windows::{full_screen_in_front, monitor_at};
 use super::touch;
 
 const CLASS: PCWSTR = w!("WinOrbitHandle");
 /// The area a finger can take, in logical pixels.
-const AREA: (f64, f64) = (210.0, 26.0);
+const AREA: (f64, f64) = (280.0, 36.0);
 /// How far up it has to be pulled.
-const REACH: f64 = 38.0;
+const REACH: f64 = 32.0;
+/// How far to a side it has to be pushed for the program used before.
+const ASIDE: f64 = 44.0;
 /// Resting this long after pulling it up asks for the windows instead of home.
 const REST: f64 = 0.28;
 /// Timers: whether to be there at all, and whether the finger rests.
@@ -59,6 +62,7 @@ enum Way {
     Nowhere,
     Home,
     Windows,
+    Previous,
 }
 
 /// Where a finger leads that went `right` and `up` in logical pixels and has rested for some seconds.
@@ -66,6 +70,7 @@ fn way(right: f64, up: f64, rest: f64) -> Way {
     match up {
         _ if up >= REACH && rest >= REST => Way::Windows,
         _ if up >= REACH => Way::Home,
+        _ if right.abs() >= ASIDE => Way::Previous,
         // A tap. It is a button as well, for those who do not know the gesture.
         _ if up.abs() < 12.0 && right.abs() < 12.0 => Way::Home,
         _ => Way::Nowhere,
@@ -147,13 +152,16 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
 }
 
 fn lead(to: Way) {
-    let msg = match to {
-        Way::Nowhere => return,
-        Way::Home => WM_TOGGLE,
-        Way::Windows => WM_OVERVIEW,
-    };
-    unsafe {
-        let _ = PostMessageW(HWND(MAP.load(Relaxed) as _), msg, WPARAM(0), LPARAM(0));
+    let post = |msg, w| unsafe { _ = PostMessageW(HWND(MAP.load(Relaxed) as _), msg, WPARAM(w), LPARAM(0)) };
+    match to {
+        Way::Nowhere => {}
+        Way::Home => post(WM_TOGGLE, 0),
+        Way::Windows => post(WM_OVERVIEW, 0),
+        // The same as a short Alt+Tab.
+        Way::Previous => {
+            post(WM_ALTTAB, 1);
+            post(WM_ALTTAB_END, 1);
+        }
     }
 }
 
@@ -267,7 +275,7 @@ unsafe fn draw(h: HWND, r: R, s: f64) {
 
 /// White with a dark rim, to be seen on anything. The rest is all but invisible: fully so, fingers would go through it.
 fn colour(p: V2, w: f64, h: f64, s: f64) -> u32 {
-    let half = 62.0 * s;
+    let half = 70.0 * s;
     let near = V2 { x: p.x.clamp(w / 2.0 - half, w / 2.0 + half), y: h / 2.0 };
     let d = p.dist(near) / s;
     let ink = 1.0 - smooth(2.2, 3.0, d);
@@ -284,8 +292,9 @@ mod tests {
     #[test]
     fn pulling_up_leads_home_and_resting_to_the_windows() {
         assert_eq!((way(0.0, 80.0, 0.05), way(10.0, 80.0, 0.5), way(2.0, 1.0, 0.1)), (Way::Home, Way::Windows, Way::Home));
-        // Neither a stroke along the edge nor one that hardly leaves it.
-        assert_eq!((way(90.0, 3.0, 0.1), way(0.0, 25.0, 1.0)), (Way::Nowhere, Way::Nowhere));
+        assert_eq!((way(90.0, 5.0, 0.1), way(-90.0, -3.0, 0.1), way(90.0, 60.0, 0.1)), (Way::Previous, Way::Previous, Way::Home));
+        // Too short to be meant.
+        assert_eq!((way(30.0, 3.0, 0.1), way(0.0, 22.0, 1.0)), (Way::Nowhere, Way::Nowhere));
     }
 
     #[test]

@@ -10,6 +10,8 @@ use crate::ui::world::Thing;
 
 /// How much larger the controls are for fingers.
 const FINGER: f64 = 1.32;
+/// A file on a card narrower than this, in logical pixels, cannot be told from the next.
+const CLEAR: f64 = 96.0;
 /// Share of the width at either side where a carried window takes that half.
 const EDGE: f64 = 0.14;
 
@@ -22,6 +24,19 @@ impl Map {
     /// Takes the block at this point as a whole, wherever on it that is. Its edges resize it.
     pub fn lift(&mut self, p: V2) -> bool {
         self.take_by(p, Some(Grip::Move))
+    }
+
+    /// The folder that a tap on this point means: that of a file whose card is still too small to choose it by.
+    pub fn folder_around(&self, p: V2) -> Option<(Thing, R)> {
+        if self.over_hud(p) {
+            return None;
+        }
+        let mut under = self.hits.iter().rev().filter(|h| h.rect.contains(p));
+        let card = under.next().filter(|h| matches!(h.thing, Some(Thing::File(_))) && h.rect.w < CLEAR * self.s)?;
+        let folder = under.find(|h| matches!(h.thing, Some(Thing::Folder(_))) && h.rect.w > card.rect.w)?;
+        let (t, r) = (folder.thing.clone()?, self.cam.to_world(folder.rect));
+        // Inside it nothing gets any larger by going there.
+        (!same_view(self.framing_of(&t, r), self.cam.destination(), 40.0 * self.s)).then_some((t, r))
     }
 
     /// The half that the carried window would get.

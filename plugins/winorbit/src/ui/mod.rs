@@ -5,6 +5,7 @@ mod block_menu;
 pub mod card_drag;
 pub mod cards;
 pub mod hub;
+mod guide;
 pub mod hud;
 pub mod map;
 pub mod menu;

@@ -125,6 +125,8 @@ impl Host {
                 self.map.view_folder(&dir);
                 self.moving = true;
             }
+            Action::CloseGuide => self.close_guide(),
+            Action::Nothing => {}
             Action::OpenExternal(path) => self.open_external(&path),
             Action::Wing(side) => self.map.cam.fly(self.map.cam.wing(side == orbit_core::Side::Left)),
             Action::Tray(crate::ui::tray_popup::TrayAct::Click(hwnd, uid)) => {

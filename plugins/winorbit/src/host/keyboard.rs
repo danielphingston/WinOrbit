@@ -18,6 +18,9 @@ impl Host {
     pub(super) fn key(&mut self, k: VIRTUAL_KEY) {
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         self.dirty = true;
+        if self.map.guide {
+            return self.close_guide();
+        }
         if self.map.photo.open && !self.map.menu.open {
             return self.photo_key(k);
         }
@@ -220,7 +223,11 @@ impl Host {
     pub(super) fn char(&mut self, c: u16) {
         let Some(ch) = typed::character(&mut self.high_half, c) else { return };
         self.dirty = true;
+        if self.map.guide {
+            return;
+        }
         if self.map.photo.open {
+            self.moving |= !self.map.menu.open && self.map.photo.typed(ch);
             return;
         }
         if let Some(id) = self.map.widget_focus.clone() {

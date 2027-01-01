@@ -1,6 +1,8 @@
 //! The viewer: photos, videos, PDF and text files of a folder, one at a time or as a grid by month.
 //!
 //! It never changes a file. What the user says about one, a star or a quarter turn, is kept in [`Marks`].
+mod act;
+mod ask;
 mod chrome;
 mod film;
 mod library;
@@ -15,6 +17,7 @@ use orbit_core::gallery::{groups, Group};
 use orbit_core::{Marks, Spring, Stage, R, V2};
 
 use crate::data::album::{self, Album, Facts, Filter, Kind, Media};
+pub use act::PhotoAct;
 use film::Film;
 use library::Scroll;
 use motion::Hold;
@@ -23,30 +26,6 @@ use motion::Hold;
 const AWAKE: f64 = 2.8;
 /// Seconds a picture is seen in a slideshow.
 const SLIDE: f64 = 5.0;
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum PhotoAct {
-    Prev,
-    Next,
-    Close,
-    OpenExternal,
-    /// Beside the picture, and on it.
-    Backdrop,
-    Body,
-    /// The nth of those that are shown.
-    Show(usize),
-    Library,
-    Filter(Filter),
-    Star,
-    Turn,
-    Slideshow,
-    Info,
-    /// Plays the video or lets it rest.
-    Play,
-    Mute,
-    /// To the place in the video under the pointer.
-    Seek,
-}
 
 #[derive(Default)]
 pub struct PhotoViewer {
@@ -77,7 +56,8 @@ pub struct PhotoViewer {
     /// The controls are hidden so that the picture has the whole screen.
     pub bare: bool,
     bare_k: Spring,
-    /// When something last moved, and how much of the controls is seen.
+    /// When it was opened, when something last moved, and how much of the controls is seen.
+    opened: f64,
     woken: f64,
     chrome: Spring,
     /// The picture in the middle of the film strip.
@@ -101,6 +81,8 @@ pub struct PhotoViewer {
     open_button: Option<R>,
     film: Option<Film>,
     pub muted: bool,
+    /// The number of a page, while it is typed.
+    page: Option<String>,
     hold: Option<Hold>,
     /// How fast the finger moves, in pixels per second.
     pace: V2,
@@ -112,7 +94,7 @@ impl PhotoViewer {
     pub fn open_path(&mut self, path: &str, from: Option<R>, now: f64) -> Option<Arc<str>> {
         let one = album::single(path)?;
         let marks = self.marks.take().or_else(|| Some(crate::store::marks()));
-        *self = Self { show: self.show, marks, cell: 170.0, from, now, woken: now, ..Self::default() };
+        *self = Self { show: self.show, marks, cell: 170.0, from, now, opened: now, woken: now, ..Self::default() };
         self.dir = path.rsplit_once('\\').map_or("", |p| p.0).into();
         self.items = vec![one.clone()];
         self.all = vec![one];
@@ -124,13 +106,13 @@ impl PhotoViewer {
     /// Shows a whole folder as a grid.
     pub fn open_folder(&mut self, dir: &Arc<str>, from: Option<R>, now: f64) {
         let marks = self.marks.take().or_else(|| Some(crate::store::marks()));
-        *self = Self { show: self.show, marks, cell: 170.0, from, now, woken: now, ..Self::default() };
+        *self = Self { show: self.show, marks, cell: 170.0, from, now, opened: now, woken: now, ..Self::default() };
         (self.dir, self.open, self.grid, self.grid_k) = (dir.clone(), true, true, Spring::at(1.0));
         self.via_grid = true;
     }
 
     pub fn close(&mut self) {
-        (self.open, self.hold, self.next_slide, self.under, self.film) = (false, None, None, None, None);
+        (self.open, self.hold, self.next_slide, self.under, self.film, self.page) = (false, None, None, None, None, None);
     }
 
     pub fn visible(&self) -> bool {
@@ -260,9 +242,9 @@ impl PhotoViewer {
         }
     }
 
-    /// On its way into the grid or out of it.
+    /// Only just opened, or on its way into the grid or out of it.
     pub fn changing(&self) -> bool {
-        self.grid_k.x != self.grid as u8 as f64
+        self.grid_k.x != self.grid as u8 as f64 || self.now - self.opened < 0.5
     }
 
     /// Sends the controls away, so that the picture has the whole screen, or brings them back.
@@ -333,6 +315,18 @@ mod tests {
         assert!(v.items.is_empty() && v.current().is_none() && v.star().is_none());
         v.set_filter(Filter::All);
         assert_eq!((v.items.len(), v.star(), v.count(Filter::Stars)), (5, Some(true), 1));
+    }
+
+    #[test]
+    fn a_digit_over_a_document_begins_the_number_of_a_page() {
+        let mut v = viewer(&["a.jpg", "b.jpg", "c.pdf"]);
+        assert!(!v.typed('3') && !v.asks());
+        v.set_filter(Filter::Documents);
+        v.paged(r"C:\p\c.pdf".into(), vec![(1.0, 1.0); 20]);
+        assert!(v.typed('1') && v.typed('2') && !v.typed('x'));
+        assert_eq!(v.page.as_deref(), Some("12"));
+        v.no_page();
+        assert!(!v.asks());
     }
 
     #[test]

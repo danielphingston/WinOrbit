@@ -66,6 +66,9 @@ pub enum Action {
     ViewPhoto(Arc<str>),
     /// Shows what is in a folder as a grid.
     ViewFolder(Arc<str>),
+    CloseGuide,
+    /// A place where a click does nothing.
+    Nothing,
     /// Open this file directly in Windows' default external app.
     OpenExternal(Arc<str>),
     /// Fly to the off-screen Left or Right widget wing outside Home.
@@ -156,6 +159,7 @@ impl Map {
         } else {
             self.draw_wing_tabs(g);
         }
+        self.draw_guide(g);
         if let Some((text, fade)) = self.toast_now() {
             let w = g.text_width(&text, Font::Body, px).min(vp.w * 0.5) + 30.0 * s;
             let r = R::new((vp.w - w) / 2.0, y - strip_h - 10.0 * s * fade, w, strip_h);

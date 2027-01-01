@@ -196,7 +196,8 @@ impl Host {
             self.moving = true;
             return;
         }
-        if let Some((t, r)) = self.map.other_group_at(p) {
+        if let Some((t, r)) = self.map.other_group_at(p).or_else(|| self.map.folder_around(p)) {
+            self.last_click = None; // a second tap may already mean something in there
             self.map.fly_to_rect(&t, r);
             self.moving = true;
             return;
@@ -212,6 +213,8 @@ impl Host {
         let opens = |t: &Thing| matches!(t, Thing::App(_) | Thing::Link(_) | Thing::Dock(_) | Thing::Window(_));
         self.last_click = thing.filter(|t| !opens(t)).map(|t| (t, self.map.now));
         match act {
+            // What can be looked at right here needs no second click.
+            Action::Primary(Thing::File(path)) if self.view_instead(&path) => self.last_click = None,
             // Go to the very card that was clicked: a game can be on several shelves.
             Action::Primary(t) if !opens(&t) => {
                 self.map.fly_to_rect(&t, self.map.cam.to_world(rect));
@@ -256,9 +259,11 @@ impl Host {
 
     pub(super) fn right_click(&mut self, p: V2) {
         self.moving = true;
-        if self.map.photo.open {
-            self.map.photo.close();
+        if self.map.guide {
             return;
+        }
+        if self.map.photo.open {
+            return self.photo_menu(p);
         }
         if self.map.tray_popup.open {
             if let Some(Action::Tray(crate::ui::tray_popup::TrayAct::Click(hwnd, uid))) = self.map.hit(p).map(|h| h.act.clone()) {

@@ -1,6 +1,7 @@
 //! Everything that talks to Windows.
 pub mod audio;
 pub mod bars;
+pub mod clipboard;
 pub mod ear;
 pub mod gfx;
 pub mod handle;

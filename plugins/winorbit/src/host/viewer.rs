@@ -7,6 +7,7 @@ use crate::data::album::{self, Kind};
 use crate::data::files;
 use crate::data::loader::Msg;
 use crate::store;
+use crate::sys::clipboard;
 use crate::sys::menu::{item, Entry};
 use crate::ui::hud::Action;
 use crate::ui::photo_viewer::PhotoAct;
@@ -47,6 +48,11 @@ impl Host {
                     self.say(if on { "Added to favourites" } else { "No longer a favourite" });
                 }
             }
+            PhotoAct::Copy => self.copy_photo(),
+            PhotoAct::AskPage if !v.asks() => v.ask_page(),
+            PhotoAct::AskPage => {}
+            PhotoAct::GoToPage => self.map.answer_page(),
+            PhotoAct::NoPage => v.no_page(),
             PhotoAct::Turn => {
                 v.turn(1);
                 self.keep_marks();
@@ -67,6 +73,14 @@ impl Host {
         }
     }
 
+    fn copy_photo(&mut self) {
+        let Some(m) = self.map.photo.current().cloned() else { return };
+        match clipboard::copy_files(self.hwnd, std::slice::from_ref(&m.path)) {
+            Ok(()) => self.say("Copied. Paste it in a folder, a mail or a chat"),
+            Err(e) => self.say(format!("Could not copy: {}", e.message())),
+        }
+    }
+
     fn keep_marks(&mut self) {
         if let Some(m) = self.map.photo.marks.clone() {
             self.map.assets.loader.task(move || Msg::Done(store::save_marks(&m).map(|_| String::new())));
@@ -77,6 +91,23 @@ impl Host {
         self.moving = true;
         self.map.photo.wake();
         let (w, h) = (self.map.vp.w, self.map.vp.h);
+        let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        if self.map.photo.asks() {
+            return match k {
+                VK_ESCAPE => self.map.photo.no_page(),
+                VK_BACK => self.map.photo.erase(),
+                VK_RETURN => self.map.answer_page(),
+                _ => {}
+            };
+        }
+        match k {
+            VK_C if ctrl => return self.copy_photo(),
+            VK_Q if ctrl => {
+                self.quit = true;
+                return;
+            }
+            _ => {}
+        }
         let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         let middle = self.map.vp.center();
         let last = self.map.photo.items.len().saturating_sub(1);
@@ -149,6 +180,9 @@ impl Host {
             }
             return;
         }
+        if self.map.photo.asks() {
+            return;
+        }
         if !ctrl && self.map.scroll_photo(notches * 130.0 * self.map.s) {
             return;
         }
@@ -171,7 +205,7 @@ impl Host {
     pub(super) fn photo_double(&mut self, p: V2, finger: bool) {
         self.moving = true;
         if self.map.photo.changing() {
-            return; // the first click opened it out of the grid
+            return; // the first click opened it
         }
         match self.map.hit(p).map(|h| h.act.clone()) {
             Some(Action::Photo(PhotoAct::Body)) if !self.map.photo.grid => {
@@ -198,6 +232,9 @@ impl Host {
     pub(super) fn photo_menu(&mut self, p: V2) {
         self.moving = true;
         self.map.photo.pause();
+        if self.map.photo.asks() {
+            return;
+        }
         if self.map.photo.grid {
             let Some(Action::Photo(PhotoAct::Show(i))) = self.map.hit(p).map(|h| h.act.clone()) else { return };
             self.map.photo.jump(i);
@@ -209,6 +246,7 @@ impl Host {
         let mut rows = vec![
             act("Open in its app", PhotoAct::OpenExternal),
             item("Show in File Explorer", Action::Open(Thing::Link(folder))),
+            act("Copy", PhotoAct::Copy),
             Entry::Line,
             Entry::Item("Favourite".into(), star, Action::Photo(PhotoAct::Star)),
         ];

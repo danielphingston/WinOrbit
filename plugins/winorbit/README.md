@@ -26,7 +26,7 @@ It lives in the tray and runs next to Explorer. Nothing is replaced, and WinRust
 | Power button at the foot of the clock | Lock, Sleep, Restart, Shut down. The last two take a second click, and a program with unsaved work can still stop them |
 | Drag a block's edge or corner | Resize it. The clock resizes by its rim. While moving or resizing, hold `Shift` to snap to other blocks and a grid, Esc puts it back |
 | Right-click a block | Larger, Smaller, reset its size and position |
-| Click / double-click | Go to it / open it |
+| Click / double-click | Go to it / open it. Photos, videos and PDFs open with one click |
 | Right-click a card | Pin, group, show on the left or right, close, use a picture as wallpaper |
 | Right-click the background, Backspace, Esc | One level out (Esc at the top closes the map) |
 | Middle-click | Close a window |
@@ -54,6 +54,8 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 | Tap | Hide or show the controls |
 | G, F, I | Grid, favourite, about the file |
 | R, Shift+R | Turn by a quarter |
+| Ctrl+C | Copy the file, to paste it elsewhere |
+| A number, or a tap on the page count | Goes to that page of a PDF |
 | Space | Slideshow. A video plays or rests |
 | Shift+← →, M | Ten seconds back or on, sound on or off |
 | Enter | Open in its own program |
@@ -62,13 +64,19 @@ Installed, it opens by itself as soon as you sign in. A scheduled task starts it
 
 | Finger | Does |
 |---|---|
-| Tap, double-tap | Click, open |
+| Tap | Goes to a group or folder, and opens an app, photo, video or PDF |
+| Double-tap | Opens anything else |
 | Tap the title of the block one is in | One level out |
 | Swipe | Moves the map, or scrolls the text that fills it |
 | Pinch | Zooms, and comes to rest at the nearest view |
 | Hold | Menu, as with a right-click |
 | Hold, then move | Carries the block or card. A window goes to one half of the screen at either side |
-| Pull up the bar at the bottom of a program | Home. Rest before letting go for the windows |
+| Tap the bar at the bottom of a program, or pull it up | Home. Rest before letting go for the windows |
+| Push that bar aside | The app used before it |
+
+A screen shows these gestures once, after the first touch. Options > Touch and mouse > Show the gestures brings it back.
+
+The swipes from the edges of the screen stay with Windows.
 
 The bar only shows on touch screens after a touch, gets out of the way of the mouse and stays out of full-screen programs. The keyboard on the screen comes for the search, notes and to-do lists, unless a real one is attached. The back button on the side of a mouse goes one level out.
 
