@@ -80,7 +80,7 @@ impl Map {
         let t = self.theme_now();
         let pill = |label, glyph, ink, act| Pill { label, glyph: Some(glyph), on: false, act, small: true, place: Place::Status, ink };
         let mut out = vec![];
-        if self.barless && self.cfg.status_icons {
+        if (self.barless || self.tray) && self.cfg.status_icons {
             let panel = |panel| Action::Run(Command::Panel { panel });
             out.push(pill("Notifications", '\u{EA8F}', None, panel(Panel::Notifications)));
             if let Some((percent, mains)) = self.tele.battery {

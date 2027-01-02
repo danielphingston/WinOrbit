@@ -184,7 +184,7 @@ impl Host {
         self.last_poll = Instant::now();
         let bar = winrust::running();
         let hidden_bar = bar && !winrust::bar_shown();
-        self.map.tray = hidden_bar || (taskbar::hiding() && crate::sys::swap::explorer_running());
+        self.map.tray = hidden_bar || ((taskbar::hiding() || taskbar::ws1_active()) && crate::sys::swap::explorer_running());
         self.map.barless = if bar { hidden_bar } else { taskbar::hiding() };
         let l = self.list.list(self.map.cfg.workspace1_desktop);
         self.dirty |= self.map.set_windows(l);

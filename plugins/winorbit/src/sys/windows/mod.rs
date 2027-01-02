@@ -122,7 +122,7 @@ impl WindowList {
                     let tab = if admin_ws1 { None } else { unpacked(GetPropW(hwnd, w!("OrbitWmTab")).0 as u64) };
                     Some(Space { name, shown: cloaked == 0, screen: monitor_rects(hwnd).0, tab, fallback: admin_ws1 })
                 }
-                None if tiling_on && desktop_ws1 => Some(Space {
+                None if tiling_on && desktop_ws1 && !minimized => Some(Space {
                     name: "Workspace 1 · Desktop".into(),
                     shown: on_ws1 && cloaked == 0,
                     screen: monitor_rects(hwnd).0,

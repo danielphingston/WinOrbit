@@ -12,7 +12,7 @@ fn desk(config: &str) -> Model {
 
 fn screen(id: isize, x: i32) -> Monitor {
     let (full, work) = (Rect::new(x, 0, 1000, 800), Rect::new(x, 24, 1000, 776));
-    Monitor { id, full, work, dpi: 96, shown: String::new() }
+    Monitor { id, full, work, work_no_bar: None, dpi: 96, shown: String::new() }
 }
 
 fn open(m: &mut Model, wins: std::ops::RangeInclusive<isize>) {
@@ -687,13 +687,39 @@ fn desktop_workspace_1_stays_untiled_and_takes_games_and_orphans() {
     run(&mut m, "workspace 2");
     assert!(m.plan().hide.contains(&13));
 
-    // Moving a tiled app from workspace 2 back to workspace 1 makes it free again.
-    m.focused(2);
-    run(&mut m, "move container to workspace 1");
-    assert_eq!(m.space_of(2), Some("1"));
-    assert!(m.floats(2));
+    // Restoring a minimised dialog/fixed-size window on workspace 2 keeps it on workspace 2 instead of jumping to 1.
+    m.add(Arrival { win: 14, floating: true, came: Came::Back, rect: Rect::new(60, 60, 300, 200), ..Arrival::default() });
+    assert_eq!(m.space_of(14), Some("2"));
+
+    // Full screen is ignored on desktop workspace 1.
+    run(&mut m, "workspace 1");
+    m.focused(1);
+    run(&mut m, "fullscreen toggle");
+    assert!(!m.full(1));
+
+    // Stashing a normal app from desktop workspace 1 puts it in scratchpad.floating so `scratchpad show` fetches it.
+    m.focused(1);
+    run(&mut m, "move scratchpad; workspace 2; scratchpad show");
+    assert_eq!((m.space_of(1), m.floats(1)), (Some("2"), true));
 
     // Toggling desktop_workspace_1 off re-tiles non-floating apps on workspace 1 while keeping dialogs/games floating.
+    m.focused(2);
+    run(&mut m, "move container to workspace 1");
     m.configure(&Config::parse("desktop_workspace_1 no\ndefault_border pixel 3"));
-    assert!(!m.floats(1) && !m.floats(2) && m.floats(11) && m.floats(12));
+    assert!(!m.floats(2) && m.floats(11) && m.floats(12));
+}
+
+#[test]
+fn tiled_workspace_1_respects_taskbar_while_other_workspaces_reclaim_it() {
+    let mut m = Model::default();
+    m.configure(&Config::parse("desktop_workspace_1 no\nauto_split no\ndefault_border none"));
+    let full = Rect::new(0, 0, 1000, 800);
+    let with_bar = Rect::new(0, 24, 1000, 728); // 48px bottom taskbar
+    let no_bar = Rect::new(0, 24, 1000, 776);
+    m.set_monitors(vec![Monitor { id: 1, full, work: with_bar, work_no_bar: Some(no_bar), dpi: 96, shown: String::new() }]);
+    open(&mut m, 1..=1);
+    assert_eq!(rect(&m, 1), with_bar);
+    run(&mut m, "workspace 2");
+    open(&mut m, 2..=2);
+    assert_eq!(rect(&m, 2), no_bar);
 }

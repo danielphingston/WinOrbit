@@ -58,7 +58,7 @@ impl Maker<'_> {
 
     fn space_label(&self, n: &str) -> String {
         if self.model.desktop_1() && n == DESKTOP_SPACE {
-            format!("Workspace {n} (Desktop)")
+            format!("Workspace {n} · Desktop")
         } else {
             format!("Workspace {n}")
         }
@@ -82,8 +82,8 @@ impl Maker<'_> {
             let ((k, c), (k2, c2)) = (set(Command::Floating), set(Command::Fullscreen));
             if !desktop {
                 out.push(self.item("Floating", floats, k, c));
+                out.push(self.item("Full screen", full, k2, c2));
             }
-            out.push(self.item("Full screen", full, k2, c2));
             if !floats && m.neighbours(win) {
                 let shape = |text, s| {
                     let c = Command::Layout(Reshape::To(s));
@@ -181,7 +181,7 @@ mod tests {
         let mut m = Model::default();
         m.configure(&conf);
         let full = Rect::new(0, 0, 1000, 800);
-        m.set_monitors(vec![Monitor { id: 1, full, work: full, dpi: 96, shown: String::new() }]);
+        m.set_monitors(vec![Monitor { id: 1, full, work: full, work_no_bar: None, dpi: 96, shown: String::new() }]);
         let about = |exe: &str| About { exe: exe.into(), ..About::default() };
         for (win, exe, whole) in [(1, "a.exe", false), (2, "a.exe", false), (3, "b.exe", false), (4, "game.exe", true)] {
             m.add(Arrival { win, about: about(exe), whole, ..Arrival::default() });

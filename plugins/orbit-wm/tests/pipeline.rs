@@ -23,7 +23,7 @@ struct Desk {
 }
 
 fn screen(id: isize, x: i32, w: i32, h: i32, dpi: i32) -> Monitor {
-    Monitor { id, full: Rect::new(x, 0, w, h), work: Rect::new(x, 24, w, h - 24), dpi, shown: String::new() }
+    Monitor { id, full: Rect::new(x, 0, w, h), work: Rect::new(x, 24, w, h - 24), work_no_bar: None, dpi, shown: String::new() }
 }
 
 impl Desk {

@@ -153,12 +153,20 @@ impl App {
         self.paused = false;
         self.set_keys();
         for (&w, b) in self.kept.iter_mut().filter(|(w, b)| windows::exists(**w) && windows::pid(**w) == b.pid) {
+            if b.is_untouched() || self.model.desktop_only(w) || self.model.whole(w) {
+                continue;
+            }
             // it may have been moved in the meantime
             if let Some(now) = restore::look(w) {
                 *b = now;
             }
-            if self.config.look.round.is_some() {
+            if self.config.look.round.is_some() && !self.model.is_desktop_win(w) {
                 windows::corners(w, self.config.look.round);
+            }
+        }
+        for w in self.model.known() {
+            if self.model.desktop_only(w) {
+                windows::mark_admin(self.window as Win, w, true);
             }
         }
         if !restore::write(&self.kept) {

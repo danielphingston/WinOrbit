@@ -61,7 +61,11 @@ impl Model {
                     _ => {}
                 }
             }
-            Command::Fullscreen(set) => s.full = set.of(s.full == Some(win)).then_some(win),
+            Command::Fullscreen(set) => {
+                if !desktop {
+                    s.full = set.of(s.full == Some(win)).then_some(win);
+                }
+            }
             Command::MoveTo(to) => {
                 if let Some(to) = self.resolve(to) {
                     self.send(win, &to);

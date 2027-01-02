@@ -62,17 +62,17 @@ impl Model {
     }
 
     /// The room for the tiles of a workspace, and the gap between them.
-    fn area(&self, s: &Space) -> (Rect, i32) {
+    fn area(&self, name: &str, s: &Space) -> (Rect, i32) {
         let m = &self.monitors[s.monitor];
         let none = self.look.smart_gaps && self.alone(s);
         let (inner, outer) = if none { (0, 0) } else { (m.px(self.look.inner), m.px(self.look.outer)) };
-        (m.work.inset(inner + outer), inner)
+        (m.work_for(name).inset(inner + outer), inner)
     }
 
     /// Where the tiles of a workspace are, their borders included.
-    pub(super) fn layout(&self, s: &Space) -> Layout {
+    pub(super) fn layout(&self, name: &str, s: &Space) -> Layout {
         let m = &self.monitors[s.monitor];
-        let (area, gap) = self.area(s);
+        let (area, gap) = self.area(name, s);
         let border = self.tile_border(s, m);
         let min = |w: Win| self.wins.get(&w).map_or([0, 0], |k| k.min.map(|v| if v > 0 { v + 2 * border } else { 0 }));
         s.tree.arrange(area, gap, m.px(TITLE), &min)
@@ -84,7 +84,7 @@ impl Model {
         for (name, s) in &self.spaces {
             let m = &self.monitors[s.monitor];
             let border = self.tile_border(s, m);
-            let mut layout = self.layout(s);
+            let mut layout = self.layout(name, s);
             if let Some(w) = s.full.filter(|f| layout.icons.iter().any(|i| i.wins.iter().any(|w| w.0 == *f))) {
                 layout.wins.push((w, m.full));
             }
@@ -96,7 +96,7 @@ impl Model {
             }
             let place = |(win, r): (Win, Rect)| {
                 let least = self.wins.get(&win).map_or([0, 0], |k| k.min);
-                Placed { win, rect: on_screen(r.inset(border), least, self.area(s).0.inset(border)), border: (border, colour(win)), floating: false, whole: false, free: false }
+                Placed { win, rect: on_screen(r.inset(border), least, self.area(name, s).0.inset(border)), border: (border, colour(win)), floating: false, whole: false, free: false }
             };
             if m.shown != *name {
                 plan.hide.extend(s.windows());

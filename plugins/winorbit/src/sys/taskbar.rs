@@ -42,9 +42,9 @@ pub fn hiding() -> bool {
     !winrust::running() && should_hide(WANTED.load(Relaxed), ONLY_WS1.load(Relaxed), super::tiling::on_workspace1())
 }
 
-/// Whether taskbar visibility is tied to Workspace 1 (`taskbar_on_workspace1`).
-pub fn only_ws1() -> bool {
-    ONLY_WS1.load(Relaxed)
+/// Whether taskbar-only-on-Workspace-1 mode is actively controlling Explorer's taskbar (requires tiling running).
+pub fn ws1_active() -> bool {
+    ONLY_WS1.load(Relaxed) && super::tiling::on_workspace1().is_some()
 }
 
 /// Called every now and then: Explorer shows its taskbar again by itself. Returns true when visibility changed.
@@ -58,40 +58,43 @@ pub fn tend() -> bool {
         return false;
     }
     let only_ws1 = ONLY_WS1.load(Relaxed);
-    let want_hidden = should_hide(WANTED.load(Relaxed), only_ws1, super::tiling::on_workspace1());
+    let on_ws1 = super::tiling::on_workspace1();
+    let ws1_active = only_ws1 && on_ws1.is_some();
+    let want_hidden = should_hide(WANTED.load(Relaxed), only_ws1, on_ws1);
     if !want_hidden {
-        let hidden_now = only_ws1 && bars.iter().any(|&b| !unsafe { IsWindowVisible(b) }.as_bool() || state(b) & ABS_AUTOHIDE as usize != 0);
-        if note().is_file() || hidden_now {
-            give_back_bars(&bars, only_ws1);
+        if note().is_file() {
+            give_back_bars(&bars);
+            return true;
+        }
+        // Only unhide our SW_HIDE on Workspace 1; never touch Windows' own ABS_AUTOHIDE setting.
+        if ws1_active && bars.iter().any(|&b| !unsafe { IsWindowVisible(b) }.as_bool()) {
+            show_bars(&bars);
             return true;
         }
         false
     } else if guarded() {
         let was_visible = bars.iter().any(|&b| unsafe { IsWindowVisible(b) }.as_bool());
-        put_away(&bars, only_ws1);
+        put_away(&bars, ws1_active);
         was_visible
     } else {
         false
     }
 }
 
-fn put_away(bars: &[HWND], only_ws1: bool) {
+fn put_away(bars: &[HWND], ws1_active: bool) {
     for &bar in bars {
         if !note().is_file() {
             let mode = state(bar);
-            // Avoid recording a racy in-flight ABS_AUTOHIDE state when toggling rapidly between Workspace 1 and 2+.
-            let save = if only_ws1 { mode & !(ABS_AUTOHIDE as usize) } else { mode };
-            if std::fs::write(note(), save.to_string()).is_err() {
+            if std::fs::write(note(), mode.to_string()).is_err() {
                 return; // it could not be given back the way it was
             }
         }
-        // In workspace-1 mode, hide Shell_TrayWnd directly without toggling ABM_SETSTATE(ABS_AUTOHIDE):
-        // ABM_SETSTATE triggers Explorer's ~400-800ms Windows 11 slide animation and synchronous WM_SETTINGCHANGE churn.
-        // Work area is expanded asynchronously by `bars::update()`.
+        // In active workspace-1 mode, hide Shell_TrayWnd directly without toggling ABM_SETSTATE(ABS_AUTOHIDE):
+        // orbit-wm reclaims the hidden taskbar edge on Workspaces 2+ and avoids Explorer's slide animation.
         if unsafe { IsWindowVisible(bar) }.as_bool() {
             let _ = unsafe { ShowWindowAsync(bar, SW_HIDE) };
         }
-        if !only_ws1 && state(bar) & ABS_AUTOHIDE as usize == 0 {
+        if !ws1_active && state(bar) & ABS_AUTOHIDE as usize == 0 {
             set_state(bar, ABS_AUTOHIDE as usize);
             let _ = unsafe { ShowWindowAsync(bar, SW_HIDE) };
         }
@@ -100,23 +103,28 @@ fn put_away(bars: &[HWND], only_ws1: bool) {
 
 /// Shows the taskbar in the mode it had.
 pub fn give_back() {
-    give_back_bars(&all(), false);
+    give_back_bars(&all());
     super::bars::update_now();
 }
 
-fn give_back_bars(bars: &[HWND], force_visible: bool) {
-    let mut mode = std::fs::read_to_string(note()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(ABS_ALWAYSONTOP as usize);
-    if force_visible {
-        mode &= !(ABS_AUTOHIDE as usize);
+fn show_bars(bars: &[HWND]) {
+    for &bar in bars {
+        unsafe {
+            let _ = ShowWindowAsync(bar, SW_SHOWNA);
+            let _ = SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
     }
+}
+
+fn give_back_bars(bars: &[HWND]) {
+    let mode = std::fs::read_to_string(note()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(ABS_ALWAYSONTOP as usize);
     for &bar in bars {
         let _ = unsafe { ShowWindowAsync(bar, SW_SHOWNA) };
-        // In workspace-1 mode Explorer stays out of auto-hide, so only call ABM_SETSTATE once if auto-hide was left on.
-        if !force_visible || state(bar) & ABS_AUTOHIDE as usize != 0 {
+        if state(bar) != mode {
             set_state(bar, mode);
-            let _ = unsafe { ShowWindowAsync(bar, SW_SHOWNA) };
         }
         unsafe {
+            let _ = ShowWindowAsync(bar, SW_SHOWNA);
             let _ = SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
     }

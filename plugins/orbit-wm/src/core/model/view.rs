@@ -48,7 +48,8 @@ impl Model {
 
     /// Gives the selected icons the whole screen.
     fn open_icons(&mut self) {
-        let Some(id) = self.spaces.get(self.here()).and_then(|s| self.icons_of(s)) else { return };
+        let here = self.here().to_string();
+        let Some(id) = self.spaces.get(&here).and_then(|s| self.icons_of(&here, s)) else { return };
         let s = self.space();
         s.tree.enter(id);
         s.parked = false;
@@ -56,8 +57,8 @@ impl Model {
     }
 
     /// The icon tile that the window with the focus is in.
-    fn icons_of(&self, s: &Space) -> Option<crate::core::tree::Id> {
-        self.layout(s).icons.iter().map(|i| i.id).find(|&id| s.tree.leads_into(id))
+    fn icons_of(&self, name: &str, s: &Space) -> Option<crate::core::tree::Id> {
+        self.layout(name, s).icons.iter().map(|i| i.id).find(|&id| s.tree.leads_into(id))
     }
 
     /// To be called after every change. `how` is for the workspace in use.
@@ -73,7 +74,7 @@ impl Model {
         // each round goes deeper, down to a single window at most
         loop {
             let Some(s) = self.spaces.get(name).filter(|s| !s.lifted) else { return };
-            let layout = self.layout(s);
+            let layout = self.layout(name, s);
             let icons = layout.icons.iter().map(|i| i.id).find(|&id| s.tree.leads_into(id));
             let near = layout.wins.last().map(|w| w.0);
             let Some(s) = self.spaces.get_mut(name) else { return };
@@ -110,8 +111,9 @@ impl Model {
             return self.focused(w);
         }
         let Some(m) = self.monitors.iter().position(|m| m.full.contains(point)) else { return };
-        let Some(s) = self.spaces.get(&self.monitors[m].shown).filter(|s| !self.covered(s, point)) else { return };
-        let Some(id) = self.layout(s).icons.iter().find(|i| i.rect.contains(point)).map(|i| i.id) else { return };
+        let shown = &self.monitors[m].shown;
+        let Some(s) = self.spaces.get(shown).filter(|s| !self.covered(s, point)) else { return };
+        let Some(id) = self.layout(shown, s).icons.iter().find(|i| i.rect.contains(point)).map(|i| i.id) else { return };
         self.at = m;
         let s = self.space();
         s.tree.settle_on(id);
@@ -126,9 +128,10 @@ impl Model {
 
     /// The tile there, unless a floating window lies over it.
     pub fn under(&self, point: (i32, i32)) -> Option<Win> {
-        let s = self.monitors.iter().find(|m| m.full.contains(point)).and_then(|m| self.spaces.get(&m.shown))?;
+        let shown = &self.monitors.iter().find(|m| m.full.contains(point))?.shown;
+        let s = self.spaces.get(shown)?;
         let covered = self.covered(s, point);
-        self.layout(s).wins.into_iter().find(|(_, r)| !covered && r.contains(point)).map(|w| w.0)
+        self.layout(shown, s).wins.into_iter().find(|(_, r)| !covered && r.contains(point)).map(|w| w.0)
     }
 
     /// Onto a workspace, with the focus of it.
@@ -138,7 +141,7 @@ impl Model {
             s.tree.focus_deepest(); // it joins the icons
             s.parked = false;
         }
-        let axis = self.spaces.get(name).filter(|_| !floating && self.split != Split::No).and_then(|s| self.longer(s));
+        let axis = self.spaces.get(name).filter(|_| !floating && self.split != Split::No).and_then(|s| self.longer(name, s));
         let golden = self.split == Split::Golden && axis.is_some();
         let Some(s) = self.spaces.get_mut(name) else { return };
         if axis.is_some() {
@@ -152,12 +155,12 @@ impl Model {
     }
 
     /// Which way to halve the tile with the focus: along its longer side. One after the other, they wind inwards in a spiral.
-    fn longer(&self, s: &Space) -> Option<Axis> {
+    fn longer(&self, name: &str, s: &Space) -> Option<Axis> {
         let on = s.tree.open_to_split()?;
         let mut all = s.clone();
         all.tree.zoom = ROOT; // its real size, however close it is
         loop {
-            let layout = self.layout(&all);
+            let layout = self.layout(name, &all);
             if let Some(r) = layout.wins.iter().find(|w| w.0 == on).map(|w| w.1) {
                 return Some(if r.w >= r.h { Axis::Across } else { Axis::Down });
             }
