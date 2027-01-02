@@ -138,10 +138,7 @@ impl Host {
                 self.map.cam.fly(self.map.cam.wing(side == Side::Left));
                 self.say(format!("Moved widget to the {} wing", side.label()));
             }
-            Command::Tiling { on } => {
-                self.change(|cfg| cfg.tiling = on);
-                self.tile(on); // also without a change: it may have been ended with its own shortcut
-            }
+            Command::Tiling { .. } | Command::Workspace1Desktop { .. } | Command::TaskbarOnWorkspace1 { .. } => self.tiling_setting(c),
             Command::HideTaskbar { on } => {
                 self.change(|cfg| cfg.hide_taskbar = on);
                 self.refresh_windows();
@@ -157,7 +154,7 @@ impl Host {
             }
             Command::Panel { panel: panel @ (Panel::Record | Panel::Snip) } => self.leave_for_capture(panel),
             Command::Panel { panel: Panel::Sound } => self.sound(Ask::Menu),
-            Command::Panel { panel: Panel::Tray } if !winrust::running() => {
+            Command::Panel { panel: Panel::Tray } if !winrust::running() && crate::sys::tray_host::active() => {
                 if self.map.tray_popup.open {
                     self.map.tray_popup.close();
                 } else {

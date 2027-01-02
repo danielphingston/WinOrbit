@@ -647,3 +647,53 @@ fn new_windows_wind_inwards() {
     let r: Vec<Rect> = [3, 2, 1].map(|w| rect(&m, w)).to_vec();
     assert!(r[1].x > r[0].x && r[1].y == r[0].y && r[2].y > r[1].y && r[2].x == r[1].x, "{r:?}");
 }
+
+#[test]
+fn desktop_workspace_1_stays_untiled_and_takes_games_and_orphans() {
+    let mut m = desk("desktop_workspace_1 yes\ndefault_border pixel 3");
+    // Normal apps on workspace 1 stay free (non-tiled, no border).
+    open(&mut m, 1..=2);
+    let p = m.plan();
+    assert_eq!(p.show.len(), 2);
+    assert!(p.show.iter().all(|x| x.floating && x.free && x.border.0 == 0));
+
+    // Moving a normal app from workspace 1 to workspace 2 tiles it there.
+    run(&mut m, "move container to workspace 2");
+    run(&mut m, "workspace 2");
+    assert!(!m.floats(2) && m.space_of(2) == Some("2"));
+    let p2 = m.plan();
+    let placed2 = p2.show.iter().find(|x| x.win == 2).unwrap();
+    assert!(!placed2.floating && !placed2.free && placed2.border.0 == 3);
+
+    // A dialog owned by a managed app on workspace 2 stays on workspace 2.
+    m.add(Arrival { win: 10, floating: true, owner: 2, rect: Rect::new(50, 50, 300, 200), ..Arrival::default() });
+    assert_eq!(m.space_of(10), Some("2"));
+
+    // An orphaned floating dialog (e.g., Explorer copy dialog with hidden/unmanaged owner) falls back to workspace 1.
+    m.add(Arrival { win: 11, floating: true, owner: 999, rect: Rect::new(100, 100, 400, 200), ..Arrival::default() });
+    assert_eq!(m.space_of(11), Some("1"));
+
+    // A fullscreen game goes to workspace 1 instead of a separate __game stage.
+    m.add(Arrival { win: 12, whole: true, rect: Rect::new(0, 0, 1000, 800), ..Arrival::default() });
+    assert_eq!(m.space_of(12), Some("1"));
+    assert!(!m.has_games());
+
+    // An out-of-reach (admin) window is pinned to workspace 1, stays free, hides on workspace 2, and cannot move off 1.
+    m.add(Arrival { win: 13, floating: true, desktop_only: true, rect: Rect::new(40, 40, 500, 400), ..Arrival::default() });
+    assert_eq!(m.space_of(13), Some("1"));
+    m.focused(13);
+    run(&mut m, "move container to workspace 2");
+    assert_eq!(m.space_of(13), Some("1"));
+    run(&mut m, "workspace 2");
+    assert!(m.plan().hide.contains(&13));
+
+    // Moving a tiled app from workspace 2 back to workspace 1 makes it free again.
+    m.focused(2);
+    run(&mut m, "move container to workspace 1");
+    assert_eq!(m.space_of(2), Some("1"));
+    assert!(m.floats(2));
+
+    // Toggling desktop_workspace_1 off re-tiles non-floating apps on workspace 1 while keeping dialogs/games floating.
+    m.configure(&Config::parse("desktop_workspace_1 no\ndefault_border pixel 3"));
+    assert!(!m.floats(1) && !m.floats(2) && m.floats(11) && m.floats(12));
+}

@@ -47,7 +47,7 @@ pub fn set(window: HWND, keys: Vec<Key>) {
     };
     unsafe {
         old.iter().for_each(|k| _ = RemovePropW(window, claim(k).as_ptr()));
-        keys.iter().for_each(|k| _ = SetPropW(window, claim(k).as_ptr(), 1 as _));
+        keys.iter().for_each(|k| _ = SetPropW(window, claim(k).as_ptr(), (k.id + 1) as _));
     }
 }
 

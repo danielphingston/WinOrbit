@@ -13,6 +13,9 @@ impl Model {
 
     /// What a rule or a shortcut does to one window.
     pub fn run_on(&mut self, win: Win, c: &Command) {
+        if self.desktop_only(win) && !matches!(c, Command::FocusIt) {
+            return;
+        }
         match (c, self.space_of(win) == Some(SCRATCHPAD)) {
             (Command::Stash, _) => return self.stash(win),
             (Command::Scratchpad, _) => return self.scratchpad_of(win),
@@ -27,9 +30,13 @@ impl Model {
             _ => {}
         }
         let Some(name) = self.space_of(win).map(str::to_string) else { return };
+        let desktop = self.is_desktop(&name);
         let Some(s) = self.spaces.get_mut(&name) else { return };
         match c {
             Command::Floating(set) => {
+                if desktop {
+                    return;
+                }
                 let was = s.floating.contains(&win);
                 match (was, set.of(was)) {
                     (false, true) => {
@@ -38,6 +45,7 @@ impl Model {
                         s.lifted = true;
                         let work = self.monitors[s.monitor].work;
                         if let Some(k) = self.wins.get_mut(&win) {
+                            k.want_float = true;
                             let most = Rect::new(0, 0, k.rect.w.min(work.w * 4 / 5), k.rect.h.min(work.h * 4 / 5));
                             k.rect = most.centred_in(&work);
                         }
@@ -46,6 +54,7 @@ impl Model {
                         s.floating.retain(|&w| w != win);
                         self.put(&name, win, false);
                         if let Some(k) = self.wins.get_mut(&win) {
+                            k.want_float = false;
                             k.scratch = false;
                         }
                     }

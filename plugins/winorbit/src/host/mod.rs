@@ -48,7 +48,7 @@ use crate::sys::hook::{self, WM_TOGGLE};
 use crate::sys::priority::normal_after;
 use crate::sys::tray::Tray;
 use crate::sys::windows::{Awake, ThumbReq, Thumbs, WindowList};
-use crate::sys::{bars, handle, keys, settings, shellkeys, taskbar};
+use crate::sys::{bars, handle, keys, settings, shellkeys};
 use crate::ui::map::Map;
 use crate::ui::world::Thing;
 use hot_edge::HotEdge;
@@ -222,13 +222,16 @@ impl Host {
             map.assets.loader.task(|| Msg::Done(keys::start().map(|_| String::new())));
         }
         if map.cfg.tiling {
-            map.assets.loader.task(|| Msg::Done(crate::sys::tiling::set(true).map(|_| String::new())));
+            let d1 = map.cfg.workspace1_desktop;
+            map.assets.loader.task(move || {
+                if d1 { let _ = crate::sys::tiling::set_desktop_workspace1(true); }
+                Msg::Done(crate::sys::tiling::set(true).map(|_| String::new()))
+            });
         }
         if shell_mode {
             settings::hide_minimized_stubs();
         }
-        taskbar::hide(map.cfg.hide_taskbar && !shell_mode);
-        crate::sys::tray_host::sync(map.cfg.hide_taskbar && !shell_mode && !crate::sys::winrust::running());
+        config::sync_taskbar_cfg(hwnd, &map.cfg, shell_mode);
         bars::watch();
         handle::spawn(hwnd, visible.clone(), config::home_handle(&map.cfg));
         crate::sys::pad::enable(map.cfg.controller);

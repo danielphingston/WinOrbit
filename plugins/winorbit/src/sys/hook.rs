@@ -194,6 +194,9 @@ fn handle(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     } else {
         WIN_ALONE.store(false, Relaxed);
         win_used::stop();
+        if HAND_OVER.load(Relaxed) && super::tiling::forward_key(down, vk.0) {
+            return true;
+        }
     }
     if vk == VK_TAB && WIN_TAB.load(Relaxed) && held(VK_LWIN) && !alt {
         if down && !OVERVIEW_HELD.swap(true, Relaxed) {

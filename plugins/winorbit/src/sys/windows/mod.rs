@@ -4,11 +4,10 @@ mod front;
 mod thumbs;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use orbit_core::R;
 use windows::core::{w, PWSTR};
-use super::keys;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -19,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{from_wide, wide};
 pub use awake::Awake;
-pub use front::{full_screen_in_front, is_fullscreen_window, maximised, take, to_front};
+pub use front::{activate, close, full_screen_in_front, is_fullscreen_window, maximised, take, to_front};
 pub use thumbs::{is_flat, ThumbReq, Thumbs};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +44,8 @@ pub struct Space {
     pub screen: R,
     /// For a tab: where its title is, and whether it is the one in front. For a window without room: where its icon is.
     pub tab: Option<(R, bool)>,
+    /// Placed onto Workspace 1 as an unmanaged fallback (admin/topmost/orphaned window).
+    pub fallback: bool,
 }
 
 impl Win {
@@ -54,9 +55,7 @@ impl Win {
     }
 }
 
-fn h(raw: isize) -> HWND {
-    HWND(raw as _)
-}
+fn h(raw: isize) -> HWND { HWND(raw as _) }
 
 /// Caches the per-process lookups, which are the expensive part of listing windows.
 #[derive(Default)]
@@ -67,7 +66,7 @@ pub struct WindowList {
 
 impl WindowList {
     /// Windows that belong in a task switcher, most recently used first.
-    pub fn list(&mut self) -> Vec<Win> {
+    pub fn list(&mut self, desktop_ws1: bool) -> Vec<Win> {
         unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
             (*(l.0 as *mut Vec<HWND>)).push(h);
             TRUE
@@ -77,32 +76,31 @@ impl WindowList {
             let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize));
         }
         let tiling_on = super::tiling::running();
-        let out: Vec<Win> = all.iter().filter_map(|&h| self.describe(h, tiling_on)).collect();
+        let on_ws1 = tiling_on && desktop_ws1 && super::tiling::on_workspace1() == Some(true);
+        let out: Vec<Win> = all.iter().filter_map(|&h| self.describe(h, tiling_on, desktop_ws1, on_ws1)).collect();
         // Hidden windows keep their entry, so that showing one again costs nothing.
         let alive: HashSet<isize> = all.iter().map(|h| h.0 as isize).collect();
         self.apps.retain(|&(window, _), _| alive.contains(&window));
         out
     }
 
-    fn describe(&mut self, hwnd: HWND, tiling_on: bool) -> Option<Win> {
+    fn describe(&mut self, hwnd: HWND, tiling_on: bool, desktop_ws1: bool, on_ws1: bool) -> Option<Win> {
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() {
                 return None;
             }
-            let ex = WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
-            let forced = ex.contains(WS_EX_APPWINDOW);
-            let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.is_invalid());
-            if !forced && (owned || ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE)) {
-                return None;
-            }
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
-            // orbit-wm hides the windows of its other workspaces like this. It goes there when one is picked.
-            let space = if tiling_on || cloaked != 0 {
-                space_name(GetPropW(hwnd, w!("OrbitWmSpace")).0 as usize)
-            } else {
-                None
-            };
+            let mark = if tiling_on || cloaked != 0 { GetPropW(hwnd, w!("OrbitWmSpace")).0 as usize } else { 0 };
+            let ex = WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
+            let forced = ex.contains(WS_EX_APPWINDOW);
+            let owner = GetWindow(hwnd, GW_OWNER).ok().filter(|o| !o.is_invalid());
+            let skip_owned = owner.is_some_and(|o| !front::owned_shows(hwnd, o, mark != 0));
+            if !forced && (skip_owned || ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE)) {
+                return None;
+            }
+            let admin_ws1 = tiling_on && desktop_ws1 && mark == 0 && super::tiling::is_admin_on_ws1(hwnd);
+            let space = if admin_ws1 { space_name(1, true) } else { space_name(mark, desktop_ws1) };
             if cloaked != 0 && space.is_none() {
                 return None;
             }
@@ -119,11 +117,20 @@ impl WindowList {
             }
             let (app, exe) = self.app_of(hwnd, pid);
             let minimized = IsIconic(hwnd).as_bool();
-            // with the desktop shown, tiles are minimised and keep their place; orbit-wm unmarks those that lose it
-            let space = space.map(|name| {
-                let tab = unpacked(GetPropW(hwnd, w!("OrbitWmTab")).0 as u64);
-                Space { name, shown: cloaked == 0, screen: monitor_rects(hwnd).0, tab }
-            });
+            let space = match space {
+                Some(name) => {
+                    let tab = if admin_ws1 { None } else { unpacked(GetPropW(hwnd, w!("OrbitWmTab")).0 as u64) };
+                    Some(Space { name, shown: cloaked == 0, screen: monitor_rects(hwnd).0, tab, fallback: admin_ws1 })
+                }
+                None if tiling_on && desktop_ws1 => Some(Space {
+                    name: "Workspace 1 · Desktop".into(),
+                    shown: on_ws1 && cloaked == 0,
+                    screen: monitor_rects(hwnd).0,
+                    tab: None,
+                    fallback: true,
+                }),
+                None => None,
+            };
             let rect = if minimized { restored_rect(hwnd) } else { frame_rect(hwnd) }?;
             (rect.w >= 40.0 && rect.h >= 40.0).then_some(Win { hwnd: hwnd.0 as isize, title, app, exe, rect, minimized, space })
         }
@@ -174,9 +181,10 @@ fn unpacked(v: u64) -> Option<(R, bool)> {
 }
 
 /// orbit-wm marks its windows with the number of their workspace, or with an atom that holds its name.
-fn space_name(mark: usize) -> Option<Arc<str>> {
+fn space_name(mark: usize, desktop_ws1: bool) -> Option<Arc<str>> {
     match mark {
         0 => None,
+        1 if desktop_ws1 => Some("Workspace 1 · Desktop".into()),
         1..1000 => Some(format!("Workspace {mark}").into()),
         0xC000..=0xFFFF => {
             let mut buf = [0u16; 256];
@@ -268,33 +276,6 @@ fn file_description(exe: &str) -> Option<String> {
         let s = s.trim();
         (!s.is_empty() && s.len() < 60).then(|| s.trim_end_matches(".exe").to_string())
     }
-}
-
-/// Whether Windows keeps our messages from this window, as it runs with administrator rights.
-fn out_of_reach(win: HWND) -> bool {
-    // A message nobody knows. Those of Windows itself are no test: some get through.
-    static PROBE: OnceLock<u32> = OnceLock::new();
-    let probe = *PROBE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("WinOrbitReach")) });
-    unsafe { IsWindow(win).as_bool() && PostMessageW(win, probe, WPARAM(0), LPARAM(0)).is_err() }
-}
-
-/// Brings a window to the front.
-pub fn activate(raw: isize) {
-    unsafe {
-        if IsIconic(h(raw)).as_bool() {
-            if out_of_reach(h(raw)) && keys::bring(h(raw)) {
-                return;
-            }
-            let _ = ShowWindowAsync(h(raw), SW_RESTORE);
-        }
-    }
-    to_front(h(raw));
-}
-
-/// Asks a window to close. False if it is an administrator's and our key listener is off.
-pub fn close(raw: isize) -> bool {
-    let sent = unsafe { PostMessageW(h(raw), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok();
-    sent || !out_of_reach(h(raw)) || keys::close(h(raw))
 }
 
 #[cfg(test)]

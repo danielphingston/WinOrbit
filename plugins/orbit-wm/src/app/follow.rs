@@ -44,6 +44,9 @@ impl App {
 
     fn fronted(&mut self, w: Win) {
         let elsewhere = !self.model.visible(w);
+        if elsewhere && self.just_hid.is_some_and(|(h, t)| h == w && t.elapsed() < Duration::from_millis(350)) {
+            return focus::give(self.model.focused_window().filter(|&f| !self.model.desktop_only(f)));
+        }
         // when a window closes, Windows picks the next one, which can be on another workspace: nobody asked to go there
         let gone = |f: Win| !windows::exists(f) || !windows::shown(f) || windows::minimised(f);
         if elsewhere && self.model.focused_window().is_some_and(gone) {
@@ -109,6 +112,7 @@ impl App {
             // one that is minimised by itself does not make the borders of the others blink
             if self.desk == Desk::Shown {
                 self.undress();
+                windows::set_on_desktop(self.window as Win, Some(true));
             }
             return;
         }
@@ -163,8 +167,11 @@ impl App {
     }
 
     pub(super) fn sort(&self, w: Win) -> Sort {
-        let ignored = self.config.ignore.any() && self.config.ignore.of(&windows::about(w));
-        if ignored { Sort::No } else { self.sort_of(w) }
+        if self.config.ignore.any() && self.config.ignore.of(&windows::about(w)) { return Sort::No; }
+        match self.sort_of(w) {
+            Sort::Desktop if !self.config.desktop_workspace_1 => Sort::No,
+            s => s,
+        }
     }
 
     /// Also of windows that are to be left alone.
@@ -180,23 +187,23 @@ impl App {
     }
 
     fn adopt(&mut self, w: Win, sort: Sort, first: bool) {
-        let whole = sort == Sort::Whole;
-        let before = if whole { Some(restore::untouched(w)) } else { restore::look(w) };
+        let (whole, desktop_only) = (sort == Sort::Whole, sort == Sort::Desktop);
+        let before = if desktop_only { Some(restore::untouched_admin(w)) } else if whole { Some(restore::untouched(w)) } else { restore::look(w) };
         let (Some(rect), Some(before)) = (windows::frame(w), before) else { return };
-        let floating = sort == Sort::Floating;
+        let floating = sort == Sort::Floating || desktop_only;
         self.kept.entry(w).or_insert(before);
         let came = if first { Came::Before } else if self.met.insert(w) { Came::New } else { Came::Back };
-        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, came, owner: windows::owner(w), monitor: whole.then(|| screens::of(w)) });
+        self.model.add(Arrival { win: w, about: windows::about(w), rect, floating, whole, desktop_only, came, owner: windows::owner(w), monitor: whole.then(|| screens::of(w)) });
         self.came.entry(w).or_insert((Instant::now(), whole)).1 |= whole;
-        if floating || whole {
-            self.sent.insert(w, rect); // it stays where it opened
-        }
-        if self.config.look.round.is_some() && !whole {
+        if desktop_only { windows::mark_admin(self.window as Win, w, true); }
+        if floating || whole { self.sent.insert(w, rect); } // it stays where it opened
+        if self.config.look.round.is_some() && !whole && !desktop_only && !self.model.is_desktop_win(w) {
             windows::corners(w, self.config.look.round);
         }
     }
 
     pub(super) fn forget(&mut self, w: Win) {
+        let desktop_only = self.model.desktop_only(w);
         self.model.remove(w);
         self.sent.remove(&w);
         self.zoomed.remove(&w);
@@ -213,11 +220,12 @@ impl App {
         // one that went to the tray while it was hidden must be seen when it comes back
         let hidden = self.hidden.remove(&w);
         self.exposed.remove(&w);
+        if desktop_only { windows::mark_admin(self.window as Win, w, false); }
         if windows::exists(w) {
             if hidden {
                 self.cloak.show_now(vec![w]);
             }
-            windows::mark(w, None);
+            if !desktop_only { windows::mark(w, None); }
             if let Some(before) = self.kept.get(&w).filter(|_| bare) {
                 windows::restyle(w, before.style, false);
             }

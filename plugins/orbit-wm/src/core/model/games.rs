@@ -24,7 +24,7 @@ impl Model {
     }
 
     pub(in crate::core) fn apart(&self) -> bool {
-        self.apart
+        self.apart && !self.desktop_1
     }
 
     /// Whether there are other tiles on its workspace.
@@ -67,6 +67,9 @@ impl Model {
 
     /// A workspace for a window that has just opened, if it is to have its own.
     pub(super) fn stage(&mut self, whole: bool, screen: usize) -> Option<String> {
+        if whole && self.desktop_1 {
+            return Some(DESKTOP_SPACE.into());
+        }
         let name = format!("{GAME}{}", self.opened);
         let under = self.ground(screen);
         (whole && self.apart).then(|| {

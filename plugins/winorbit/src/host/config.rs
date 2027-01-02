@@ -2,8 +2,10 @@
 use orbit_core::command::pin_for;
 use orbit_core::config::{MAX_TUNE, MIN_TUNE};
 use orbit_core::{Command, Config, Input, V2};
-use windows::Win32::Foundation::POINT;
+use windows::core::w;
+use windows::Win32::Foundation::{HANDLE, HWND, POINT};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
+use windows::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
 
 use super::Host;
 use crate::store;
@@ -64,15 +66,59 @@ impl Host {
         self.size_controls(None);
         handle::set(home_handle(&self.map.cfg));
         crate::sys::pad::enable(self.map.cfg.controller);
-        taskbar::hide(self.map.cfg.hide_taskbar && !self.shell);
-        crate::sys::tray_host::sync(self.map.cfg.hide_taskbar && !self.shell && !crate::sys::winrust::running());
+        self.sync_taskbar();
         // Said later: the caller has its own message, which would replace this one.
         self.save_error = store::save(&self.map.cfg).err();
         self.moving = true;
     }
 
+    pub(super) fn sync_taskbar(&self) {
+        sync_taskbar_cfg(self.hwnd, &self.map.cfg, self.shell);
+    }
+
     pub(super) fn tile(&mut self, on: bool) {
-        self.map.assets.loader.task(move || Msg::Setting(tiling::set(on)));
+        let d1 = self.map.cfg.workspace1_desktop;
+        self.map.assets.loader.task(move || {
+            if on && d1 {
+                let _ = tiling::set_desktop_workspace1(true);
+            }
+            Msg::Setting(tiling::set(on))
+        });
+    }
+
+    pub(super) fn tiling_setting(&mut self, c: Command) {
+        match c {
+            Command::Tiling { on } => {
+                self.change(|cfg| cfg.tiling = on);
+                self.tile(on); // also without a change: it may have been ended with its own shortcut
+            }
+            Command::Workspace1Desktop { on } => {
+                self.change(|cfg| cfg.workspace1_desktop = on);
+                self.map.assets.loader.task(move || Msg::Setting(tiling::set_desktop_workspace1(on).map(|_| String::new())));
+                self.refresh_windows();
+                self.say(if on {
+                    "Workspace 1 is now a non-tiled desktop for games & fallback windows"
+                } else {
+                    "Workspace 1 tiles like the other workspaces"
+                });
+            }
+            Command::TaskbarOnWorkspace1 { on } => {
+                self.change(|cfg| cfg.taskbar_on_workspace1 = on);
+                self.refresh_windows();
+                self.say(if on { "The taskbar shows only on Workspace 1 while tiling" } else { "Taskbar follows its global setting" });
+            }
+            _ => {}
+        }
+    }
+
+    /// Activates a window, switching orbit-wm to Workspace 1 first if it is an unmanaged Workspace 1 fallback.
+    pub(super) fn activate_window(&self, hwnd: isize) {
+        let fallback = self.map.cfg.workspace1_desktop
+            && self.map.src.windows.iter().find(|w| w.hwnd == hwnd).and_then(|w| w.space.as_ref()).is_some_and(|s| s.fallback);
+        if fallback {
+            tiling::go_workspace1();
+        }
+        crate::sys::windows::activate(hwnd);
     }
 
     /// Goes back one change, or forward again.
@@ -80,8 +126,11 @@ impl Host {
         let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
         match from.pop() {
             Some(prev) => {
-                let tiled = prev.tiling;
+                let (tiled, d1) = (prev.tiling, prev.workspace1_desktop);
                 let old = std::mem::replace(&mut self.map.cfg, prev);
+                if old.workspace1_desktop != d1 {
+                    self.map.assets.loader.task(move || Msg::Setting(tiling::set_desktop_workspace1(d1).map(|_| String::new())));
+                }
                 if old.tiling != tiled {
                     self.map.assets.loader.task(move || Msg::Setting(tiling::set(tiled)));
                 }
@@ -161,6 +210,24 @@ impl Host {
             self.say("Unpinned. Ctrl+Z to undo");
         }
     }
+}
+
+/// Stops any fake `Shell_TrayWnd` before changing taskbar state so Explorer receives `ABM_SETSTATE` directly,
+/// and publishes `WinOrbitTaskbarWs1` on `WinOrbitMap` so `orbit-wm` reclaims the hidden taskbar strip on Workspaces 2+.
+pub(super) fn sync_taskbar_cfg(hwnd: HWND, cfg: &Config, shell: bool) {
+    let hide = cfg.hide_taskbar && !shell;
+    let ws1 = cfg.taskbar_on_workspace1 && !shell;
+    let active_ws1 = ws1 && !crate::sys::winrust::running();
+    unsafe {
+        if active_ws1 {
+            let _ = SetPropW(hwnd, w!("WinOrbitTaskbarWs1"), HANDLE(1 as _));
+        } else {
+            let _ = RemovePropW(hwnd, w!("WinOrbitTaskbarWs1"));
+        }
+    }
+    crate::sys::tray_host::sync(hide && !ws1 && !crate::sys::winrust::running());
+    taskbar::sync(hide, ws1);
+    crate::sys::tiling::notify_work_area();
 }
 
 /// As the shell the map also stands in for what Explorer's keys open.

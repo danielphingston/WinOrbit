@@ -10,51 +10,89 @@ use std::sync::Mutex;
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{shell, winrust};
 
 static WANTED: AtomicBool = AtomicBool::new(false);
+static ONLY_WS1: AtomicBool = AtomicBool::new(false);
 static GUARD: Mutex<Option<Child>> = Mutex::new(None);
+static TEND: Mutex<()> = Mutex::new(());
 
-/// The setting. [`tend`] carries it out.
-pub fn hide(on: bool) {
-    WANTED.store(on, Relaxed);
+/// Updates taskbar hiding settings: hide everywhere, or show only on Workspace 1 while tiling.
+pub fn sync(hide_all: bool, only_ws1: bool) {
+    WANTED.store(hide_all, Relaxed);
+    ONLY_WS1.store(only_ws1, Relaxed);
+    super::bars::wake();
 }
 
-/// Whether the taskbar is ours to hide. WinRust's bar does that itself.
+/// Pure decision: whether Explorer's taskbar should be hidden right now.
+fn should_hide(hide_all: bool, only_ws1: bool, on_ws1: Option<bool>) -> bool {
+    match (hide_all, only_ws1, on_ws1) {
+        (_, true, Some(on_1)) => !on_1,
+        (true, _, _) => true,
+        _ => false,
+    }
+}
+
+/// Whether the taskbar is ours to hide right now. WinRust's bar does that itself.
 pub fn hiding() -> bool {
-    WANTED.load(Relaxed) && !winrust::running()
+    !winrust::running() && should_hide(WANTED.load(Relaxed), ONLY_WS1.load(Relaxed), super::tiling::on_workspace1())
 }
 
-/// Called every now and then: Explorer shows its taskbar again by itself.
-pub fn tend() {
-    if winrust::running() || all().is_empty() {
-        return;
+/// Whether taskbar visibility is tied to Workspace 1 (`taskbar_on_workspace1`).
+pub fn only_ws1() -> bool {
+    ONLY_WS1.load(Relaxed)
+}
+
+/// Called every now and then: Explorer shows its taskbar again by itself. Returns true when visibility changed.
+pub fn tend() -> bool {
+    let _lock = TEND.lock().unwrap_or_else(|e| e.into_inner());
+    if winrust::running() {
+        return false;
     }
-    if !WANTED.load(Relaxed) {
-        if note().is_file() {
-            give_back();
+    let bars = all();
+    if bars.is_empty() {
+        return false;
+    }
+    let only_ws1 = ONLY_WS1.load(Relaxed);
+    let want_hidden = should_hide(WANTED.load(Relaxed), only_ws1, super::tiling::on_workspace1());
+    if !want_hidden {
+        let hidden_now = only_ws1 && bars.iter().any(|&b| !unsafe { IsWindowVisible(b) }.as_bool() || state(b) & ABS_AUTOHIDE as usize != 0);
+        if note().is_file() || hidden_now {
+            give_back_bars(&bars, only_ws1);
+            return true;
         }
+        false
     } else if guarded() {
-        put_away();
+        let was_visible = bars.iter().any(|&b| unsafe { IsWindowVisible(b) }.as_bool());
+        put_away(&bars, only_ws1);
+        was_visible
+    } else {
+        false
     }
 }
 
-fn put_away() {
-    for bar in all() {
-        let mode = state(bar);
-        if mode & ABS_AUTOHIDE as usize == 0 {
-            if !note().is_file() && std::fs::write(note(), mode.to_string()).is_err() {
+fn put_away(bars: &[HWND], only_ws1: bool) {
+    for &bar in bars {
+        if !note().is_file() {
+            let mode = state(bar);
+            // Avoid recording a racy in-flight ABS_AUTOHIDE state when toggling rapidly between Workspace 1 and 2+.
+            let save = if only_ws1 { mode & !(ABS_AUTOHIDE as usize) } else { mode };
+            if std::fs::write(note(), save.to_string()).is_err() {
                 return; // it could not be given back the way it was
             }
-            set_state(bar, ABS_AUTOHIDE as usize);
-        } else if !note().is_file() {
-            let _ = std::fs::write(note(), mode.to_string()); // the user hides it like this too
         }
+        // In workspace-1 mode, hide Shell_TrayWnd directly without toggling ABM_SETSTATE(ABS_AUTOHIDE):
+        // ABM_SETSTATE triggers Explorer's ~400-800ms Windows 11 slide animation and synchronous WM_SETTINGCHANGE churn.
+        // Work area is expanded asynchronously by `bars::update()`.
         if unsafe { IsWindowVisible(bar) }.as_bool() {
+            let _ = unsafe { ShowWindowAsync(bar, SW_HIDE) };
+        }
+        if !only_ws1 && state(bar) & ABS_AUTOHIDE as usize == 0 {
+            set_state(bar, ABS_AUTOHIDE as usize);
             let _ = unsafe { ShowWindowAsync(bar, SW_HIDE) };
         }
     }
@@ -62,10 +100,25 @@ fn put_away() {
 
 /// Shows the taskbar in the mode it had.
 pub fn give_back() {
-    let mode = std::fs::read_to_string(note()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(ABS_ALWAYSONTOP as usize);
-    for bar in all() {
-        set_state(bar, mode);
+    give_back_bars(&all(), false);
+    super::bars::update_now();
+}
+
+fn give_back_bars(bars: &[HWND], force_visible: bool) {
+    let mut mode = std::fs::read_to_string(note()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(ABS_ALWAYSONTOP as usize);
+    if force_visible {
+        mode &= !(ABS_AUTOHIDE as usize);
+    }
+    for &bar in bars {
         let _ = unsafe { ShowWindowAsync(bar, SW_SHOWNA) };
+        // In workspace-1 mode Explorer stays out of auto-hide, so only call ABM_SETSTATE once if auto-hide was left on.
+        if !force_visible || state(bar) & ABS_AUTOHIDE as usize != 0 {
+            set_state(bar, mode);
+            let _ = unsafe { ShowWindowAsync(bar, SW_SHOWNA) };
+        }
+        unsafe {
+            let _ = SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
     }
     let _ = std::fs::remove_file(note());
 }
@@ -100,6 +153,7 @@ fn note() -> PathBuf {
 }
 
 fn all() -> Vec<HWND> {
+    let me = unsafe { GetCurrentProcessId() };
     let mut found = vec![];
     for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
         let mut last = HWND::default();
@@ -107,7 +161,11 @@ fn all() -> Vec<HWND> {
             if h.is_invalid() {
                 break;
             }
-            found.push(h);
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+            if pid != me {
+                found.push(h);
+            }
             last = h;
         }
     }
@@ -124,4 +182,22 @@ fn state(bar: HWND) -> usize {
 
 fn set_state(bar: HWND, mode: usize) {
     unsafe { SHAppBarMessage(ABM_SETSTATE, &mut data(bar, mode)) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_hide;
+
+    #[test]
+    fn taskbar_only_on_workspace1_hides_on_other_workspaces() {
+        assert!(!should_hide(false, false, None));
+        assert!(should_hide(true, false, None));
+        assert!(should_hide(true, false, Some(true)));
+        assert!(!should_hide(false, true, Some(true)));
+        assert!(should_hide(false, true, Some(false)));
+        assert!(!should_hide(true, true, Some(true)));
+        assert!(should_hide(true, true, Some(false)));
+        assert!(!should_hide(false, true, None));
+        assert!(should_hide(true, true, None));
+    }
 }

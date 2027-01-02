@@ -33,7 +33,7 @@ pub(super) fn by_workspace(wins: &[Win]) -> Option<Vec<Spec>> {
     all.extend(rest);
     all.sort_by_cached_key(|w| {
         let name = w.space.as_ref().map(|s| s.name.clone());
-        let number = name.as_ref().and_then(|n| n.strip_prefix("Workspace ")?.parse::<u32>().ok());
+        let number = name.as_ref().and_then(|n| n.strip_prefix("Workspace ")?.split_whitespace().next()?.parse::<u32>().ok());
         (name.is_none(), number.is_none(), number, name, fills(w))
     });
     let shelf = |w: &Win| format!("space:{}", w.space.as_ref().map_or("Not tiled", |s| &s.name)).into();
@@ -187,16 +187,16 @@ mod tests {
     use crate::sys::windows::Space;
 
     fn win(hwnd: isize, space: Option<&str>) -> Win {
-        let space = space.map(|s| Space { name: s.into(), shown: false, screen: orbit_core::R::new(0.0, 0.0, 2560.0, 1440.0), tab: None });
+        let space = space.map(|s| Space { name: s.into(), shown: false, screen: orbit_core::R::new(0.0, 0.0, 2560.0, 1440.0), tab: None, fallback: false });
         Win { hwnd, title: "x".into(), app: "x".into(), exe: "x".into(), rect: Default::default(), minimized: false, space }
     }
 
     #[test]
     fn windows_stand_by_workspace() {
         assert!(by_workspace(&[win(1, None)]).is_none());
-        let wins = [win(1, None), win(2, Some("web")), win(3, Some("Workspace 10")), win(4, Some("Workspace 2")), win(5, Some("Workspace 10"))];
+        let wins = [win(1, None), win(2, Some("web")), win(3, Some("Workspace 10")), win(4, Some("Workspace 2")), win(5, Some("Workspace 10")), win(6, Some("Workspace 1 · Desktop"))];
         let got: Vec<_> = by_workspace(&wins).unwrap().into_iter().map(|s| (s.thing, s.shelf.unwrap().to_string())).collect();
-        let want = [(4, "Workspace 2"), (5, "Workspace 10"), (3, "Workspace 10"), (2, "web"), (1, "Not tiled")];
+        let want = [(6, "Workspace 1 · Desktop"), (4, "Workspace 2"), (5, "Workspace 10"), (3, "Workspace 10"), (2, "web"), (1, "Not tiled")];
         assert_eq!(got, want.map(|(h, s)| (Thing::Window(h), format!("space:{s}"))));
     }
 }

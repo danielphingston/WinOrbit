@@ -26,6 +26,8 @@ pub type Kept = HashMap<Win, Before>;
 
 /// As `show`: we never moved it, so there is nothing to put back.
 const AS_IT_IS: u32 = 99;
+/// As `show`: out-of-reach (admin) window that cannot carry `OrbitWmSpace`, so crash recovery still uncloaks it.
+const ADMIN: u32 = 98;
 
 pub fn look(w: Win) -> Option<Before> {
     let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..unsafe { zeroed() } };
@@ -36,6 +38,11 @@ pub fn look(w: Win) -> Option<Before> {
 /// For a window that is only shown and hidden.
 pub fn untouched(w: Win) -> Before {
     Before { pid: pid(w), show: AS_IT_IS, normal: [0; 4], style: 0 }
+}
+
+/// For an out-of-reach (admin) window that is only cloaked and uncloaked on Desktop Workspace 1.
+pub fn untouched_admin(w: Win) -> Before {
+    Before { pid: pid(w), show: ADMIN, normal: [0; 4], style: 0 }
 }
 
 fn file() -> PathBuf {
@@ -66,12 +73,14 @@ fn parse(line: &str) -> Option<(Win, Before)> {
 pub fn give_back(kept: &Kept, cloak: &mut Cloak) {
     // others were closed, and their number may belong to another window by now
     let there = || kept.iter().filter(|(w, b)| exists(**w) && pid(**w) == b.pid);
-    cloak.show_now(there().map(|(&w, _)| w).filter(|&w| marked(w)).collect());
+    cloak.show_now(there().filter(|(w, b)| b.show == ADMIN || marked(**w)).map(|(&w, _)| w).collect());
     for (&w, b) in there() {
         // without our mark it was minimised by the user, or is on another virtual desktop, and stays that way
         let ours = marked(w);
-        mark(w, None);
-        if b.show == AS_IT_IS {
+        if b.show != ADMIN {
+            mark(w, None);
+        }
+        if b.show == AS_IT_IS || b.show == ADMIN {
             continue;
         }
         corners(w, None);

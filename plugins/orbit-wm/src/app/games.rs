@@ -65,6 +65,9 @@ impl App {
 
     /// Whether a window went from a window to the whole screen, or back, and is another sort of window now.
     pub(super) fn other_now(&mut self, w: Win, whole: bool) -> bool {
+        if self.model.desktop_only(w) {
+            return false;
+        }
         if whole {
             // one that has come above all others while it is played is still the same, and so is one that was smaller for a
             // moment, as when its picture is set up anew: it would be made a tile, with a border, until it fills the screen again

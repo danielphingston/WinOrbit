@@ -222,7 +222,7 @@ impl Host {
             self.map.cam.fly_scaled(c, 1.45);
         }
         if let (Some(h), true) = (to, activate) {
-            wins::activate(h);
+            self.activate_window(h);
         }
         if style == AltTabStyle::Instant {
             self.left();

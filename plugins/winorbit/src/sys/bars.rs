@@ -4,10 +4,11 @@
 //! WinRust's bar sets the space for itself alone, so that others lose theirs. Here a slow poll
 //! looks for bars and sets each monitor's work area, which is what maximised windows and tiling
 //! respect.
-use std::thread::sleep;
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use orbit_core::R;
+use windows::core::w;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::*;
@@ -18,19 +19,58 @@ use super::swap::explorer_running;
 use super::windows::{full_screen_in_front, maximised, monitor_at, monitor_rects, outer_rect};
 use super::{from_wide, taskbar, winrust};
 
+static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// Registered message posted by `orbit-wm` whenever Workspace 1 active state changes.
+pub fn workspace_message() -> u32 {
+    static ID: OnceLock<u32> = OnceLock::new();
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("OrbitWmOn1Changed")) })
+}
+
+/// Immediately wakes the taskbar/work-area watcher (e.g. on workspace switch or setting toggle).
+pub fn wake() {
+    let mut pending = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+    *pending = true;
+    WAKE.1.notify_one();
+}
+
+/// Immediately recomputes monitor work areas (e.g. when restoring the taskbar on exit).
+pub(super) fn update_now() {
+    update();
+}
+
 /// Starts watching. The thread lives as long as the program.
 pub fn watch() {
-    std::thread::spawn(|| loop {
-        // Stay completely hands-off while a fullscreen game or video owns the screen so we never
-        // knock DWM out of Independent Flip / MPO with SPI_SETWORKAREA or HWND_TOPMOST changes.
-        if !full_screen_in_front() {
-            taskbar::tend();
-            // With its taskbar on the screen Explorer does this, and WinRust's bar does while it is.
-            if !explorer_running() || taskbar::hiding() || (winrust::running() && !winrust::bar_shown()) {
-                update();
+    std::thread::spawn(|| {
+        let mut fast = 0u8;
+        loop {
+            // Stay completely hands-off while a fullscreen game or video owns the screen so we never
+            // knock DWM out of Independent Flip / MPO with SPI_SETWORKAREA or HWND_TOPMOST changes.
+            if !full_screen_in_front() {
+                let changed = taskbar::tend();
+                if changed {
+                    fast = 3; // follow up briefly in case Explorer re-shows Shell_TrayWnd right after a switch
+                }
+                // With its taskbar on the screen Explorer manages the work area. In workspace-1 mode we only
+                // SW_HIDE/SW_SHOWNA Shell_TrayWnd and let orbit-wm reclaim that edge on Workspaces 2+ so we
+                // never fight Explorer over SPI_SETWORKAREA.
+                if !explorer_running() || (taskbar::hiding() && !taskbar::only_ws1()) || (winrust::running() && !winrust::bar_shown()) {
+                    update();
+                }
             }
+            let wait = if fast > 0 {
+                fast -= 1;
+                Duration::from_millis(60)
+            } else {
+                Duration::from_millis(800)
+            };
+            let mut pending = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+            if !*pending {
+                let (guard, _) = WAKE.1.wait_timeout(pending, wait).unwrap_or_else(|e| e.into_inner());
+                pending = guard;
+            }
+            *pending = false;
         }
-        sleep(Duration::from_millis(800));
     });
 }
 
@@ -46,8 +86,11 @@ fn update() {
         }
         let mut r = RECT { left: want.x as i32, top: want.y as i32, right: want.right() as i32, bottom: want.bottom() as i32 };
         unsafe {
-            let how = SPIF_SENDCHANGE;
-            let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut _ as _), how);
+            // Avoid SPIF_SENDCHANGE's synchronous broadcast stall; SendNotifyMessageW is async cross-process,
+            // and directly posting to orbit-wm guarantees immediate re-tiling on workspace switches.
+            let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+            let _ = SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0));
+            super::tiling::notify_work_area();
         }
         refit(&all, m, want);
     }
@@ -130,11 +173,14 @@ fn bar_rect(h: HWND) -> Option<R> {
     unsafe {
         let mut class = [0u16; 32];
         let n = GetClassNameW(h, &mut class);
-        if matches!(&*from_wide(&class[..n.max(0) as usize]), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && taskbar::hiding() {
+        let is_tray = matches!(&*from_wide(&class[..n.max(0) as usize]), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
+        if is_tray && taskbar::hiding() {
             return None; // about to be hidden again
         }
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
-        if !IsWindowVisible(h).as_bool() || !(ex.contains(WS_EX_TOPMOST) || is_dock(h)) || ex.contains(WS_EX_TRANSPARENT) {
+        // Count a taskbar whose async SW_SHOWNA is in flight on Workspace 1 so work area restores immediately.
+        let shown = IsWindowVisible(h).as_bool() || (is_tray && taskbar::only_ws1() && !taskbar::hiding());
+        if !shown || !(ex.contains(WS_EX_TOPMOST) || is_dock(h) || is_tray) || ex.contains(WS_EX_TRANSPARENT) {
             return None;
         }
         let (mut pid, mut cloaked) = (0, 0u32);

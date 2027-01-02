@@ -23,6 +23,9 @@ pub use homes::Came;
 pub use scratch::SCRATCHPAD;
 pub(in crate::core) use view::Seek;
 
+/// Workspace 1, which can optionally act as a non-tiled normal Windows desktop fallback.
+pub const DESKTOP_SPACE: &str = "1";
+
 #[derive(Debug, Clone, Default)]
 pub struct Space {
     pub tree: Tree,
@@ -68,6 +71,10 @@ pub(in crate::core) struct Known {
     scratch: bool,
     /// It fills the screen by itself, as a game does: it has its workspace, but nobody moves it. Among the floating ones.
     pub(in crate::core) whole: bool,
+    /// Whether this window wants to float on tiled workspaces (dialogs, games, or toggled floating).
+    pub(in crate::core) want_float: bool,
+    /// Out-of-reach (e.g. administrator) window: pinned to Desktop Workspace 1, only cloaked/uncloaked.
+    pub(in crate::core) desktop_only: bool,
     marks: Vec<String>,
     about: About,
     /// How many opened before it.
@@ -83,6 +90,8 @@ pub struct Arrival {
     pub floating: bool,
     /// It fills the screen by itself and stays as it is.
     pub whole: bool,
+    /// Out-of-reach (e.g. administrator) window pinned to Desktop Workspace 1.
+    pub desktop_only: bool,
     /// The window it belongs to, as a dialog does. It opens on the same workspace.
     pub owner: Win,
     pub came: Came,
@@ -107,6 +116,8 @@ pub struct Model {
     remember: Choices,
     /// Games have workspaces to themselves.
     apart: bool,
+    /// Workspace 1 stays non-tiled as a normal desktop fallback for games and orphaned windows.
+    pub(in crate::core) desktop_1: bool,
     /// The workspace that each of those programs was on last.
     last: BTreeMap<String, String>,
     pub split: Split,
@@ -116,8 +127,26 @@ pub struct Model {
 impl Model {
     pub fn configure(&mut self, c: &Config) {
         (self.look, self.own) = (c.look.clone(), c.look.clone());
-        (self.split, self.back_and_forth, self.apart) = (c.split, c.back_and_forth, !c.games_stay);
+        let was_d1 = self.desktop_1;
+        (self.split, self.back_and_forth, self.apart, self.desktop_1) = (c.split, c.back_and_forth, !c.games_stay, c.desktop_workspace_1);
         self.choose(c);
+        if self.desktop_1 && !was_d1 {
+            self.release_desktop_space();
+        } else if !self.desktop_1 && was_d1 {
+            self.retile_desktop_space();
+        }
+    }
+
+    pub fn desktop_1(&self) -> bool {
+        self.desktop_1
+    }
+
+    pub fn is_desktop(&self, name: &str) -> bool {
+        self.desktop_1 && name == DESKTOP_SPACE
+    }
+
+    pub fn is_desktop_win(&self, win: Win) -> bool {
+        self.space_of(win).is_some_and(|s| self.is_desktop(s))
     }
 
     /// Only takes over where programs open.
@@ -161,6 +190,11 @@ impl Model {
         self.wins.get(&win).is_some_and(|k| k.whole)
     }
 
+    /// Whether it is an out-of-reach window pinned to Desktop Workspace 1.
+    pub fn desktop_only(&self, win: Win) -> bool {
+        self.wins.get(&win).is_some_and(|k| k.desktop_only)
+    }
+
     /// Empty workspaces exist only while they are on the screen.
     pub(in crate::core) fn prune(&mut self) {
         self.clear_stages();
@@ -175,14 +209,23 @@ impl Model {
         let screen = a.monitor.and_then(|id| self.monitors.iter().position(|m| m.id == id)).unwrap_or(self.at);
         let owner = self.space_of(a.owner).filter(|s| *s != SCRATCHPAD).map(str::to_string);
         self.opened += 1;
-        let own = self.stage(a.whole, screen);
-        let name = own.or(owner).or_else(|| self.home_of(&a)).unwrap_or_else(|| self.ground(screen));
+        let desktop_only = a.desktop_only && self.desktop_1;
+        let own = if desktop_only { Some(DESKTOP_SPACE.to_string()) } else { self.stage(a.whole, screen) };
+        let orphan = (self.desktop_1 && a.floating && owner.is_none()).then(|| DESKTOP_SPACE.to_string());
+        let name = own
+            .or(owner)
+            .or_else(|| (!desktop_only).then(|| self.home_of(&a)).flatten())
+            .or(orphan)
+            .unwrap_or_else(|| self.ground(screen));
         let (about, nth) = (a.about.clone(), self.opened);
-        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], tested: [0, 0], scratch: false, whole: a.whole, marks: vec![], about, nth });
+        let want_float = a.floating || a.whole || desktop_only;
+        self.wins.insert(a.win, Known { space: name.clone(), rect: a.rect, min: [0, 0], tested: [0, 0], scratch: false, whole: a.whole, want_float, desktop_only, marks: vec![], about, nth });
         self.spaces.entry(name.clone()).or_insert_with(|| Space::on(screen));
-        self.put(&name, a.win, a.floating || a.whole);
-        self.orders(&a.about).iter().for_each(|c| self.run_on(a.win, c));
-        self.note(a.win);
+        self.put(&name, a.win, want_float);
+        if !desktop_only {
+            self.orders(&a.about).iter().for_each(|c| self.run_on(a.win, c));
+            self.note(a.win);
+        }
         if let Some(name) = self.space_of(a.win).map(str::to_string) {
             self.seek(&name);
         }

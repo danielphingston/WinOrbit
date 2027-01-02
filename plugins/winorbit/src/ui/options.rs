@@ -86,7 +86,7 @@ impl Map {
             Entry::Sub("Wallpaper".into(), paper),
             Entry::Sub("Visualiser".into(), visual_rows(&c.visualiser)),
             Entry::Sub("Taskbar".into(), taskbar_rows(c)),
-            Entry::Sub("Tiling".into(), tiling_rows()),
+            Entry::Sub("Tiling".into(), tiling_rows(c)),
             Entry::Sub("Behaviour".into(), behaviour),
             Entry::Line,
             Entry::Sub("Pin apps & folders".into(), super::pin_menu::add_to_group_entries(self, None)),
@@ -135,9 +135,15 @@ fn visual_rows(v: &Visual) -> Vec<Entry<Action>> {
 }
 
 /// orbit-wm. Ticked while it runs, however it was started.
-fn tiling_rows() -> Vec<Entry<Action>> {
+fn tiling_rows(c: &Config) -> Vec<Entry<Action>> {
     let on = tiling::running();
-    let mut rows = vec![Entry::Item("Tile windows".into(), on, Action::Run(Command::Tiling { on: !on }))];
+    let mut rows = vec![
+        Entry::Item("Tile windows".into(), on, Action::Run(Command::Tiling { on: !on })),
+        Entry::Item("Workspace 1 as non-tiled desktop".into(), c.workspace1_desktop, Action::Run(Command::Workspace1Desktop { on: !c.workspace1_desktop })),
+    ];
+    if !winrust::running() {
+        rows.push(Entry::Item("Show taskbar only on Workspace 1".into(), c.taskbar_on_workspace1, Action::Run(Command::TaskbarOnWorkspace1 { on: !c.taskbar_on_workspace1 })));
+    }
     if let Some(p) = tiling::config() {
         // Windows knows no program for .conf files
         let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -168,6 +174,7 @@ fn taskbar_rows(c: &Config) -> Vec<Entry<Action>> {
         }
         let hidden = c.hide_taskbar;
         rows.push(Entry::Item("Hide the Windows taskbar".into(), hidden, Action::Run(Command::HideTaskbar { on: !hidden })));
+        rows.push(Entry::Item("Show taskbar only on Workspace 1".into(), c.taskbar_on_workspace1, Action::Run(Command::TaskbarOnWorkspace1 { on: !c.taskbar_on_workspace1 })));
         rows.push(open("Taskbar settings", Panel::BarSettings));
     }
     rows

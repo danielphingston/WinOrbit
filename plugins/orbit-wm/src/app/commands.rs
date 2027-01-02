@@ -94,6 +94,9 @@ impl App {
             self.icons.round(config.look.round);
             self.sent.clear(); // sent again, with their new corners
         }
+        if config.desktop_workspace_1 != self.config.desktop_workspace_1 {
+            self.sent.clear();
+        }
         self.config = config;
         self.mode = MAIN_MODE.into();
         self.set_keys();
@@ -116,6 +119,12 @@ impl App {
     /// Gives all windows back. Which workspace each is on is kept, for after a pause.
     fn release(&mut self) {
         self.undress();
+        for w in self.model.known() {
+            if self.model.desktop_only(w) {
+                windows::mark_admin(self.window as Win, w, false);
+            }
+        }
+        windows::set_on_desktop(self.window as Win, None);
         restore::give_back(&self.kept, &mut self.cloak);
         self.hidden.clear();
         self.exposed.clear();

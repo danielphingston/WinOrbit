@@ -104,6 +104,10 @@ pub struct Config {
     pub open_at_sign_in: bool,
     /// orbit-wm, the tiling window manager, runs along with the map.
     pub tiling: bool,
+    /// Workspace 1 stays a normal non-tiled desktop fallback for games and orphaned windows.
+    pub workspace1_desktop: bool,
+    /// Show Explorer's taskbar only on Workspace 1 while tiling is active.
+    pub taskbar_on_workspace1: bool,
     /// Explorer's taskbar is off the screen while the map runs.
     pub hide_taskbar: bool,
     /// Holding the pointer at the bottom centre opens home after this many ms; 0 = off. Not set:
@@ -168,6 +172,8 @@ impl Default for Config {
             start_with_windows: true,
             open_at_sign_in: true,
             tiling: false,
+            workspace1_desktop: false,
+            taskbar_on_workspace1: false,
             hide_taskbar: false,
             bottom_home_ms: None,
             hold_to_stay: true,

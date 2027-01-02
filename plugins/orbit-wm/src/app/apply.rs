@@ -12,9 +12,16 @@ use crate::sys::{focus, windows};
 impl App {
     /// Makes the screen look as the model says. `focus`: also gives the focus to the window that should have it.
     pub(super) fn apply(&mut self, focus: bool) {
-        if self.paused || self.away {
+        if self.paused {
             return;
         }
+        if self.away {
+            let on_1 = self.desk == Desk::Shown || self.model.here() == orbit_wm::core::model::DESKTOP_SPACE;
+            windows::set_on_desktop(self.window as Win, Some(on_1));
+            return;
+        }
+        // Notify WinOrbit before window moves so Explorer's taskbar hides/shows in parallel with workspace switches.
+        windows::set_on_desktop(self.window as Win, Some(self.model.here() == orbit_wm::core::model::DESKTOP_SPACE));
         let plan = self.model.plan();
         self.take_off();
         self.mark(&plan);
@@ -38,12 +45,21 @@ impl App {
                 continue;
             }
             self.title(p);
+            if p.free {
+                continue;
+            }
             moved |= self.held.is_none_or(|h| h.0 != p.win) && self.send(p);
         }
+        let prev_front = focus::front();
         if focus {
-            focus::give(plan.focus);
-            // i3 keeps floating windows above the tiles
-            let floats: Vec<Win> = plan.show.iter().filter(|p| p.floating && !p.whole).map(|p| p.win).collect();
+            // Non-elevated orbit-wm cannot SetForegroundWindow an admin window; focus the desktop instead so
+            // the previous workspace does not keep foreground focus and bounce us back when cloaked.
+            focus::give(plan.focus.filter(|&w| !self.model.desktop_only(w)));
+            if prev_front != 0 && focus::front() == prev_front && plan.hide.contains(&prev_front) {
+                focus::give(None);
+            }
+            // i3 keeps floating windows above the tiles (free desktop workspaces keep native Z-order)
+            let floats: Vec<Win> = plan.show.iter().filter(|p| p.floating && !p.free).map(|p| p.win).collect();
             if floats.last().is_some_and(|&w| Some(w) == plan.focus) {
                 floats.windows(2).rev().for_each(|w| windows::stack(w[0], w[1]));
             } else {
@@ -53,6 +69,9 @@ impl App {
         self.raise(&plan);
         // last, so that Windows never has to find another window for the focus by itself
         self.hide(&plan);
+        if prev_front != 0 && plan.hide.contains(&prev_front) {
+            self.just_hid = Some((prev_front, Instant::now()));
+        }
         // tiles of other workspaces too: then nothing jumps on the way there, and WinOrbit's map shows them as they will be
         for p in &plan.later {
             if self.hidden.contains(&p.win) {
@@ -126,7 +145,7 @@ impl App {
             return;
         }
         let ours = self.small();
-        let mut rest: Vec<&Placed> = plan.show.iter().filter(|p| p.win != front && !p.whole && !self.hidden.contains(&p.win)).collect();
+        let mut rest: Vec<&Placed> = plan.show.iter().filter(|p| p.win != front && !p.free && !self.hidden.contains(&p.win)).collect();
         if rest.iter().any(|p| windows::buried(p.win, &ours)) {
             rest.sort_by_key(|p| !p.floating);
             rest.iter().fold(front, |above, p| {
@@ -157,6 +176,9 @@ impl App {
 
     fn mark(&mut self, plan: &Plan) {
         for w in plan.show.iter().map(|p| p.win).chain(plan.hide.iter().copied()) {
+            if self.model.desktop_only(w) {
+                continue;
+            }
             let Some(space) = self.model.space_of(w).map(|s| self.model.label(s)) else { continue };
             if self.marks.get(&w) != Some(&space) {
                 windows::mark(w, Some(&space));
@@ -176,7 +198,15 @@ impl App {
     pub(super) fn hide(&mut self, plan: &Plan) {
         if self.sharing_in_front() {
             // Uncloak other-workspace windows at HWND_BOTTOM so Discord / OBS list them for screen sharing.
+            // Out-of-reach (admin) windows stay cloaked because SetWindowPos(HWND_BOTTOM) fails across UIPI.
             for &w in &plan.hide {
+                if self.model.desktop_only(w) {
+                    if !self.hidden.contains(&w) {
+                        self.cloak.hide(w);
+                        self.hidden.insert(w);
+                    }
+                    continue;
+                }
                 if !self.exposed.contains(&w) {
                     windows::stack(w, HWND_BOTTOM as Win);
                     if self.cloak.show(w) {

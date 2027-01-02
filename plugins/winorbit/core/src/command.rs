@@ -74,6 +74,10 @@ pub enum Command {
     /// Starts or ends orbit-wm. Not for a model: it moves every window.
     #[serde(skip)]
     Tiling { on: bool },
+    #[serde(skip)]
+    Workspace1Desktop { on: bool },
+    #[serde(skip)]
+    TaskbarOnWorkspace1 { on: bool },
     HideTaskbar { on: bool },
     /// Holding the pointer at the bottom centre opens home after `ms` (0 = off, none = only
     /// while there is no taskbar).
@@ -187,6 +191,10 @@ pub fn catalog(themes: &[(String, String)]) -> Vec<(String, Command, bool)> {
     add("Small windows switch instantly: off", SmallInstant { on: false }, false);
     add("Tiling window manager: on", Tiling { on: true }, false);
     add("Tiling window manager: off", Tiling { on: false }, false);
+    add("Workspace 1 as non-tiled desktop: on", Workspace1Desktop { on: true }, false);
+    add("Workspace 1 as non-tiled desktop: off", Workspace1Desktop { on: false }, false);
+    add("Show taskbar only on Workspace 1: on", TaskbarOnWorkspace1 { on: true }, false);
+    add("Show taskbar only on Workspace 1: off", TaskbarOnWorkspace1 { on: false }, false);
     add("Windows taskbar: hide", HideTaskbar { on: true }, false);
     add("Windows taskbar: show", HideTaskbar { on: false }, false);
     add("Bottom edge opens home: only without a taskbar", BottomHome { ms: None }, false);

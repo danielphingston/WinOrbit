@@ -4,7 +4,7 @@ use super::command::{Command, Set, Where, Zoom};
 use super::config::{Config, MAIN_MODE};
 use super::geom::Axis;
 use super::keys;
-use super::model::{Model, of_a_game};
+use super::model::{DESKTOP_SPACE, Model, of_a_game};
 use super::rules::About;
 use super::tree::{Reshape, Shape, Tabs, Win};
 
@@ -56,13 +56,22 @@ impl Maker<'_> {
         numbers.clone().map(|n| n.to_string()).chain(named).collect()
     }
 
+    fn space_label(&self, n: &str) -> String {
+        if self.model.desktop_1() && n == DESKTOP_SPACE {
+            format!("Workspace {n} (Desktop)")
+        } else {
+            format!("Workspace {n}")
+        }
+    }
+
     fn window(&self, win: Win) -> Vec<Entry> {
         let m = self.model;
         let space = m.space_of(win).unwrap_or_default();
         let whole = m.whole(win);
+        let desktop = m.is_desktop(space);
         let to = |n: String| {
             let c = Command::MoveTo(Where::Name(n.clone()));
-            self.item(&format!("Workspace {n}"), n == space, Some(c.clone()), Choice::On(c))
+            self.item(&self.space_label(&n), n == space, Some(c.clone()), Choice::On(c))
         };
         let own = (whole && m.apart()).then(|| self.item("Its own workspace", of_a_game(space), None, Choice::Own));
         let mut out = vec![Entry::Sub("Move to".into(), own.into_iter().chain(self.spaces().into_iter().map(to)).collect())];
@@ -71,7 +80,10 @@ impl Maker<'_> {
             let set = |c: fn(Set) -> Command| (Some(c(Set::Toggle)), Choice::At(c(Set::Toggle)));
             let (floats, full) = (m.floats(win), m.full(win));
             let ((k, c), (k2, c2)) = (set(Command::Floating), set(Command::Fullscreen));
-            out.extend([self.item("Floating", floats, k, c), self.item("Full screen", full, k2, c2)]);
+            if !desktop {
+                out.push(self.item("Floating", floats, k, c));
+            }
+            out.push(self.item("Full screen", full, k2, c2));
             if !floats && m.neighbours(win) {
                 let shape = |text, s| {
                     let c = Command::Layout(Reshape::To(s));
@@ -106,7 +118,7 @@ impl Maker<'_> {
             at.push(Entry::Line);
             at.extend(self.spaces().into_iter().map(|n| {
                 let there = Home::At(n.clone());
-                self.item(&format!("Workspace {n}"), home == there, None, Choice::Home(there))
+                self.item(&self.space_label(&n), home == there, None, Choice::Home(there))
             }));
             out.push(Entry::Sub("Always open on".into(), at));
         }

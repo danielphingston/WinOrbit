@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub use super::notes::{label, mark, marked};
+pub use super::notes::{label, mark, mark_admin, marked, set_on_desktop};
 use super::{from_wide, screens, wide};
 
 /// What a new window is to us.
@@ -22,15 +22,14 @@ use super::{from_wide, screens, wide};
 pub enum Sort {
     Tile,
     Floating,
-    /// It fills the screen by itself, as a game does. It is hidden along with its workspace, and else left alone.
+    /// Fills the screen by itself (games): hidden with its workspace, else left alone.
     Whole,
-    /// Not ours to touch.
+    /// Out-of-reach (admin) window: pinned to Desktop Workspace 1, only cloaked/uncloaked.
+    Desktop,
     No,
 }
 
-pub fn h(w: Win) -> HWND {
-    w as HWND
-}
+pub fn h(w: Win) -> HWND { w as HWND }
 
 pub fn all() -> Vec<Win> {
     unsafe extern "system" fn each(w: HWND, l: LPARAM) -> i32 {
@@ -190,9 +189,9 @@ pub fn sort(w: Win, screen: Rect) -> Sort {
         return Sort::No;
     }
     let cls = class(w);
-    if NEVER.contains(&cls.as_str()) || out_of_reach(w) || unsafe { IsHungAppWindow(h(w)) } != 0 || drop_down(w, &cls) {
-        return Sort::No;
-    }
+    if NEVER.contains(&cls.as_str()) || unsafe { IsHungAppWindow(h(w)) } != 0 { return Sort::No; }
+    if out_of_reach(w) { return Sort::Desktop; }
+    if drop_down(w, &cls) { return Sort::No; }
     if whole {
         return Sort::Whole;
     }
