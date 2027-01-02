@@ -133,6 +133,7 @@ impl Model {
 
     /// Onto a workspace, with the focus of it.
     pub(super) fn put(&mut self, name: &str, win: Win, floating: bool) {
+        let floating = floating || self.is_desktop(name);
         if let Some(s) = self.spaces.get_mut(name).filter(|s| s.parked && !floating) {
             s.tree.focus_deepest(); // it joins the icons
             s.parked = false;

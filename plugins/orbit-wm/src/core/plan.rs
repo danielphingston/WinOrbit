@@ -15,6 +15,8 @@ pub struct Placed {
     pub floating: bool,
     /// It fills the screen by itself: only shown and hidden, never moved.
     pub whole: bool,
+    /// Lives on a non-tiled desktop workspace (or fills the screen): shown/hidden with the workspace, never moved or bordered.
+    pub free: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,7 +96,7 @@ impl Model {
             }
             let place = |(win, r): (Win, Rect)| {
                 let least = self.wins.get(&win).map_or([0, 0], |k| k.min);
-                Placed { win, rect: on_screen(r.inset(border), least, self.area(s).0.inset(border)), border: (border, colour(win)), floating: false, whole: false }
+                Placed { win, rect: on_screen(r.inset(border), least, self.area(s).0.inset(border)), border: (border, colour(win)), floating: false, whole: false, free: false }
             };
             if m.shown != *name {
                 plan.hide.extend(s.windows());
@@ -114,11 +116,13 @@ impl Model {
                 }));
             }
             plan.show.extend(layout.wins.into_iter().map(place));
+            let desktop = self.is_desktop(name);
             for &win in &s.floating {
                 let rect = self.wins.get(&win).map_or(m.work, |k| k.rect);
                 let whole = self.whole(win);
-                let border = if whole { 0 } else { m.px(self.look.floating_border) };
-                plan.show.push(Placed { win, rect, border: (border, colour(win)), floating: true, whole });
+                let free = whole || desktop;
+                let border = if free { 0 } else { m.px(self.look.floating_border) };
+                plan.show.push(Placed { win, rect, border: (border, colour(win)), floating: true, whole, free });
             }
             if let Some(p) = plan.show.iter_mut().find(|p| Some(p.win) == s.full) {
                 (p.rect, p.border.0) = (m.full, 0);

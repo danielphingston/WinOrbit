@@ -44,7 +44,8 @@ pub fn shots(dir: &str) -> Result<(), String> {
     let cfg = if fresh { orbit_core::Config::with_default_pins(&crate::sys::shell::home()) } else { store::load().0 };
     let mut map = Map::new(cfg, store::themes(), loader, W, H, 1.0);
     map.fake_thumbs = true;
-    map.set_windows(WindowList::default().list());
+    let desktop_ws1 = map.cfg.workspace1_desktop;
+    map.set_windows(WindowList::default().list(desktop_ws1));
 
     // Lets background data arrive while running frames as fast as they come.
     let settle = |g: &mut Gfx, map: &mut Map, secs: f64| -> Result<Vec<f64>, String> {

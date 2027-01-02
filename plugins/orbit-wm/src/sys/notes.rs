@@ -1,6 +1,8 @@
 //! What we note on the windows of others, for WinOrbit's map and WinRust's bar.
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::ptr::null;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 use orbit_wm::core::geom::Rect;
 use orbit_wm::core::tree::Win;
@@ -79,4 +81,38 @@ pub fn cleanup() {
 
 pub fn marked(w: Win) -> bool {
     unsafe { !GetPropW(h(w), wide(SPACE_PROP).as_ptr()).is_null() }
+}
+
+/// Publishes an out-of-reach (admin) Workspace 1 window on orbit-wm's own window so WinOrbit keeps listing it while cloaked.
+pub fn mark_admin(host: Win, w: Win, on: bool) {
+    let prop = wide(&format!("OrbitWmAdmin.{}", w as usize));
+    unsafe {
+        if on { _ = SetPropW(h(host), prop.as_ptr(), 1usize as _); } else { _ = RemovePropW(h(host), prop.as_ptr()); }
+    }
+}
+
+/// Publishes on orbit-wm's own window whether Workspace 1 is currently active (`1` = yes, `2` = no, removed = paused/off).
+pub fn set_on_desktop(w: Win, on: Option<bool>) {
+    static LAST: AtomicU8 = AtomicU8::new(0);
+    static MSG: OnceLock<u32> = OnceLock::new();
+    let name = wide("OrbitWmOn1");
+    let next = match on {
+        Some(true) => 1u8,
+        Some(false) => 2u8,
+        None => 0u8,
+    };
+    unsafe {
+        match on {
+            Some(true) => _ = SetPropW(h(w), name.as_ptr(), 1usize as _),
+            Some(false) => _ = SetPropW(h(w), name.as_ptr(), 2usize as _),
+            None => _ = RemovePropW(h(w), name.as_ptr()),
+        }
+        if LAST.swap(next, Relaxed) != next {
+            let msg = *MSG.get_or_init(|| RegisterWindowMessageW(wide("OrbitWmOn1Changed").as_ptr()));
+            let map = FindWindowW(wide("WinOrbitMap").as_ptr(), null());
+            if msg != 0 && !map.is_null() {
+                let _ = PostMessageW(map, msg, next as usize, 0);
+            }
+        }
+    }
 }

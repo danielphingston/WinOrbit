@@ -129,16 +129,25 @@ impl App {
         (self.config.rules, self.config.home, self.config.remember, self.config.ignore) = (now.rules, now.home, now.remember, now.ignore);
     }
 
-    /// Lets go of the windows of programs that are to be left alone.
+    /// Lets go of the windows of programs that are to be left alone (and admin windows when Desktop Workspace 1 turns off).
     pub(super) fn drop_ignored(&mut self) {
-        if !self.config.ignore.any() {
+        let drop_admin = !self.config.desktop_workspace_1;
+        let check_ignore = self.config.ignore.any();
+        if !check_ignore && !drop_admin {
             return;
         }
         let known = self.model.known().into_iter();
-        let ignored: Vec<Win> = known.filter(|&w| self.config.ignore.of(&windows::about(w))).collect();
-        for w in ignored {
+        let dropped: Vec<(Win, bool)> = known
+            .filter_map(|w| {
+                let admin = self.model.desktop_only(w);
+                ((drop_admin && admin) || (check_ignore && self.config.ignore.of(&windows::about(w)))).then_some((w, admin))
+            })
+            .collect();
+        for (w, admin) in dropped {
             self.forget(w);
-            windows::corners(w, None);
+            if !admin {
+                windows::corners(w, None);
+            }
             self.kept.remove(&w);
         }
     }

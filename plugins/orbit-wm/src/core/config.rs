@@ -39,6 +39,8 @@ pub struct Config {
     pub ignore: Choices,
     /// Full screen games are on the workspaces like all others, instead of having their own.
     pub games_stay: bool,
+    /// Workspace 1 acts as a normal non-tiled desktop fallback for games and orphaned windows.
+    pub desktop_workspace_1: bool,
     pub no_menu: bool,
     /// Whether the shortcut of the window menu is ours in a full screen game, too.
     pub menu_in_games: bool,
@@ -173,6 +175,7 @@ impl Config {
             "remember_workspace" => self.remember.read(rest)?,
             "ignore" if rest.starts_with('[') => self.ignore.read(rest)?,
             "game_workspace" => self.games_stay = !yes(rest)?,
+            "desktop_workspace_1" => self.desktop_workspace_1 = yes(rest)?,
             "window_menu" => self.no_menu = !yes(rest)?,
             "menu_in_games" => self.menu_in_games = yes(rest)?,
             "follow_new_windows" => self.follow = yes(rest)?,

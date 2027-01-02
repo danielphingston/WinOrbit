@@ -186,7 +186,7 @@ impl Host {
         let hidden_bar = bar && !winrust::bar_shown();
         self.map.tray = hidden_bar || (taskbar::hiding() && crate::sys::swap::explorer_running());
         self.map.barless = if bar { hidden_bar } else { taskbar::hiding() };
-        let l = self.list.list();
+        let l = self.list.list(self.map.cfg.workspace1_desktop);
         self.dirty |= self.map.set_windows(l);
     }
 

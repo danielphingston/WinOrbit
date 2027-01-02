@@ -1,6 +1,9 @@
 //! Giving a window the foreground, which Windows guards, and what has it.
+use std::sync::OnceLock;
+
 use orbit_core::R;
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::core::w;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -88,6 +91,27 @@ fn covers(win: &R, screen: &R) -> bool {
     win.x <= screen.x && win.y <= screen.y && win.right() >= screen.right() && win.bottom() >= screen.bottom()
 }
 
+/// Whether an owned window still belongs in Alt+Tab / Home (matching Windows' own task switcher):
+/// e.g. Explorer's copy dialog (`OperationStatusWindow`, hidden owner), active modal dialogs, or orbit-wm windows.
+pub(super) unsafe fn owned_shows(hwnd: HWND, owner: HWND, marked: bool) -> bool {
+    if marked || !IsWindowVisible(owner).as_bool() {
+        return true;
+    }
+    if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 {
+        return false;
+    }
+    let mut walk = GetAncestor(hwnd, GA_ROOTOWNER);
+    let mut last = HWND::default();
+    while walk != last && !walk.is_invalid() {
+        last = walk;
+        walk = GetLastActivePopup(walk);
+        if IsWindowVisible(walk).as_bool() {
+            break;
+        }
+    }
+    walk == hwnd
+}
+
 /// Gives a window the foreground. Windows refuses that to us while an administrator window has
 /// it. Our key listener or WinRust's bar have the rights to do it then.
 pub fn to_front(win: HWND) {
@@ -105,6 +129,35 @@ pub fn to_front(win: HWND) {
             }
         }
     }
+}
+
+/// Whether Windows keeps our messages from this window, as it runs with administrator rights.
+fn out_of_reach(win: HWND) -> bool {
+    // A message nobody knows. Those of Windows itself are no test: some get through.
+    static PROBE: OnceLock<u32> = OnceLock::new();
+    let probe = *PROBE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("WinOrbitReach")) });
+    unsafe { IsWindow(win).as_bool() && PostMessageW(win, probe, WPARAM(0), LPARAM(0)).is_err() }
+}
+
+/// Brings a window to the front.
+pub fn activate(raw: isize) {
+    let win = HWND(raw as _);
+    unsafe {
+        if IsIconic(win).as_bool() {
+            if out_of_reach(win) && keys::bring(win) {
+                return;
+            }
+            let _ = ShowWindowAsync(win, SW_RESTORE);
+        }
+    }
+    to_front(win);
+}
+
+/// Asks a window to close. False if it is an administrator's and our key listener is off.
+pub fn close(raw: isize) -> bool {
+    let win = HWND(raw as _);
+    let sent = unsafe { PostMessageW(win, WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok();
+    sent || !out_of_reach(win) || keys::close(win)
 }
 
 #[cfg(test)]

@@ -92,6 +92,8 @@ pub struct App {
     held: Option<(Win, Rect)>,
     /// When the window with the focus went away.
     lost_focus: Option<Instant>,
+    /// Previous foreground window we just cloaked during a workspace switch (ignore stale `Event::Front` bounce-backs).
+    just_hid: Option<(Win, Instant)>,
     /// The user is on another of Windows' virtual desktops.
     away: bool,
     /// Or on the desktop, with everything minimised. Then `away` is set as well.
@@ -111,6 +113,8 @@ pub struct App {
     uncloak_tries: HashMap<Win, u32>,
     /// `LOOK` is on its way.
     soon: bool,
+    /// Fast `SPI_SETWORKAREA` timer is pending and must not be slowed down by unrelated `WM_SETTINGCHANGE`.
+    fast_screens: bool,
 }
 
 thread_local! {
@@ -149,11 +153,22 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                     LOOK => a.look(false),
                     SETTLE => a.settle(),
                     TICK => a.tick(),
-                    SCREENS => a.screens(),
+                    SCREENS => {
+                        a.fast_screens = false;
+                        a.screens();
+                    }
                     _ => {}
                 });
             }
-            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => _ = SetTimer(w, SCREENS, 500, None),
+            WM_DISPLAYCHANGE => _ = SetTimer(w, SCREENS, 500, None),
+            WM_SETTINGCHANGE => {
+                if wp == SPI_SETWORKAREA as usize {
+                    with(|a| a.fast_screens = true);
+                    SetTimer(w, SCREENS, 16, None);
+                } else if with(|a| !a.fast_screens).unwrap_or(true) {
+                    SetTimer(w, SCREENS, 500, None);
+                }
+            }
             WM_COPYDATA => {
                 if l == 0 {
                     return 0;
@@ -230,6 +245,7 @@ pub fn run() -> Result<(), String> {
         guard: None,
         held: None,
         lost_focus: None,
+        just_hid: None,
         away: false,
         desk: Desk::No,
         paused: false,
@@ -240,6 +256,7 @@ pub fn run() -> Result<(), String> {
         settle_waits: 0,
         uncloak_tries: HashMap::new(),
         soon: false,
+        fast_screens: false,
     };
     app.model.set_monitors(screens::all());
     if app.model.monitors.is_empty() {

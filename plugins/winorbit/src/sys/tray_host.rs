@@ -44,6 +44,10 @@ static SLOTS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
 static ANCHOR: Mutex<(i32, i32)> = Mutex::new((0, 0));
 static LAST_CLICK: Mutex<(isize, u32, u32)> = Mutex::new((0, 0, 0));
 
+pub fn active() -> bool {
+    ACTIVE.load(Relaxed)
+}
+
 /// Starts or stops the tray collector. Only runs while WinOrbit hides Explorer's taskbar without `topbar`.
 pub fn sync(want: bool) {
     if want && !ACTIVE.swap(true, Relaxed) {
@@ -52,6 +56,10 @@ pub fn sync(want: bool) {
         let h = HOST.swap(0, Relaxed);
         if h != 0 {
             unsafe { let _ = PostMessageW(HWND(h as _), WM_CLOSE, WPARAM(0), LPARAM(0)); }
+            for _ in 0..20 {
+                if !unsafe { IsWindow(HWND(h as _)) }.as_bool() { break; }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
         }
     }
 }
