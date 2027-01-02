@@ -28,7 +28,7 @@ For Windows 11, x64. Written in Rust, drawn with Direct2D and DirectComposition.
 - **[Tiling](#tiling)** puts windows side by side on workspaces, if you turn it on.
 - **Type** anywhere to search windows, apps, games, files and commands.
 - **Game controllers** move through everything too.
-- **Your own**: three layouts, themes, wallpapers, motion presets, and apps that always live beside home.
+- **Your own**: three layouts, themes, wallpapers, motion presets, sticky notes & to-do lists in the wings beside home, and apps that always live beside home.
 - **Light at rest**: frames are drawn only while something changes. Hidden for five minutes, or while a game has the screen, it frees its pictures.
 
 ## Build and install
@@ -114,15 +114,17 @@ follow_new_windows yes
 
 What you choose for a program is kept in `orbitwm-menu.conf`, next to your own file. `window_menu no` turns the menu off.
 
-### Games
+### Games and Desktop Workspace 1
 
-A game that fills the screen gets a workspace to itself. You go there when it starts, nothing else opens there, and when it ends you are back where you were. `Alt+Tab` and the map lead to it. It has no number, but you can give it a shortcut in `orbitwm.conf`:
+By default, a game that fills the screen gets a workspace to itself. You go there when it starts, nothing else opens there, and when it ends you are back where you were. `Alt+Tab` and the map lead to it. It has no number, but you can give it a shortcut in `orbitwm.conf`:
 
 ```
 bindsym $mod+Shift+g games show
 ```
 
 `game_workspace no` puts games on the workspaces like everything else. In a game `Win`+right-click belongs to the game, unless you set `menu_in_games yes`.
+
+Optional **Workspace 1 as non-tiled desktop** (**Options > Tiling**, or `desktop_workspace_1 yes` in `orbitwm.conf`) turns Workspace 1 into a normal non-tiled Windows desktop (`Workspace 1 · Desktop`) that takes full-screen games, orphaned dialogs (such as file copy windows), and administrator windows as a fallback. You can pair it with **Show taskbar only on Workspace 1** (**Options > Tiling** or **Options > Taskbar**) to keep the Windows taskbar on Workspace 1 while hiding it on Workspaces 2+.
 
 ## Development
 

@@ -30,8 +30,10 @@ pub fn all() -> Vec<Monitor> {
         let r = |r: RECT| Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
         let known = GetMonitorInfoW(m, &mut i) != 0;
         let full = r(i.rcMonitor);
-        let work = trays.iter().fold(r(i.rcWork), |w, &t| reclaim_taskbar(full, w, t));
-        let one = Monitor { id: m as isize, full, work, dpi: dpi as i32, shown: String::new() };
+        let work = r(i.rcWork);
+        let reclaimed = trays.iter().fold(work, |w, &t| reclaim_taskbar(full, w, t));
+        let work_no_bar = (reclaimed != work).then_some(reclaimed);
+        let one = Monitor { id: m as isize, full, work, work_no_bar, dpi: dpi as i32, shown: String::new() };
         known.then_some((i.dwFlags & MONITORINFOF_PRIMARY == 0, one))
     }).collect();
     v.sort_by_key(|m| (m.0, m.1.full.x));

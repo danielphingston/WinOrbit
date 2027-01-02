@@ -212,8 +212,9 @@ impl Host {
     }
 }
 
-/// Stops any fake `Shell_TrayWnd` before changing taskbar state so Explorer receives `ABM_SETSTATE` directly,
-/// and publishes `WinOrbitTaskbarWs1` on `WinOrbitMap` so `orbit-wm` reclaims the hidden taskbar strip on Workspaces 2+.
+/// Syncs the tray collector (which mirrors `Shell_NotifyIcon` and forwards `SHAppBarMessage` to Explorer's
+/// `Shell_TrayWnd`), updates taskbar hiding, and publishes `WinOrbitTaskbarWs1` so `orbit-wm` reclaims the hidden
+/// taskbar edge on Workspaces 2+.
 pub(super) fn sync_taskbar_cfg(hwnd: HWND, cfg: &Config, shell: bool) {
     let hide = cfg.hide_taskbar && !shell;
     let ws1 = cfg.taskbar_on_workspace1 && !shell;
@@ -225,7 +226,7 @@ pub(super) fn sync_taskbar_cfg(hwnd: HWND, cfg: &Config, shell: bool) {
             let _ = RemovePropW(hwnd, w!("WinOrbitTaskbarWs1"));
         }
     }
-    crate::sys::tray_host::sync(hide && !ws1 && !crate::sys::winrust::running());
+    crate::sys::tray_host::sync((hide || ws1) && !crate::sys::winrust::running());
     taskbar::sync(hide, ws1);
     crate::sys::tiling::notify_work_area();
 }

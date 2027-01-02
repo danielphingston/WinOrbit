@@ -51,10 +51,10 @@ pub fn watch() {
                 if changed {
                     fast = 3; // follow up briefly in case Explorer re-shows Shell_TrayWnd right after a switch
                 }
-                // With its taskbar on the screen Explorer manages the work area. In workspace-1 mode we only
+                // With its taskbar on the screen Explorer manages the work area. In active workspace-1 mode we only
                 // SW_HIDE/SW_SHOWNA Shell_TrayWnd and let orbit-wm reclaim that edge on Workspaces 2+ so we
                 // never fight Explorer over SPI_SETWORKAREA.
-                if !explorer_running() || (taskbar::hiding() && !taskbar::only_ws1()) || (winrust::running() && !winrust::bar_shown()) {
+                if !explorer_running() || (taskbar::hiding() && !taskbar::ws1_active()) || (winrust::running() && !winrust::bar_shown()) {
                     update();
                 }
             }
@@ -179,7 +179,7 @@ fn bar_rect(h: HWND) -> Option<R> {
         }
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
         // Count a taskbar whose async SW_SHOWNA is in flight on Workspace 1 so work area restores immediately.
-        let shown = IsWindowVisible(h).as_bool() || (is_tray && taskbar::only_ws1() && !taskbar::hiding());
+        let shown = IsWindowVisible(h).as_bool() || (is_tray && taskbar::ws1_active() && !taskbar::hiding());
         if !shown || !(ex.contains(WS_EX_TOPMOST) || is_dock(h) || is_tray) || ex.contains(WS_EX_TRANSPARENT) {
             return None;
         }

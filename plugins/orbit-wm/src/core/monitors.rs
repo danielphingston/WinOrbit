@@ -1,6 +1,6 @@
 //! The screens and which workspace each of them shows.
 use super::geom::{Dir, Rect};
-use super::model::{Model, Seek, Space, secret};
+use super::model::{DESKTOP_SPACE, Model, Seek, Space, secret};
 
 #[derive(Debug, Clone, Default)]
 pub struct Monitor {
@@ -9,6 +9,8 @@ pub struct Monitor {
     pub full: Rect,
     /// Without bars and docks.
     pub work: Rect,
+    /// Work area with a hidden taskbar edge reclaimed (used on Workspaces 2+ when taskbar is only on Workspace 1).
+    pub work_no_bar: Option<Rect>,
     pub dpi: i32,
     pub shown: String,
 }
@@ -17,6 +19,12 @@ impl Monitor {
     /// From a length at 100 % to one on this screen.
     pub fn px(&self, v: i32) -> i32 {
         (v * self.dpi + 48) / 96
+    }
+
+    /// Work area for workspace `space`: Workspace 1 keeps Explorer's real work area (above the taskbar),
+    /// while other workspaces reclaim the hidden taskbar edge when available.
+    pub fn work_for(&self, space: &str) -> Rect {
+        if space == DESKTOP_SPACE { self.work } else { self.work_no_bar.unwrap_or(self.work) }
     }
 }
 

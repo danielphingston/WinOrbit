@@ -49,7 +49,7 @@ impl Model {
 
     pub(super) fn move_over(&mut self, win: Win, to: &str) {
         let Some(known) = self.wins.get_mut(&win) else { return };
-        let want_float = known.want_float;
+        let (want_float, scratch) = (known.want_float, known.scratch);
         let from = std::mem::replace(&mut known.space, to.to_string());
         let from_desktop = self.is_desktop(&from);
         let mut floating = false;
@@ -62,7 +62,8 @@ impl Model {
         let at = self.at;
         self.spaces.entry(to.to_string()).or_insert_with(|| Space::on(at));
         self.note(win);
-        self.put(to, win, if from_desktop { want_float } else { floating });
+        let as_float = if to == SCRATCHPAD || scratch { true } else if from_desktop { want_float } else { floating };
+        self.put(to, win, as_float);
         self.seek(to);
         self.prune();
     }

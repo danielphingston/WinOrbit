@@ -14,8 +14,10 @@ An i3-style tiling window manager that goes along with WinOrbit. English only. W
 - **A cloaked window cannot be reached by the user.** So: `restore::write` before anything is hidden, the guard process has to
   run, and whatever forgets a window shows it first.
 - Cloaking uses an undocumented interface of Explorer (`sys/cloak.rs`) and falls back to minimising.
-- The bar (`plugins/topbar/src/orbit_wm.rs`) and WinOrbit (`sys/windows/mod.rs`) find out through window properties:
-  `OrbitWm.<mods>.<key>` on our window for each shortcut, `OrbitWmSpace` on each managed window, `OrbitWmTab` on tabs and on windows shown as icons.
+- The bar (`plugins/topbar/src/orbit_wm.rs`) and WinOrbit (`sys/windows/mod.rs`, `sys/tiling.rs`) coordinate through window properties:
+  - on `OrbitWm`: `OrbitWm.<mods>.<key>` (value `bind_id + 1`, also used by elevated `winorbit-keys` to forward shortcuts over admin windows), `OrbitWmOn1` (`1` = Workspace 1 active, `2` = another workspace, removed = paused/off; changes post registered message `OrbitWmOn1Changed` to `WinOrbitMap`), and `OrbitWmAdmin.<hwnd>` (`1` for elevated windows tracked on Desktop Workspace 1 so WinOrbit still lists them while cloaked).
+  - on `WinOrbitMap`: `WinOrbitTaskbarWs1` (`1` when WinOrbit hides Explorer's taskbar on Workspaces 2+ so `screens.rs` reclaims that edge in `work_no_bar`).
+  - on managed windows: `OrbitWmSpace`, `OrbitWmTab` (on tabs and windows shown as icons).
 - After each change of the model `keep_in_sight` (`model/view.rs`) sees to it that the window with the focus is no icon.
 - `tests/pipeline.rs` goes from the config file and a key to where every window is, without a desktop: also thousands of shortcuts
   in any order. It runs with `cargo test` and in CI.

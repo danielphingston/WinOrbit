@@ -45,6 +45,13 @@ pub fn untouched_admin(w: Win) -> Before {
     Before { pid: pid(w), show: ADMIN, normal: [0; 4], style: 0 }
 }
 
+impl Before {
+    /// True for windows we only cloak/uncloak (fullscreen games and admin windows) so resume never overwrites their marker.
+    pub fn is_untouched(&self) -> bool {
+        self.show == AS_IT_IS || self.show == ADMIN
+    }
+}
+
 fn file() -> PathBuf {
     crate::folder().join("wm-windows.txt")
 }

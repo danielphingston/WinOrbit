@@ -48,8 +48,9 @@ impl Model {
     }
 
     fn resize_tile(&mut self, win: Win, dir: Dir, by: Amount) -> bool {
-        let Some(s) = self.space_of(win).and_then(|n| self.spaces.get(n)) else { return false };
-        let (now, name) = (self.layout(s), self.space_of(win).unwrap_or_default().to_string());
+        let Some(name) = self.space_of(win).map(str::to_string) else { return false };
+        let Some(s) = self.spaces.get(&name) else { return false };
+        let now = self.layout(&name, s);
         let grows = matches!(by, Amount::Percent(n) | Amount::Pixels(n) if n > 0);
         let Some(giving) = self.spaces.get_mut(&name).and_then(|s| s.tree.resize(win, dir, by, &now)) else { return false };
         debug_assert!(grows || giving.contains(&win));
@@ -94,7 +95,7 @@ impl Model {
             }
             return;
         }
-        let Some(layout) = self.spaces.get(&name).map(|s| self.layout(s)) else { return };
+        let Some(layout) = self.spaces.get(&name).map(|s| self.layout(&name, s)) else { return };
         if let Some(&(other, _)) = layout.wins.iter().find(|(w, r)| *w != win && r.contains(pointer)) {
             if let Some(s) = self.spaces.get_mut(&name) {
                 s.tree.swap(win, other);

@@ -1,18 +1,14 @@
-//! Native system-tray icon collector when WinOrbit hides Windows' taskbar without `topbar`.
-//! Hosts a hidden topmost `Shell_TrayWnd` that receives `Shell_NotifyIcon` (`WM_COPYDATA`) updates
-//! from background apps and hands them cleanly back to Explorer via `TaskbarCreated` on shutdown.
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+//! Tray icon slot tracking, snapshot rendering, and Explorer-compatible click dispatch.
 use std::sync::Mutex;
 
-use windows::core::{w, PWSTR};
+use windows::core::PWSTR;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use super::ANCHOR;
 use crate::sys::gfx::Pixels;
 use crate::sys::shell::icon_to_pixels;
 
@@ -38,109 +34,13 @@ struct Slot {
 }
 
 const TRAY_DATA: usize = 964;
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static HOST: AtomicIsize = AtomicIsize::new(0);
 static SLOTS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
-static ANCHOR: Mutex<(i32, i32)> = Mutex::new((0, 0));
 static LAST_CLICK: Mutex<(isize, u32, u32)> = Mutex::new((0, 0, 0));
 
-pub fn active() -> bool {
-    ACTIVE.load(Relaxed)
-}
-
-/// Starts or stops the tray collector. Only runs while WinOrbit hides Explorer's taskbar without `topbar`.
-pub fn sync(want: bool) {
-    if want && !ACTIVE.swap(true, Relaxed) {
-        std::thread::Builder::new().name("winorbit-tray-host".into()).spawn(run_thread).ok();
-    } else if !want && ACTIVE.swap(false, Relaxed) {
-        let h = HOST.swap(0, Relaxed);
-        if h != 0 {
-            unsafe { let _ = PostMessageW(HWND(h as _), WM_CLOSE, WPARAM(0), LPARAM(0)); }
-            for _ in 0..20 {
-                if !unsafe { IsWindow(HWND(h as _)) }.as_bool() { break; }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        }
-    }
-}
-
-/// Cleanly releases `Shell_TrayWnd` on shutdown so Explorer reclaims all tray icons.
-pub fn stop() {
-    sync(false);
-}
-
-fn run_thread() {
-    unsafe {
-        let Ok(inst) = GetModuleHandleW(None) else { ACTIVE.store(false, Relaxed); return; };
-        let inst: HINSTANCE = inst.into();
-        let cls = w!("Shell_TrayWnd");
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst, lpszClassName: cls, ..Default::default() });
-        let Ok(hwnd) = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            cls, None, WS_POPUP, 0, 0, 0, 0, None, None, inst, None,
-        ) else {
-            ACTIVE.store(false, Relaxed);
-            return;
-        };
-        HOST.store(hwnd.0 as isize, Relaxed);
-        let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
-        let _ = SetPropW(hwnd, w!("TaskbandHWND"), HANDLE(hwnd.0));
-        let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        announce();
-        let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
-        HOST.store(0, Relaxed);
-        clear_slots();
-        announce();
-    }
-}
-
-fn announce() {
-    unsafe {
-        let msg = RegisterWindowMessageW(w!("TaskbarCreated"));
-        if msg != 0 { let _ = PostMessageW(HWND_BROADCAST, msg, WPARAM(0), LPARAM(0)); }
-    }
-}
-
-fn clear_slots() {
+pub(super) fn clear() {
     let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
     for s in slots.drain(..) {
         if s.icon != 0 { unsafe { let _ = DestroyIcon(HICON(s.icon as _)); } }
-    }
-}
-
-unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    match m {
-        WM_COPYDATA => {
-            let cds = &*(l.0 as *const COPYDATASTRUCT);
-            if !cds.lpData.is_null() && cds.cbData > 0 {
-                let d = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
-                match cds.dwData {
-                    1 => return LRESULT(handle_notify(d) as isize),
-                    3 => return LRESULT(handle_rect_query(d)),
-                    _ => {}
-                }
-            }
-            return LRESULT(0);
-        }
-        WM_CLOSE => { let _ = DestroyWindow(h); return LRESULT(0); }
-        WM_DESTROY => { PostQuitMessage(0); return LRESULT(0); }
-        _ => {}
-    }
-    DefWindowProcW(h, m, w, l)
-}
-
-fn handle_rect_query(d: &[u8]) -> isize {
-    if d.len() < 8 { return 0; }
-    let op = u32::from_le_bytes(d[4..8].try_into().unwrap());
-    let (ax, ay) = *ANCHOR.lock().unwrap_or_else(|e| e.into_inner());
-    match op {
-        1 => ((ax as u16 as u32) | ((ay as u16 as u32) << 16)) as isize,
-        2 => (24u32 | (24u32 << 16)) as isize,
-        _ => 0,
     }
 }
 
@@ -173,7 +73,7 @@ fn tip_text(d: &[u8]) -> String {
     String::from_utf16_lossy(&w)
 }
 
-unsafe fn handle_notify(d: &[u8]) -> i32 {
+pub(super) unsafe fn handle_notify(d: &[u8]) -> i32 {
     if d.len() < TRAY_DATA { return 0; }
     let u = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
     let (op, uid, flags) = (u(4), u(16), u(20));
@@ -284,7 +184,7 @@ pub fn click(hwnd: isize, uid: u32, left: bool, screen_pos: (i32, i32)) {
         } else {
             post(WM_RBUTTONDOWN);
             post(WM_RBUTTONUP);
-            if ver >= 3 { post(WM_CONTEXTMENU); }
+            if ver >= 3 { post(0x7B); } // WM_CONTEXTMENU
         }
     }
 }

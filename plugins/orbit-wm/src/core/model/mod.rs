@@ -178,7 +178,7 @@ impl Model {
 
     pub fn visible(&self, win: Win) -> bool {
         let Some(name) = self.space_of(win).filter(|s| self.monitors.iter().any(|m| m.shown == *s)) else { return false };
-        self.spaces.get(name).is_some_and(|s| s.floating.contains(&win) || self.layout(s).wins.iter().any(|w| w.0 == win))
+        self.spaces.get(name).is_some_and(|s| s.floating.contains(&win) || self.layout(name, s).wins.iter().any(|w| w.0 == win))
     }
 
     pub fn floats(&self, win: Win) -> bool {
@@ -211,7 +211,7 @@ impl Model {
         self.opened += 1;
         let desktop_only = a.desktop_only && self.desktop_1;
         let own = if desktop_only { Some(DESKTOP_SPACE.to_string()) } else { self.stage(a.whole, screen) };
-        let orphan = (self.desktop_1 && a.floating && owner.is_none()).then(|| DESKTOP_SPACE.to_string());
+        let orphan = (self.desktop_1 && a.floating && owner.is_none() && a.came != Came::Back).then(|| DESKTOP_SPACE.to_string());
         let name = own
             .or(owner)
             .or_else(|| (!desktop_only).then(|| self.home_of(&a)).flatten())

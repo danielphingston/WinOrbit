@@ -88,7 +88,13 @@ impl App {
 
     pub(super) fn screens(&mut self) {
         let now = screens::all();
-        let same = |a: &Model| a.monitors.len() == now.len() && a.monitors.iter().zip(&now).all(|(a, b)| (a.id, a.full, a.work, a.dpi) == (b.id, b.full, b.work, b.dpi));
+        let same = |a: &Model| {
+            a.monitors.len() == now.len()
+                && a.monitors
+                    .iter()
+                    .zip(&now)
+                    .all(|(a, b)| (a.id, a.full, a.work, a.work_no_bar, a.dpi) == (b.id, b.full, b.work, b.work_no_bar, b.dpi))
+        };
         if same(&self.model) {
             return;
         }

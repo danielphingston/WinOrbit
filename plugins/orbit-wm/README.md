@@ -40,7 +40,7 @@ folds it up again. The zoom is animated; `zoom_animation` sets how many millisec
 `%APPDATA%\WinOrbit\orbitwm.conf`, written on the first start. Keys, gaps, borders, colours and rules are in it. `set $mod Mod1` makes
 Alt the key to hold instead of Win. `orbit-wm --check` lists lines it does not understand; they are skipped.
 
-Not in i3: `remember_workspace yes|no|[exe="..."] yes|no`, `assign [exe="..."] current`, `ignore [exe="..."]`, `menu`, `window_menu yes|no`, `menu_in_games yes|no`, `game_workspace yes|no`, `games show`, `default_workspace 5|current`, `follow_new_windows yes|no`, `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
+Not in i3: `remember_workspace yes|no|[exe="..."] yes|no`, `assign [exe="..."] current`, `ignore [exe="..."]`, `menu`, `window_menu yes|no`, `menu_in_games yes|no`, `game_workspace yes|no`, `desktop_workspace_1 yes|no`, `games show`, `default_workspace 5|current`, `follow_new_windows yes|no`, `auto_split yes|golden|no`, `zoom in|out|off`, `zoom_animation 200|no`, `title_bars show|hide|toggle`, `corners round|square|default`, `tiling toggle`, `exe=` in rules, and rules know `^`, `$`, `.*` and `|` instead of full
 regular expressions. Marks are on windows, not on splits. Not supported yet: `bar { }`, moving the mouse to focus.
 
 Where programs open:
@@ -79,11 +79,12 @@ counts as well. It is never moved or resized.
 - A program that is pinned with `assign` opens on that workspace, also if it fills the screen.
 - `Win`+right-click is left to the game, unless `menu_in_games yes`.
 - `game_workspace no`: games are on the workspaces like all others, over or behind the tiles.
+- `desktop_workspace_1 yes`: Workspace 1 stays a normal non-tiled desktop (`Workspace 1 · Desktop`) with native window placement and Z-order, taking full-screen games, orphaned floating dialogs, and administrator windows as a fallback. Can also be toggled in WinOrbit under **Options > Tiling > Workspace 1 as non-tiled desktop** (stored in `orbitwm-menu.conf`, which overrides `orbitwm.conf`).
 - One that stays above all other windows is left alone, and is seen on every workspace.
 
 ## Limits
 
-- Administrator windows are left alone, and shortcuts do not work while one is in front.
+- Administrator windows are never tiled or moved. With `desktop_workspace_1 yes`, they stay pinned to Workspace 1 and are cloaked on other workspaces via Explorer's shell view; when WinOrbit's elevated key helper (`winorbit-keys`) is installed, `orbit-wm` shortcuts also work while an administrator window is in front. Otherwise administrator windows are left alone and shortcuts do not work over them.
 - `Win+L` always locks the PC.
 - With the dock of PowerToys' Command Palette, the workspaces are on it (without that dock nothing is shown, and all else works): a click or the wheel switches. `dock_workspaces` in the
   settings file moves them or turns them off.

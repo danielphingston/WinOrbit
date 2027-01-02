@@ -41,8 +41,9 @@ pub struct Flight {
 impl Model {
     /// What is seen now on the workspace in use. None while one window has the whole screen.
     pub fn scene(&self) -> Option<Scene> {
-        let s = self.spaces.get(self.here()).filter(|s| s.full.is_none())?;
-        let layout = self.layout(s);
+        let here = self.here();
+        let s = self.spaces.get(here).filter(|s| s.full.is_none())?;
+        let layout = self.layout(here, s);
         let place = |id: Id| layout.place(id).or_else(|| layout.icons.iter().find(|i| s.tree.holds(i.id, id)).map(|i| i.rect));
         let (mut tiles, mut next) = (vec![], vec![s.tree.zoom]);
         while let Some(id) = next.pop() {
@@ -54,9 +55,9 @@ impl Model {
             }
         }
         Some(Scene {
-            space: self.here().to_string(),
+            space: here.to_string(),
             zoom: s.tree.zoom,
-            area: self.monitors[s.monitor].work,
+            area: self.monitors[s.monitor].work_for(here),
             places: s.tree.nodes.keys().filter_map(|&id| Some((id, place(id)?))).collect(),
             tiles,
         })

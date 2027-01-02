@@ -57,7 +57,7 @@ impl Map {
         out.push(place("Settings", '\u{E713}', places::settings()));
         out.push(place("File Explorer", '\u{EC50}', places::file_explorer()));
         out.push(place("Task Manager", '\u{E9D9}', places::task_manager()));
-        if self.barless && !self.cfg.status_icons {
+        if (self.barless || self.tray) && !self.cfg.status_icons {
             // What the bar had at its right end.
             out.push(panel("Notifications", '\u{EA8F}', Panel::Notifications));
             out.push(panel("Quick settings", '\u{E9E9}', Panel::QuickSettings));
